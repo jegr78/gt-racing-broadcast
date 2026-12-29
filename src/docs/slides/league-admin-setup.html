@@ -122,7 +122,7 @@ Optional columns, header mode only. Fill them in every stint row:
 
 Race Control can change them on the desk. Empty cells use the **Driver race** setting on Home.
 
-More: [Sheet template: Schedule tab](https://github.com/jegr78/gt-racing-broadcast/wiki/Sheet-Template#schedule-tab) · [Driver telemetry: Classes](https://github.com/jegr78/gt-racing-broadcast/wiki/Driver-Telemetry#classes)
+More: [Sheet template: Schedule tab](https://github.com/jegr78/gt-racing-broadcast/wiki/Sheet-Template#schedule-tab) · [Driver telemetry: Classes](https://github.com/jegr78/gt-racing-broadcast/wiki/Race-Timing#classes)
 
 Note: The Schedule tab takes two optional lap columns, and only when the tab has a header row. Fill them in every stint row. Laps is the lap count of that stint lobby on GT seven's counter, and the last row's count ends the race when the leader completes it in the final lobby. With classes, Laps is the count of the first class, and a column such as Laps GT4 holds the count of another class. Race Control can change the counts on the desk. An empty cell uses the Driver race setting on Home.
 </script></section>
@@ -162,7 +162,7 @@ Note: The optional Brands tab holds your own manufacturer logos. Each row has a 
 
 <img src="assets/img/cc-profile-timing-host.png" alt="Public timing host section" style="max-height:120px">
 
-More: [Driver telemetry: Hosted live timing](https://github.com/jegr78/gt-racing-broadcast/wiki/Driver-Telemetry#hosted-live-timing-optional)
+More: [Driver telemetry: Hosted live timing](https://github.com/jegr78/gt-racing-broadcast/wiki/Race-Timing#hosted-live-timing-optional)
 
 Note: A league can hand its public timing page to a Cloudflare Worker on the free Workers plan. Cloudflare then serves every viewer, and the viewer count no longer costs the producer upload. Set it up once per league. Create a Cloudflare account and set its workers dot dev subdomain. Create an API token with Workers Scripts Edit and Account Settings Read. Put the account id and the token into the league profile. The token travels with every profile export, so treat it like a password. Then press Deploy under Public timing host in the Profile view. That fills in the rest. Use one Cloudflare account per league, because the free plan's daily request limit counts per account.
 </script></section>

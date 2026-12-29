@@ -70,7 +70,7 @@ desk is safe over the public Funnel.
 The desk is a fixed frame of four columns, like the [Director Panel](Director#the-director-panel),
 so the race controls never scroll away:
 
-- **Areas** (left): **Race** (**Race start**, the [starting grid](Driver-Telemetry#starting-grid) before the start, race order, gaps and disconnect events), **Drivers**
+- **Areas** (left): **Race** (**Race start**, the [starting grid](Race-Timing#starting-grid) before the start, race order, gaps and disconnect events), **Drivers**
   (requests with Approve and Reject, approved drivers, readiness, senders with Move and
   Disconnect), **Corrections** (DNF and Undo DNF, a DC recorded by hand, rejoin and driver change, estimates,
   corrections, driver names, fastest lap), **Qualifying** (Set time, Add lap, Delete
@@ -101,13 +101,13 @@ so the race controls never scroll away:
   **Same restart again** right below it. A team whose next driver left the box before
   its old car stood gets a red box there too, one line per team with **Change now** from a picked point
   and **Keep old car**, until Race Control decides
-  ([Driver telemetry](Driver-Telemetry#driver-change-hiccups)). The lap line shows the field lobby, the newest one a team changed into, against its stint's lap count. The
+  ([Driver telemetry](Race-Timing#driver-change-hiccups)). The lap line shows the field lobby, the newest one a team changed into, against its stint's lap count. The
   desk's status line and its last change sit below them.
 - **GO countdowns**: a window over the desk, opened by itself for a staggered restart or a
   rejoin time, with one countdown per car until its GO. **GO countdowns** in the Fix area
-  opens it by hand. Details: [Driver telemetry](Driver-Telemetry#red-flag-rejoin-and-corrections).
+  opens it by hand. Details: [Driver telemetry](Race-Timing#red-flag-rejoin-and-corrections).
 - **Stint laps** in the Race area, in endurance: each stint's lap count from the
-  Schedule's `Laps` cell and, with [classes](Driver-Telemetry#classes), one column per
+  Schedule's `Laps` cell and, with [classes](Race-Timing#classes), one column per
   class from its `Laps <Class>` cell. A change applies at once and reaches
   the Sheet in the background; a row the Sheet has not taken yet says so.
 - **Track map** on top of the right column, above the crew chat: each car as a numbered
@@ -149,7 +149,7 @@ The relay saves which cover and banner this desk raised, so Restart released sti
 and clears them after a relay restart. From RED FLAG until the
 live gaps return after Restart released, the Race area shows the restart panel first:
 the restart point, the restart stint, the restart order with each car's data and **Swap**
-([Driver telemetry](Driver-Telemetry#red-flag-rejoin-and-corrections)). Until a car of the
+([Driver telemetry](Race-Timing#red-flag-rejoin-and-corrections)). Until a car of the
 restart left its box, **End race: frozen result** ends the race instead: the standings
 shown under the flag become the result. It lowers no cover and clears no banner. Every
 action is logged with the person's name.
@@ -163,7 +163,7 @@ left the roster. A request that arrived after the list was shown stays waiting. 
 Live column shows a line with the number of waiting drivers and **Open Drivers**, which
 opens this area. The relay uses no
 telemetry of a driver before the approval. Details are in
-[Driver telemetry](Driver-Telemetry#approving-drivers).
+[Driver telemetry](Race-Timing#approving-drivers).
 
 ![Race Control desk, Drivers area: fourteen waiting driver requests with Approve all waiting and Reject all waiting above them, each request with its name, entry and stint fields](images/console-race-control-drivers.png)
 
@@ -174,7 +174,7 @@ standings page. **Corrections** records a DC by hand for a car Race Control saw 
 lobby, now or 5 to 30 seconds ago, with **Record DC** and a second click; the event list
 shows it as **DC by hand at** its time and offers **Withdraw DC**. Race Control and the
 director can use all of it. Details:
-[Driver telemetry](Driver-Telemetry#race-recording-and-disconnect-events).
+[Driver telemetry](Race-Timing#race-recording-and-disconnect-events).
 
 ### On a phone
 

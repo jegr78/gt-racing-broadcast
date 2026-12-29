@@ -100,7 +100,7 @@ Note: When drivers send telemetry, the Home view holds the event settings for it
 - **Copy** copies a link. **New link** replaces it and the old one stops working. A new invite means every driver registers again.
 - People outside the tailnet reach both pages over the Funnel. Start event switches it on.
 
-[Driver telemetry: Public live timing](https://github.com/jegr78/gt-racing-broadcast/wiki/Driver-Telemetry#public-live-timing)
+[Driver telemetry: Public live timing](https://github.com/jegr78/gt-racing-broadcast/wiki/Race-Timing#public-live-timing)
 
 Note: Start event also creates two links on the Home view, and Stop event ends them. The driver invite is the link drivers open to send their telemetry. The public timing link is a page for viewers and team mates. It needs no login, shows timing only, and runs with its own public delay, 30 seconds by default. Copy copies a link. New link replaces it, the old link stops working, and after a new driver invite every driver registers again. People outside your tailnet reach both pages over the public Funnel, which Start event switches on.
 </script></section>
@@ -115,7 +115,7 @@ If the league set up a Cloudflare timing host, the hosted page serves the viewer
 - **Serve Funnel** moves the viewers to the Funnel page; switching back to hosted brings them back.
 - **Check** says when the host needs a **Deploy** after a racecast update.
 
-[Driver telemetry: Hosted live timing](https://github.com/jegr78/gt-racing-broadcast/wiki/Driver-Telemetry#hosted-live-timing-optional)
+[Driver telemetry: Hosted live timing](https://github.com/jegr78/gt-racing-broadcast/wiki/Race-Timing#hosted-live-timing-optional)
 
 Note: A league can hand the public timing page to a Cloudflare Worker. The relay then sends one update every two seconds, and Cloudflare serves every viewer, so the number of viewers costs no upload on your line. The Home row then shows the hosted link to hand out, the viewers on the host and an estimate of today's free quota. Serve Funnel moves the viewers to the Funnel page, and switching back to hosted brings them back. In the Profile view, Check says when the host code is out of date, and Deploy updates it. Do that after a racecast update.
 </script></section>

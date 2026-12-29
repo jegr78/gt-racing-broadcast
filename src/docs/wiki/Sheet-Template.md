@@ -111,8 +111,8 @@ A header row (row 1) plus one row per team. Columns are located **by header text
 | `Cue Preset` | optional | Quick-cue presets for the director text-cue channel |
 | `BG Color` *(or `BG Colour`/`Background Color`/`Background Colour`)* | optional | Per-team tile background colour: any plain CSS colour (`#C00000`, `rgb(0,80,160)`, `white`); implausible values are ignored |
 | `Text Color` *(or `Text Colour`/`FG Color`/`FG Colour`)* | optional | Per-team tile text colour, same rules as `BG Color` |
-| `Cup Team` | optional | Team-vs-team leagues: the team a driver's entry races for. The [driver dashboard](Driver-Telemetry#dashboard) shows it with the row's `BG Color`, so give every driver of a team the same colour |
-| `Class` | optional | Car class of the entry (e.g. `GT3`, `GT4`). With at least two named classes the [driver telemetry](Driver-Telemetry#classes) ranks each car within its class; an empty cell joins a group without a name at the end |
+| `Cup Team` | optional | Team-vs-team leagues: the team a driver's entry races for. The [driver dashboard](Race-Timing#dashboard) shows it with the row's `BG Color`, so give every driver of a team the same colour |
+| `Class` | optional | Car class of the entry (e.g. `GT3`, `GT4`). With at least two named classes the [driver telemetry](Race-Timing#classes) ranks each car within its class; an empty cell joins a group without a name at the end |
 | `Class Color` *(or `Class Colour`)* | optional | Colour of the entry's class on the timing screens, same rules as `BG Color`; the first entry of a class with a colour sets it |
 | `Quali Group` *(or `Qualifying Group`)* | optional | The entry's qualifying group (up to 24 characters), e.g. `A`. A [Qualifying tab](#qualifying-tab) row with this name in `Entrants` is driven by the entries of the group; case and extra spaces do not matter |
 | `Quali Driver Change` | optional | One setting for the league: the first non-empty cell counts. `no`, `off`, `false` or `0` means a team keeps the driver of its first qualifying segment in every later one; anything else, or no such column, lets a team send another driver. The [sign-up page](Driver-Telemetry#qualifying-segments) refuses a second driver |
@@ -177,7 +177,7 @@ are found by name; without one, fixed positions apply (**A** = URL, **B** = Stre
 | `URL` | A | The stint's live stream: a `youtube.com`/`twitch.tv` URL, or a bare YouTube channel id (`UC…`, public `/live` only), or `local:` for a stint read from the producer machine's capture card ([local capture stint](Relay-Mode#local-capture-stint)) |
 | `Streamer` *(or `Name`)* | B | Commentator name (matched to the Crew/Configuration roster) |
 | `Stint` | C | Stint label shown on the HUD (optional) |
-| `Laps` | none | Lap count of that stint lobby on GT7's counter (optional, header mode only). Race Control sees and changes each stint's count on the desk: the relay uses a desk change at once and writes it into this cell in the background (Apps Script v8). The desk shows the lobby on air against its count, and the last row's count finishes the [driver telemetry race](Driver-Telemetry#race-order-and-gaps) when the leader completes it in the final lobby; empty falls back to `racecast event race --laps`. With [classes](Driver-Telemetry#classes) it is the lap count of the first class |
+| `Laps` | none | Lap count of that stint lobby on GT7's counter (optional, header mode only). Race Control sees and changes each stint's count on the desk: the relay uses a desk change at once and writes it into this cell in the background (Apps Script v8). The desk shows the lobby on air against its count, and the last row's count finishes the [driver telemetry race](Race-Timing#race-order-and-gaps) when the leader completes it in the final lobby; empty falls back to `racecast event race --laps`. With [classes](Race-Timing#classes) it is the lap count of the first class |
 | `Laps <Class>` *(e.g. `Laps GT4`)* | none | Lap count of that class in this row's stint lobby, on GT7's counter (optional, header mode only, 1 to 999), one per class. Fill it in every stint row, like `Laps`; the first class of the overall order reads `Laps` for its race lap count, and its own cell only for the lobby lap on the desks. Race Control sees and changes each stint's class count on the desk under **Race → Stint laps**: the relay uses a change at once and writes it into this cell in the background (Apps Script v9). The desks and the cockpit show each class's lap of the lobby on air against it; in the final lobby it also gives the class header its lap count |
 
 Sample:
@@ -231,7 +231,7 @@ with `top 5 of Q1 GT3`. A shared `Q1` without a `Class` can also feed class fina
 `SP GT3` with `Class` `GT3` and `top 5 of Q1` takes the top 5 GT3 cars of Q1. The row
 order also sets the order of the classes on the starting
 grid: the class whose first segment comes first leads. How the plan ranks the grid:
-[Qualifying knockouts](Driver-Telemetry#qualifying-knockouts).
+[Qualifying knockouts](Race-Timing#qualifying-knockouts).
 
 ---
 

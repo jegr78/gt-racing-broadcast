@@ -198,20 +198,7 @@ The page is a fixed frame: topic navigation on the left, a live column with the
 program preview, the PGM keys, the transition and **ARM**/**NEXT**, the picked area in
 the middle and both chats on the right ([layout](Director#the-director-panel)). Its
 busses mirror the Companion pages, so the Stream Deck and the panel share one muscle
-memory:
-
-| Bus | What it does |
-|---|---|
-| **PGM** | one-press program switches (scene + feed visibility + mutes), one per scene ([Scene macros](Director#scene-macros)). STINT (the on-air feed), SPLIT, INTERVIEW, STANDBY, INTRO, OUTRO, TRAILER, INTERMISSION, RED FLAG. SPLIT also sets Race Control to *Driver Swaps*, STINT clears it, and RED FLAG toggles the Standby Cover together with the *Red Flag* message ([Director guide](Director#the-companion-web-buttons-board)); these Race Control writes need the sheet-write webhook |
-| **ARM / NEXT** (live column) | ARM pulls the off-air feed (manual arm only; with auto-arm it runs warm by itself); NEXT is the driver change: cuts back to Stint and clears Race Control with the cut |
-| **FEEDS** (Troubleshoot) | relay control: per-feed ARM/STOP (manual arm only), feed reloads, POV reload/stop, FEEDS → STINT… |
-| **HUD** | the Stint HUD label, Streamer, Session and Race Control dropdowns: changes show on the HUD immediately and are written back to the Setup tab ([Director guide](Director)) |
-| **Overlays** | picture-in-picture toggles (POV; solo also webcam and telemetry), then LIVE TIMING, the full-screen timing table, see [Live timing on air](Director#live-timing-on-air) |
-| **Raw scenes** (Troubleshoot) | scene switches that leave the audio as it is |
-| **GFX** | graphics toggles (HUD, Standings, Schedule, results, weather, covers) |
-| **TIMER** | the race timer (see [Race Timer](Race-Timer)) |
-| **AUDIO** | per-input dB sliders, 0 dB reset and mutes |
-| **Schedule** | one collapsible, mode-aware editor. Its header shows the mode (**RACE** / **QUALIFYING**) and a single **switch → QUALIFYING / RACE** button. Race mode: per-stint Streamer + Stint label dropdowns + URL (rows live on a feed marked A/B); qualifying mode: one row per segment, alternating Feed A and B like stints. The **POV** URL row shows in both modes. Saves write the sheet; feeds pick changes up on RELOAD/NEXT; on handover the on-air row's Streamer + Stint label auto-fill the HUD. Bring the stack up already in qualifying with `racecast event start --qualifying` ([Director guide](Director#director-panel-qualifying)) |
+memory. The [Director guide](Director#the-director-panel) lists every bus.
 
 The status strip at the top shows what is on air, which stint each feed
 carries, the POV state and the race timer. **Every control works relay-only**,
@@ -390,7 +377,7 @@ Streaming** in OBS at any time, then wind everything down with **Stop event**
 (`racecast event stop`). With a Producer tab, the director's final **End Part** stops the
 stream and runs Stop event for you. Stop event also writes the post-event report and
 sends it to the league's Discord channel, `--no-report` skips that. It also writes the
-[race review](Driver-Telemetry#race-review), the stewards' file with the standings, lap
+[race review](Race-Timing#race-review), the stewards' file with the standings, lap
 times and decisions of the whole event, and copies the review into the league's shared
 folder when the Profile view sets one. (`Ctrl+C` only applies to the foreground `racecast relay run`
 debug mode: the normal relay runs as a background service.)

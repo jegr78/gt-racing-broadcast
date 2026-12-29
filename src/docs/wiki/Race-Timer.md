@@ -39,7 +39,7 @@ The buttons follow **stopwatch semantics**:
 | Correct | `/timer/adjust/-60` | ± seconds on whatever is relevant: the running countdown, a paused remainder, or, before start, the duration |
 
 **Automatic start.** Race Control or the director press **Race start** on the desk
-once the cars stand on the grid ([Driver Telemetry](Driver-Telemetry)). The relay then
+once the cars stand on the grid ([Race timing](Race-Timing#race-order-and-gaps)). The relay then
 starts the timer by itself on the first race lap, after the formation lap when the
 event has one. Without **Race start** nothing starts by itself, so lobby laps before
 the press, qualifying and a relay restart mid-race never start the timer. Lobby laps

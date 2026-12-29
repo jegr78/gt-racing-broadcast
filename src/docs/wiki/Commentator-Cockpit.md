@@ -57,7 +57,7 @@ What each part does:
   column shows one ring per compound with the team's set count inside. Until a car sends
   telemetry the area says so: the entries of the Configuration tab alone do not fill the
   table. See
-  [Driver telemetry](Driver-Telemetry#on-air-and-in-the-cockpit).
+  [Driver telemetry](Race-Timing#on-air-and-in-the-cockpit).
 - **My stint**: the **stint plan**, every stint with its streamer; your own stints are
   marked and the stint on air is highlighted. Above it, **Submit a stream link**: propose the stream URL for one of *their own* stints; it
   lands as a pending request the director approves before it can go on air (see below).
