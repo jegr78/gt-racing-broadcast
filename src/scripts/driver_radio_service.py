@@ -464,15 +464,14 @@ class Service:
         # Only a radio that saw the lap counter at 0 with a position saw the start itself.
         if result.get('before_line') and result.get('position'):
             self._start_seen = True
-            if self._start_position is None:
-                self._start_position = result['position']
+            self._start_position = result['position']  # GT7 settles the grid place within the first packets
         if (self._race_reports and self._start_seen and not self._start_reported and not result.get('completed_laps')
                 and not self._confirming() and result.get('position') and result.get('race_laps')):
             if self._start_due is None:
                 self._start_due = now + START_SETTLE_S
             if now >= self._start_due:
                 self._start_reported = True
-                self._publish_lap(f"Starting {result['position']}, {result['race_laps']:g} laps. Let's go!", result, now)
+                self._publish_lap(f"Starting {self._start_position}, {result['race_laps']:g} laps. Let's go!", result, now)
         else:
             self._start_due = None
         # Only a lap completed while listening is news, not one found at start-up.

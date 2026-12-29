@@ -565,6 +565,22 @@ def t_the_start_is_called_once_although_the_race_values_precede_the_session():
         assert [m['text'] for m in _lap_rows(f)]==["Starting P5, 2 laps. Let's go!"],_lap_rows(f)
 
 
+def t_the_start_report_names_the_grid_place_gt7_settled_on_not_the_first_or_a_later_one():
+    with tempfile.TemporaryDirectory() as d:
+        f=_race(d)
+        assert _lap_rows(f)[0]['text']=="Starting P5, 2 laps. Let's go!",_lap_rows(f)
+    with tempfile.TemporaryDirectory() as d:
+        f=Fixture(d,snapshot(()))
+        f.access.update({'expected':f.access.read()['revision'],'announcements':{'race_reports':True}})
+        read=f.session.read
+        f.session.read=lambda bound:(lambda state:dict(state,setup=dict(state['setup'],laps=2)))(read(bound))
+        f.snap['current']['lap']=0;f.snap['instruments']['race_position']=1;f.snap['revision']+=1;f.poll()
+        f.at+=.2;f.snap['instruments']['race_position']=15;f.snap['revision']+=1;f.poll()
+        f.at+=.2;f.snap['current']['lap']=1;f.snap['instruments']['race_position']=14;f.snap['revision']+=1;f.poll()
+        _settle(f);_settle(f)
+        assert [m['text'] for m in _lap_rows(f)]==["Starting P15, 2 laps. Let's go!"],_lap_rows(f)
+
+
 def _race_lap(f,n,seconds,position):
     f.snap['laps'].append(dict(lap_row(n,seconds)));f.snap['instruments']['race_position']=position
     f.snap['current']['lap']=n+1;f.snap['revision']+=1;f.poll();_settle(f)
@@ -657,7 +673,7 @@ def t_the_start_seen_on_the_grid_is_reported_after_the_line_too():
         f.poll();f.at+=1;f.snap['current']['lap']=1;f.snap['instruments']['race_position']=4;f.snap['revision']+=1;f.poll()
         assert _lap_rows(f)==[]
         _settle(f);_settle(f)
-        assert [m['text'] for m in _lap_rows(f)]==["Starting P4, 2 laps. Let's go!"],_lap_rows(f)
+        assert [m['text'] for m in _lap_rows(f)]==["Starting P5, 2 laps. Let's go!"],_lap_rows(f)
         _race_lap(f,1,90,4);_race_lap(f,2,89.5,3)
         assert _lap_rows(f)[-1]['text']=='Started P5, finished P3, best lap: 1:29.500.',_lap_rows(f)
 
