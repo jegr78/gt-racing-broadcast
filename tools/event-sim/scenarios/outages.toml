@@ -120,6 +120,7 @@ do = "get"
 args = { path = "/status" }
 expect = ["'503' in relay.status.source.last_error", "relay.status.source.count == 2"]
 timeout = "40s"
+usual = "32s"   # one read of the Sheet every 30 s
 
 [[step]]
 id = "last_state_kept"
