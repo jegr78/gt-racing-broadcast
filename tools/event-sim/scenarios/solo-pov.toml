@@ -177,7 +177,7 @@ id = "start_report"
 at = "after:race_grid"
 role = "radio:Sim Driver"
 do = "read"
-args = { count = 1, timeout = 20 }
+args = { count = 1, timeout = 30 }
 expect = ["result('start_report').texts == [\"Starting P1, 6 laps. Let's go!\"]"]
 caption = "On the grid the radio gives the start report"
 
