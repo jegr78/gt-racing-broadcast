@@ -253,6 +253,16 @@ def t_solo_status_carries_the_template():
 
 
 
+def t_solo_status_reads_a_blank_template_as_commentary():
+    r = _solo_relay()
+    old = os.environ.pop("RACECAST_TEMPLATE", None)
+    try:
+        assert r.status().get("template") == "commentary", r.status()
+    finally:
+        if old is not None:
+            os.environ["RACECAST_TEMPLATE"] = old
+
+
 def t_solo_preview_source_allowlist_per_template():
     q = m.solo_preview_source
     assert q("capture", "pov") == "Solo Capture Device"

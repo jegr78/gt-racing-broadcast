@@ -714,10 +714,10 @@ SOLO_TEMPLATES = ("pov", "commentary")
 
 
 def solo_template(environ):
-    """The solo starter template the CLI injects (RACECAST_TEMPLATE): "pov",
-    "commentary", or "" when unknown."""
+    """The solo template the CLI injects (RACECAST_TEMPLATE): "pov", else
+    "commentary", which a blank or unknown value builds. Only a solo relay asks."""
     t = str(environ.get("RACECAST_TEMPLATE", "")).strip().lower()
-    return t if t in SOLO_TEMPLATES else ""
+    return "pov" if t == "pov" else "commentary"
 
 
 def telemetry_active(solo, environ):
