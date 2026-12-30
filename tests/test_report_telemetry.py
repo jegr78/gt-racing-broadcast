@@ -155,6 +155,29 @@ def t_lap_rows_in_driving_order():
     assert rows[0]["track"] == "Suzuka Circuit - Full Course"
 
 
+def t_session_laps_give_each_session_its_laps_positions_and_pit_stops():
+    idx = session_index()
+    for lap, pos in zip(idx["laps"], (16, 14, 14, None), strict=True):
+        lap.update(line_position=pos, line_car_count=16 if pos else None, lap_role="regular", pit_entry_lap=None)
+    idx["laps"][2].update(lap_role="pit", pit_entry_lap=3)
+    idx["laps"][3].update(lap_role="pit", pit_entry_lap=3)
+    idx["laps"].append(dict(_lap(1, 200.0, _trace(50.0, 50.0), session=2), lap_role="first", pit_entry_lap=None))
+    got = rtel.session_laps(rtel.telemetry_block([idx], WINDOW))
+    assert [(s["rec"], s["session"], s["track"], s["car"], s["started"]) for s in got] == \
+        [(REC, 1, "Suzuka Circuit - Full Course", "Porsche 911 RSR", 1010.0),
+         (REC, 2, "Suzuka Circuit - Full Course", "Porsche 911 RSR", 1200.0)], got
+    first = got[0]
+    assert [(r["lap"], r["position"], r["cars"], r["pit"]) for r in first["laps"]] == \
+        [(1, 16, 16, False), (2, 14, 16, False), (3, 14, 16, True), (4, None, None, False)], \
+        f"a stop that crosses the line is one stop, marked on the lap it was entered in: {first['laps']}"
+    assert first["pit_stops"] == 1 and got[1]["pit_stops"] == 0, got
+    assert first["laps"][0]["time_ms"] == 45000 and first["laps"][0]["counted"], first["laps"][0]
+    assert (first["laps"][3]["counted"], first["laps"][3]["reason"]) == (False, "pit"), first["laps"][3]
+    assert first["best_ms"] == 43810 and got[1]["best_ms"] == 40000, "the best lap is the fastest counted one"
+    assert rtel.session_laps(None) == [], "no telemetry block, no sessions"
+    assert "trace" not in str(got) and "shift_analysis" not in str(got), "only what the review shows"
+
+
 def t_consistency_needs_two_counted_laps():
     idx = session_index()
     idx["laps"] = idx["laps"][2:]

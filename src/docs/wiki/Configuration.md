@@ -168,7 +168,7 @@ TELEMETRY_RECORD=
   runs the way it did before the driver features: the invite link does not open, there is
   no public timing link,
   no Race start, no timing tower, no LIVE TIMING or QUALI RESULT on air, no Timing area in
-  the cockpit and no race review. The race timer starts by hand on the Director Panel, and
+  the cockpit, and the race review holds only the event's log. The race timer starts by hand on the Director Panel, and
   Race Control keeps the program, the RED FLAG, Final lap and the HUD message. Home in the
   Control Center or `racecast event start --driver-telemetry on|off` changes it for one
   event, and Stop event drops that choice. `racecast event telemetry` shows and sets both

@@ -70,6 +70,8 @@ def _row(n, ts, lap):
             "counted": lap.get("comparison_eligible", gt7_laps.pace_eligible(lap)),
             "fuel_l": lap.get("fuel_used_l"), "top_speed_kmh": lap.get("top_speed_kmh"),
             "car": lap.get("car") or "", "track": track_label(lap),
+            "position": lap.get("line_position"), "cars": lap.get("line_car_count"),
+            "pit": lap.get("lap_role") == "pit", "pit_entry_lap": lap.get("pit_entry_lap"),
             "shift_analysis": lap.get('shift_analysis')}
 
 
@@ -191,6 +193,30 @@ def telemetry_block(indexes, window):
             "shift_reference_snapshots": references,
             "laps_counted": sum(1 for r in rows if r["counted"]),
             "partial": partial, "groups": groups, "radio": sorted(radio, key=lambda m: m["at"])}
+
+
+def session_laps(block):
+    """The block's laps per recording and GT7 session in driving order, for the race
+    review of an event without a race recording: [{rec, session, track, car, started,
+    best_ms, pit_stops, laps: [{lap, time_ms, counted, reason, position, cars, pit}]}].
+    A pit stop is marked once, on the first lap that carries it."""
+    sessions = {}
+    for row in (block or {}).get("laps") or []:
+        s = sessions.setdefault((row["rec"], row["session"]), {
+            "rec": row["rec"], "session": row["session"], "track": row["track"], "car": row["car"],
+            "started": row["ts"], "best_ms": None, "pit_stops": 0, "laps": [], "stops": set()})
+        stop = row["pit_entry_lap"] if row["pit_entry_lap"] is not None else row["lap"]
+        pit = row["pit"] and stop not in s["stops"]
+        if pit:
+            s["stops"].add(stop)
+            s["pit_stops"] += 1
+        ms = None if not _number(row["time_s"]) else int(round(row["time_s"] * 1000))
+        if row["counted"] and ms is not None and (s["best_ms"] is None or ms < s["best_ms"]):
+            s["best_ms"] = ms
+        s["laps"].append({"lap": row["lap"], "time_ms": ms, "counted": bool(row["counted"]),
+                          "reason": "" if row["counted"] else row["reason"] or row["status"],
+                          "position": row["position"], "cars": row["cars"], "pit": pit})
+    return [{k: v for k, v in s.items() if k != "stops"} for s in sessions.values()]
 
 
 def summary_line(block, esc=None):

@@ -179,7 +179,7 @@
           <div class="row"><span class="name">Telemetry</span>
             <span class="dim grow" id="evt-tele-text">…</span>
             <select id="evt-tele" aria-label="Driver telemetry for this event"
-                    title="Whether this event runs the driver features: invite link, Race Control driver areas, timing tower, live timing, public timing and race review. Profile sets the league's default">
+                    title="Whether this event runs the driver features: invite link, Race Control driver areas, timing tower, live timing, public timing and the standings in the race review. Profile sets the league's default">
               <option value="league">League setting</option>
               <option value="on">On for this event</option>
               <option value="off">Off for this event</option>
@@ -378,7 +378,7 @@
             <label class="grow" title="The league's default for every event; Home can change it for one event">
               <input type="checkbox" id="prof-tele"> The league's drivers use the sender setup</label></div>
           <div class="enverr" id="prof-tele-err" hidden></div>
-          <p class="envhint">On, every event gets the driver invite and public timing links, the Race Control driver areas and Race start, the timing tower, live timing and qualifying result on air, the cockpit's timing and the race review. Off (the default), events run without them: the timer starts by hand on the Director Panel and Race Control keeps the red flag and the HUD message. <b>DRIVER_TELEMETRY</b> in profile.env, same as <code>racecast event telemetry --league on|off</code>.</p>
+          <p class="envhint">On, every event gets the driver invite and public timing links, the Race Control driver areas and Race start, the timing tower, live timing and qualifying result on air, the cockpit's timing and the standings and lap times in the race review. Off (the default), events run without them, and the race review holds the event's log: the timer starts by hand on the Director Panel and Race Control keeps the red flag and the HUD message. <b>DRIVER_TELEMETRY</b> in profile.env, same as <code>racecast event telemetry --league on|off</code>.</p>
         </section>
 
         <section>
@@ -997,12 +997,14 @@
                 hidden></iframe>
         <section aria-labelledby="rr-head">
           <div class="viewhead"><h3 id="rr-head">Race reviews</h3>
-            <span class="sub">one file per race recording for the stewards</span><span class="spacer"></span>
+            <span class="sub">one file per event for the stewards</span><span class="spacer"></span>
+            <button id="rr-make-event" class="rr-make" onclick="makeRaceReview(null, this)"
+                    title="Write the race review of the current event: of its race recording, or of the event itself when it has none">Make for this event</button>
             <button onclick="loadRaceReviews()">
               <svg viewBox="0 0 24 24"><path d="M23 4v6h-6"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>Reload</button></div>
           <div id="rr-list"></div>
           <div class="enverr" id="rr-err" hidden></div>
-          <p class="envhint">The standings over the whole event, lap times, DC events and every decision with its name. The file opens in any browser without racecast. <b>Stop event</b> makes it, <b>Make</b> makes it for any race recording. <span id="rr-folder-note"></span> Same as <code>racecast event review</code>.</p>
+          <p class="envhint">The standings over the whole event, lap times, DC events and every decision with its name. The file opens in any browser without racecast. An event without a race recording gets the file with its decisions and, on a solo profile with telemetry, the driver's own laps. <b>Stop event</b> makes it, <b>Make for this event</b> makes it for the current event and <b>Make</b> for any race recording. <span id="rr-folder-note"></span> Same as <code>racecast event review</code>.</p>
         </section>
       </div>
     </main>
@@ -1303,13 +1305,14 @@ async function loadRaceReviews() {
   $('rr-folder-note').textContent = d.folder ? (d.folder_ok ? 'A copy goes to ' + d.folder + '.'
     : 'The copy folder ' + d.folder + ' is missing: reviews stay under runtime.') : 'Profile sets a folder for a copy.';
   const box = $('rr-list');
-  if (!d.items.length) { box.replaceChildren(Object.assign(document.createElement('p'), {className: 'muted', textContent: 'No race recordings yet.'})); return; }
+  if (!d.items.length) { box.replaceChildren(Object.assign(document.createElement('p'), {className: 'muted', textContent: 'No race recordings and no reviews yet.'})); return; }
   box.replaceChildren(...d.items.map(item => {
     const row = document.createElement('div'); row.className = 'row';
     const name = document.createElement('span'); name.className = 'name'; name.style.width = 'auto'; name.style.minWidth = '11em';
     name.textContent = raceReviewDate(item.recording || item.review);
     const what = document.createElement('span'); what.className = 'dim grow';
-    what.textContent = item.review ? 'review ' + raceReviewSize(item.size) : (item.recording ? 'no review yet' : 'recording deleted');
+    what.textContent = item.event ? 'event without a race recording, review ' + raceReviewSize(item.size)
+      : item.review ? 'review ' + raceReviewSize(item.size) : (item.recording ? 'no review yet' : 'recording deleted');
     row.append(name, what);
     if (item.review) {
       const a = document.createElement('a'); a.className = 'linkbtn';
@@ -1334,14 +1337,19 @@ async function makeRaceReview(recording, btn) {
   const err = $('rr-err');
   err.hidden = true;
   raceReviewBusy = true;
-  document.querySelectorAll('#rr-list button.rr-make').forEach(b => { b.disabled = true; });
+  document.querySelectorAll('button.rr-make').forEach(b => { b.disabled = true; });
+  const label = btn && btn.textContent;
   if (btn) btn.textContent = 'Making…';
   let r;
   try {
     // A refusal is shown as it is: a job that already runs makes another recording's review.
-    const job = await startJob('race-review-make', {recording}, raceReviews && raceReviews.profile);
+    const job = await startJob('race-review-make', recording ? {recording} : {}, raceReviews && raceReviews.profile);
     r = job.error ? {error: job.error} : await jobResult(job.job_id, 10);
-  } finally { raceReviewBusy = false; }
+  } finally {
+    raceReviewBusy = false;
+    $('rr-make-event').disabled = false;
+    if (btn && btn.isConnected) btn.textContent = label;
+  }
   await loadRaceReviews();   // before the message: a reload clears the list's error line
   const lines = r.lines || [];
   const warn = lines.filter(l => /^warning: /.test(l)).pop();

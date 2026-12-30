@@ -105,8 +105,13 @@ file) and a returned PNG (same scheme, host and port as the service,
   `race_starts` meta (a race start or reset), an older recording at a pause over 2 min. Output
   `runtime/<profile>/reviews/race-review-<stamp>.html`, a copy into the folder kept in
   `runtime/<profile>/race-review.json` (never in a profile export; a missing folder is
-  never created, only warned about). `event stop` makes it before the teardown (skipped
-  with `--no-report`), `racecast event review make|list|folder` and the Report and Profile
+  never created, only warned about). An event without a race recording (no car joined,
+  telemetry off, solo) gets `race-review-<event start>-event.html` from `write_event`: the
+  audit lines from the event's start (`event_start`: the last `new_event`, else
+  `session.json`) and, on a solo POV profile, the driver's own laps per GT7 session
+  (`report_telemetry.session_laps` over `_report_telemetry`'s block, up to the `stop` that
+  `event stop` writes into `session.json`). `event stop` makes it before the teardown in
+  every mode (skipped with `--no-report`), `racecast event review make|list|folder` and the Report and Profile
   views reach the rest.
   The shipped `profiles/example/` is a template, excluded from the usable-league list.
   One install hosts several leagues this way.

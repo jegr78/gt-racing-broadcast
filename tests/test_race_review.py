@@ -112,6 +112,82 @@ def _strict(v):
     return json.dumps(v, sort_keys=True)
 
 
+EVENT = START - 600   # the `new_event` line of _audit: 2026-12-05 17:50:05 UTC
+SESSIONS = [{"rec": "20261205-175500", "session": 1, "track": "Grand Valley - Highway 1 </script>",
+             "car": "Porsche 911 RSR", "started": START, "best_ms": 91234, "pit_stops": 1,
+             "laps": [{"lap": 1, "time_ms": 95000, "counted": False, "reason": "first lap", "position": 16,
+                       "cars": 16, "pit": False},
+                      {"lap": 2, "time_ms": 91234, "counted": True, "reason": "", "position": 14, "cars": 16,
+                       "pit": True}]}]
+
+
+def t_a_recordings_payload_keeps_its_keys():
+    with tempfile.TemporaryDirectory() as d:
+        data = rv.payload(make_event(d, races=1, cars=2, seconds=5))
+        assert sorted(data) == ["audit", "events", "format", "laps", "league", "made", "race_starts",
+                                "recording", "samples", "started_by", "title"], sorted(data)
+
+
+def t_an_event_without_a_recording_gets_its_audit_lines_and_the_drivers_laps():
+    with tempfile.TemporaryDirectory() as d:
+        lines = _audit(d)
+        records = rv.audit_records(d)
+        assert rv.event_start(records) == START + 4100, "the last new_event starts the current event"
+        assert rv.event_start(records[:2]) == EVENT and rv.event_start(records[:1], 5.0) == 5.0
+        assert rv.event_start([], None) is None, "no mark and no fallback: no event"
+        data = rv.event_payload(d, EVENT, sessions=SESSIONS, title="Solo night", league="Demo", made=START)
+        assert [r["ts"] for r in data["audit"]] == [x["ts"] for x in lines[1:6]], \
+            f"from the event's new_event up to the next one: {data['audit']}"
+        assert rv.event_payload(d, EVENT + 2.5)["audit"] == data["audit"], \
+            "a start read a moment after the mark still takes the mark"
+        assert data["recording"] is None and data["event"] == {"start": EVENT} and data["own_laps"] == SESSIONS
+        assert rv.decode_samples(data["samples"]) == [] and data["events"] == [] and data["laps"] == [], \
+            "no invented standings, events or cars"
+        assert rv.event_payload(d, EVENT)["own_laps"] == [], "an event without telemetry recordings has no laps"
+        os.remove(os.path.join(d, rv.AUDIT))
+        assert rv.event_payload(d, EVENT)["audit"] == [], "no audit file, no lines"
+
+
+def t_the_event_review_lands_beside_the_others_and_lists_as_the_events():
+    with tempfile.TemporaryDirectory() as tmp:
+        runtime, share = os.path.join(tmp, "runtime"), os.path.join(tmp, "share")
+        os.makedirs(runtime)
+        os.makedirs(share)
+        _audit(runtime)
+        make_event(runtime, races=1, cars=2, seconds=5, start=START - 86400,
+                   name="race-recording-20261204-180000.sqlite")
+        newer = make_event(runtime, races=1, cars=2, seconds=5, start=START + 86400,
+                           name="race-recording-20261206-180000.sqlite")
+        rv.write(runtime, newer)
+        rv.set_folder(runtime, share)
+        got = rv.write_event(runtime, EVENT, sessions=SESSIONS, title="Solo night")
+        name = "race-review-20261205-175005-event.html"
+        assert got["path"] == os.path.join(runtime, "reviews", name) and got["size"] > 0, got
+        assert got["copy"] == os.path.join(share, name) and not got["warning"], got
+        assert rv.write_event(runtime, EVENT)["path"] == got["path"], "the same event writes the same file"
+        assert rv.review_path(runtime, name) == got["path"], "the Control Center may download it"
+        items = rv.listing(runtime)["items"]
+        assert [(i["recording"], i["review"], i.get("event", False)) for i in items] == [
+            ("race-recording-20261206-180000.sqlite", "race-review-20261206-180000.html", False),
+            (None, name, True),
+            ("race-recording-20261204-180000.sqlite", None, False)], f"newest first, whatever it is: {items}"
+        with open(got["path"], encoding="utf-8") as fh:
+            page = fh.read()
+        assert "<title>Race review: Event of 2026-12-05 17:50 UTC</title>" in page, \
+            "without a title the page names the event's start"
+        assert page.count("<script") == 3 and page.count("</script>") == 3, "a track name never closes a script"
+        for bad in ("http:", "https:", "fetch(", " src=", " href=", "<link", "url("):
+            assert bad not in page, f"the page loads nothing: {bad}"
+
+
+def t_the_page_says_plainly_what_an_event_without_a_recording_holds():
+    page = race_review_page.PAGE
+    for text in ("This event has no race recording, so this file has no standings, moments or lap times of a field.",
+                 "The driver's laps", "No decisions or corrections."):
+        assert text in page, text
+    assert "innerHTML" not in page and "insertAdjacentHTML" not in page, "provider text only ever lands as text"
+
+
 def t_a_long_event_of_several_races_round_trips_into_the_page():
     with tempfile.TemporaryDirectory() as d:
         path = make_event(d, races=3, cars=12, seconds=600, classes=True)

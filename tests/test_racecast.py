@@ -8047,6 +8047,7 @@ def t_event_stop_reports_then_tears_down():
         m.streams_stop = lambda a: calls.append("streams_stop")
         m._streams_static_dir = lambda: "/nonexistent-streams-dir"   # no feed pids
         m._relay_is_alive = lambda: True                 # a live event to stop
+        m._write_session_start()
 
         m.event_stop([])
         assert calls.index("send") < calls.index("relay_stop")   # report BEFORE teardown
@@ -8061,6 +8062,8 @@ def t_event_stop_reports_then_tears_down():
         m.event_stop(["--no-report"])
         assert "build" not in calls and "send" not in calls and "review" not in calls
         assert "relay_stop" in calls
+        with open(os.path.join(tmp, "session.json"), encoding="utf-8") as fh:
+            assert json.load(fh).get("stop"), "the stop is on record for a review made later"
     finally:
         (m._build_report_file, m._send_report_core, m.relay_stop,
          m.companion_stop, m.streams_stop, m._streams_static_dir,
@@ -8079,7 +8082,9 @@ def t_event_stop_makes_the_race_review_of_the_current_recording():
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
                 m._event_stop_review()
-            assert buf.getvalue() == "", "a qualifying event has no recording and says nothing"
+            assert buf.getvalue() == "race review: skipped (no event to review: none was started on this machine).\n", \
+                buf.getvalue()
+            buf = io.StringIO()
             store = race_recording.open_current(d, 1796493600.0)
             store.add_sample(1796493605.0, {"state": "racing", "red_flag": None, "rows": []})
             store.close()
@@ -8092,6 +8097,54 @@ def t_event_stop_makes_the_race_review_of_the_current_recording():
                 assert "Spa 6h" in fh.read(), "the current recording carries the event title"
         finally:
             m._runtime_dir, m._active_config, m._report_event_title, m._relay_post_json = saved
+
+
+def t_an_event_without_a_race_recording_gets_its_review_from_the_audit_and_the_drivers_laps():
+    import driver_race
+    import race_review
+    saved = (m._runtime_dir, m._active_config, m._report_event_title, m._relay_post_json, m._report_telemetry,
+             m.time.time)
+    lap = {"n": 1, "ts": 1796493700.0, "rec": "20261205-175500", "session": 1, "lap": 1, "time_s": 91.234,
+           "status": "counted", "reason": "", "counted": True, "car": "Porsche 911 RSR",
+           "track": "Grand Valley - Highway 1", "position": 14, "cars": 16, "pit": False, "pit_entry_lap": None}
+    with tempfile.TemporaryDirectory() as d:
+        try:
+            windows, posts = [], []
+            m._runtime_dir = lambda: d
+            m._active_config = lambda: None
+            m._report_event_title = lambda: "Solo night"
+            m._relay_post_json = lambda *a, **k: posts.append(a) or {"ok": True}
+            m._report_telemetry = lambda frm, to: windows.append((frm, to)) or {"laps": [lap]}
+            m.time.time = lambda: 1796493000.0   # 2026-12-05 17:50:00 UTC
+            driver_race.append_audit(d, "producer", "new_event")
+            driver_race.append_audit(d, "rc:Anna", "hud_message", text="Formation Lap")
+            m._write_session_start()
+            m.time.time = lambda: 1796496600.0
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                m._event_stop_review()
+            path = os.path.join(d, "reviews", "race-review-20261205-175000-event.html")
+            assert "Race review written -> " + path in buf.getvalue() and os.path.isfile(path), buf.getvalue()
+            assert not posts, "without a recording the relay holds no laps to flush"
+            assert windows == [(1796493000.0, 1796496600.0)], f"the laps from the event's start until now: {windows}"
+            with open(path, encoding="utf-8") as fh:
+                page = fh.read()
+            data = race_review.unpack(page.split('type="application/octet-stream">')[1].split("<")[0])
+            assert [r["action"] for r in data["audit"]] == ["new_event", "hud_message"], data["audit"]
+            assert data["own_laps"][0]["laps"][0]["time_ms"] == 91234 and data["title"] == "Solo night", data
+            m._write_session_stop()
+            m.time.time = lambda: 1796583000.0   # a day later
+            r = m.race_review_make_data()
+            assert r["ok"] and r["path"] == path, "Make after the stop writes the same event's file"
+            assert windows[-1] == (1796493000.0, 1796496600.0), \
+                f"laps driven after Stop event never reach its review: {windows[-1]}"
+            listed = m.race_review_list_data()
+            assert listed["items"][0]["event"] and listed["items"][0]["review"] == os.path.basename(path), listed
+            bad = m.race_review_make_data("race-recording-20261205-180000.sqlite")
+            assert not bad["ok"] and "no such recording" in bad["error"], "a named recording never falls back"
+        finally:
+            (m._runtime_dir, m._active_config, m._report_event_title, m._relay_post_json, m._report_telemetry,
+             m.time.time) = saved
 
 
 def t_event_stop_writes_the_held_laps_before_the_race_review():

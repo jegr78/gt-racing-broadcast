@@ -1813,6 +1813,20 @@ def _write_session_start(now=None):
         print("note: could not write session.json ({}). Continuing.".format(exc))
 
 
+def _write_session_stop(now=None):
+    """Record when the event stopped, so a race review made later ends its laps there."""
+    try:
+        with open(_session_start_path(), encoding="utf-8") as fh:
+            doc = json.load(fh)
+        if not isinstance(doc, dict):
+            return
+        doc["stop"] = time.time() if now is None else now
+        with open(_session_start_path(), "w", encoding="utf-8") as fh:
+            json.dump(doc, fh)
+    except (OSError, ValueError):
+        pass  # no event start on record, so no stop either
+
+
 def _reset_telemetry_record():
     """Drop the live recording switch so a new broadcast starts from TELEMETRY_RECORD."""
     try:
@@ -7781,25 +7795,52 @@ def _review_title(recording, runtime):
     return ""
 
 
+def _event_review_window(runtime):
+    """(start, end) of the current event for a review without a race recording, or None
+    when no event start is on record: the audit's last `new_event`, else session.json."""
+    import race_review
+    try:
+        with open(os.path.join(runtime, "session.json"), encoding="utf-8") as fh:
+            session = json.load(fh)
+        started, stopped = float(session["start"]), session.get("stop")
+    except (OSError, ValueError, TypeError, KeyError):
+        started = stopped = None
+    start = race_review.event_start(race_review.audit_records(runtime), started)
+    if start is None:
+        return None
+    ended = isinstance(stopped, (int, float)) and not isinstance(stopped, bool) and stopped > start
+    return start, stopped if ended else time.time()
+
+
 def race_review_make_data(recording=None, runtime=None, rc=None):
-    """Write the race review of a recording (default: the current one) under
-    runtime/<profile>/reviews/ and copy it into the profile's folder when set.
-    {ok, path, size, copy, warning} or {ok: false, error}."""
+    """Write the race review of a recording (default: the current one, and for an event
+    without one the review of the event itself) under runtime/<profile>/reviews/ and copy
+    it into the profile's folder when set. {ok, path, size, copy, warning} or
+    {ok: false, error}."""
     import race_review
     runtime = runtime or _runtime_dir()
     if recording is not None and (not isinstance(recording, str) or recording != os.path.basename(recording)
                                   or not race_review.RECORDING_RE.match(recording)):
         return {"ok": False, "error": "name a race-recording-*.sqlite file of this profile"}
     path, problem = _league_recording_path(recording, runtime)
-    if path is None:
+    if path is None and recording is not None:
         return {"ok": False, "error": problem}
     try:
         rc = _active_config() if rc is None else rc
     except Exception:  # noqa: BLE001  the league name only labels the page
         rc = None
+    league = (rc.name if rc is not None else "") or ""
     try:
-        got = race_review.write(runtime, path, title=_review_title(path, runtime),
-                                league=(rc.name if rc is not None else "") or "")
+        if path is None:
+            window = _event_review_window(runtime)
+            if window is None:
+                return {"ok": False, "error": "no event to review: none was started on this machine"}
+            import report_telemetry
+            got = race_review.write_event(
+                runtime, window[0], sessions=report_telemetry.session_laps(_report_telemetry(*window)),
+                title=_report_event_title(), league=league)
+        else:
+            got = race_review.write(runtime, path, title=_review_title(path, runtime), league=league)
     except (OSError, ValueError) as exc:
         return {"ok": False, "error": f"no race review: {exc}"}
     return dict(got, ok=True)
@@ -7854,13 +7895,16 @@ def event_review_cmd(rest):
         prog="racecast event review",
         description="The race review: one HTML file per race recording with the standings over "
                     "the whole event, lap times, DC events and the log of decisions, for the "
-                    "stewards. It opens in a browser without the relay. `event stop` makes it; "
+                    "stewards. An event without a race recording gets the file with its log "
+                    "and, on a solo profile with telemetry, the driver's own laps. It opens in "
+                    "a browser without the relay. `event stop` makes it; "
                     "`make` makes it for any recording. It lands under the profile's runtime "
                     "folder and, when set, as a copy in the folder `folder PATH` sets on this "
                     "machine. Nothing is sent anywhere.")
     parser.add_argument("action", nargs="?", choices=("list", "make", "folder"), default="list")
     parser.add_argument("target", nargs="?",
-                        help="make: a race-recording-*.sqlite name (default: the current one); "
+                        help="make: a race-recording-*.sqlite name (default: the current one, "
+                             "without one the current event); "
                              "folder: the folder to copy reviews into")
     parser.add_argument("--clear", action="store_true", help="folder: stop copying reviews")
     args = parser.parse_args(rest)
@@ -7888,10 +7932,11 @@ def event_review_cmd(rest):
     if args.action == "folder":
         return
     if not d["items"]:
-        print("No race recordings.")
+        print("No race recordings and no reviews.")
     for item in d["items"]:
         review = f"{item['review']} ({_human_size(item['size'])})" if item["review"] else "no review yet"
-        print(f"  {item['recording'] or '(recording gone)'}: {review}")
+        source = item["recording"] or ("(event without a race recording)" if item.get("event") else "(recording gone)")
+        print(f"  {source}: {review}")
 
 
 def event_league_cmd(rest):
@@ -8689,7 +8734,6 @@ def event_stop(rest):
     if _relay_is_alive():
         _refuse_live_relay_in_simulation()
     import driver_telemetry
-    telemetry = driver_telemetry.effective(_driver_telemetry_env(_active_config()), _runtime_dir())
     try:
         _stop_driver_invite()          # the invite link dies with the event
     except OSError as exc:
@@ -8719,8 +8763,8 @@ def event_stop(rest):
                 print(f"report: Discord send failed ({exc}).")
         except Exception as exc:  # noqa: BLE001  no health data etc.; still tear down
             print(f"report: skipped ({exc}).")
-        if telemetry:
-            _event_stop_review()
+        _event_stop_review()
+    _write_session_stop()
     # Leave the Discord voice channel we auto-joined at event start (default on,
     # RACECAST_DISCORD_AUTOLEAVE=0 kills it). Best-effort, never blocks teardown.
     _discord_autoleave()
@@ -8744,20 +8788,19 @@ def event_stop(rest):
 
 
 def _event_stop_review():
-    """The race review of the event's recording, before the teardown: on Windows a
-    panel-spawned stop dies with the relay. A qualifying event has no recording."""
+    """The race review of the event, before the teardown: on Windows a panel-spawned
+    stop dies with the relay. An event without a race recording gets its own review."""
     import race_recording
     try:
         path = race_recording.current_path(_runtime_dir())
-        if not path or not os.path.isfile(path):
-            return
-        try:   # the laps still waiting for GT7's verdict, so the review has every lap
-            reply = _relay_post_json(f"http://127.0.0.1:{_relay_port()}/drivers/race/recording",
-                                     {"action": "flush"}, timeout=10)
-            if not reply.get("ok"):
-                print(f"race review: the last laps may be missing ({reply.get('error') or 'flush refused'}).")
-        except Exception:  # noqa: BLE001  no relay: the recording is complete as it is
-            pass
+        if path and os.path.isfile(path):
+            try:   # the laps still waiting for GT7's verdict, so the review has every lap
+                reply = _relay_post_json(f"http://127.0.0.1:{_relay_port()}/drivers/race/recording",
+                                         {"action": "flush"}, timeout=10)
+                if not reply.get("ok"):
+                    print(f"race review: the last laps may be missing ({reply.get('error') or 'flush refused'}).")
+            except Exception:  # noqa: BLE001  no relay: the recording is complete as it is
+                pass
         r = race_review_make_data()
         if r["ok"]:
             _print_review(r)
