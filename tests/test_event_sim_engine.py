@@ -256,6 +256,98 @@ def t_a_second_producer_is_checked_at_load_and_opens_its_roles_and_root():
     _refused(go, "beside [ctc]", event={"second_producer": True}, ctc=ctc)
 
 
+def t_a_league_event_is_checked_at_load_and_opens_its_role_and_roots():
+    go = [{"role": "rec", "do": "go"}]
+    for key in ("league_graphic", "timing_host", "simulcast"):
+        for bad in ("yes", 1, None):
+            _refused(go, f"event.{key}", event={key: bad})
+    _refused(go, "driver telemetry", event={"timing_host": True, "driver_telemetry": False})
+    _refused([{"role": "timing_host", "do": "drop"}], "timing_host = true")
+    _refused([dict(go[0], expect=["timing_host.states > 0"])], "timing_host")
+    ctc = {"teams": [{"name": f"Team {n}", "short": f"T{n}", "drivers": [f"d{n}{i}" for i in range(6)]} for n in (1, 2)]}
+    for key in ("league_graphic", "timing_host"):
+        _refused(go, "beside [ctc]", event={key: True}, ctc=ctc)
+    _refused([dict(go[0], expect=["league.live_count > 0"])], "league", ctc=ctc)
+    scn = _scn([{"role": "timing_host", "do": "drop", "expect": ["timing_host.lag > 27", "league.paths('') != []"]}],
+               event={"timing_host": True, "league_graphic": True})
+    assert scn.steps[0].do == "drop"
+
+
+def t_a_simulcast_is_checked_at_load_and_gets_both_platforms_in_its_sheet():
+    go = [{"role": "rec", "do": "go"}]
+    solo = {"profile": "solo-commentary", "parts": 2, "simulcast": True}
+    _refused(go, "solo profile", event={"simulcast": True, "parts": 2})
+    _refused(go, "event.parts", event={"simulcast": True, "profile": "solo-commentary"})
+    drop = {"role": "ingest", "do": "drop", "args": {"platform": "twitch"}}
+    _refused([drop], "simulcast = true")
+    _refused([dict(go[0], expect=["ingest.twitch.connected"])], "ingest")
+    for bad in ({}, {"platform": "TikTok"}, {"platform": ["twitch"]}):
+        _refused([dict(drop, args=bad)], "youtube or twitch", event=solo)
+    scn = _scn([dict(drop, expect=["not ingest.twitch.connected"])], event=solo)
+    tabs = stack.sheet_tabs(scn)
+    assert [r[0] for r in tabs["Channel"][1:]] == ["youtube", "twitch"]
+    import broadcast_chat
+    import producer
+    import stream_target
+    assert broadcast_chat.twitch_login(stack.TWITCH_CHANNEL) is None, "no Twitch chat reader leaves loopback"
+    assert stream_target.stream_mode("solo", tabs["Channel"][1:])[0] == "dual"
+    text = "\n".join(",".join(r) for r in tabs["Producer"])
+    refs = [stream_target.dual_refs(r) for r in producer.parse_producer_rows(text)]
+    assert refs == [({"youtube": f"sim-part-{n}", "twitch": f"sim-twitch-{n}"}, "") for n in (1, 2)], refs
+    plain = stack.sheet_tabs(_scn(go, event={"parts": 2}))
+    assert len(plain["Channel"]) == 2 and "Twitch Stream Key" not in plain["Producer"][0], "every other event as before"
+
+
+def t_a_simulcast_refuses_a_real_obs_and_a_machine_whose_simulcast_ports_are_taken():
+    import socket
+    solo = {"profile": "solo-commentary", "parts": 2, "simulcast": True}
+    scn = _scn([{"role": "rec", "do": "go"}], event=solo)
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            stack.Stack(scn, tmp, obs="real", record_dir=tmp)
+            raise AssertionError("a real OBS must be refused")
+        except ValueError as exc:
+            assert "simulated OBS" in str(exc), exc
+    with socket.create_server(("127.0.0.1", 0)) as holder:
+        port = holder.getsockname()[1]
+        assert f"port {port} is taken" in stack.simulcast_ports_problem((port,))
+    assert stack.simulcast_ports_problem((port,)) == "", "a freed port is no holder"
+
+
+def t_a_stream_or_service_key_in_a_service_log_is_a_hard_finding():
+    import league_sim
+    with tempfile.TemporaryDirectory() as tmp:
+        st = stack.Stack(_scn([{"role": "rec", "do": "go"}]), tmp)
+        st.stream_keys, st.league = {"sim-twitch-1": "feedfacecafe0001"}, league_sim.LeagueSim(key="leaguekey00001")
+        runtime = os.path.join(tmp, "app", "runtime")
+        os.makedirs(runtime)
+        path = os.path.join(runtime, "simulcast.log")
+        for text, want in (("push to twitch-*** failed", []), ("push to twitch-feedfacecafe0001", ["hard"]),
+                           ("Bearer leaguekey00001", ["hard"])):
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(text)
+            got = st.log_checks()
+            assert [s for s, _ in got] == want and "feedface" not in str(got), (text, got)
+        assert {"feedfacecafe0001", "leaguekey00001"} <= set(st.run_secrets()), "the report scrubs them"
+
+
+def t_a_simulcast_service_the_event_left_behind_is_stopped():
+    with tempfile.TemporaryDirectory() as tmp:
+        st = stack.Stack(_scn([{"role": "rec", "do": "go"}]), tmp)
+        calls = []
+
+        def run(argv, **kw):
+            calls.append(argv)
+            return type("Done", (), {"returncode": 0, "stdout": ""})()
+        st.racecast, st.home, st.env = "racecast.py", tmp, {}
+        os.makedirs(os.path.join(tmp, "runtime"))
+        assert st.stop_simulcast(run) == "" and calls == [], "none runs"
+        with open(os.path.join(tmp, "runtime", "simulcast.json"), "w", encoding="utf-8") as fh:
+            fh.write("{}")
+        assert st.stop_simulcast(run) == ""
+        assert calls[0][1:] == ["racecast.py", "--simulation", "simulcast", "stop", "--force"], calls
+
+
 def t_producer_b_gets_its_own_ports_obs_and_name_and_shares_the_rest():
     offered = iter([41000, 41000, 8088, 41001, 41002, 41003, 41004, 41002, 41005, 41006, 41007, 41008, 41009])
     taken = set()
@@ -814,6 +906,7 @@ class _StopStack:
         self.kill_relay, self.log_checks, self.event_state, self.stopped = None, None, None, []
         self.work = work
         self.track_line, self.track_trace, self.gt7_port = "simulated lap", None, None
+        self.timing_host = self.ingest = None
         _StopStack.last = self
 
     def start(self):

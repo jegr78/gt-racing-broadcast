@@ -1,5 +1,5 @@
-"""The named roots of `expect` checks: relay, obs, sheet, webhook, race, and with CTC ctc
-and standin (`page(role)` is the engine's). Each read is fresh; a service that does not
+"""The named roots of `expect` checks: relay, obs, sheet, webhook, race, league, with CTC ctc
+and standin, and timing_host and ingest where the event has them (`page(role)` is the engine's). Each read is fresh; a service that does not
 answer is `Unresolved`."""
 import ast
 import http.client
@@ -126,6 +126,119 @@ class CtcProbe(Probe):
 
     def event(self, ref):
         return self._read("/racecast/v1/event", ref=ref)
+
+
+def field_paths(docs, under=""):
+    """The dotted paths of every field in `docs`, lists seen through: those of the rows below
+    the top-level key `under`, or without it every path outside `entries` and `league`."""
+    found = set()
+
+    def walk(value, prefix):
+        if isinstance(value, dict):
+            for key, item in value.items():
+                found.add(prefix + key)
+                walk(item, f"{prefix}{key}.")
+        elif isinstance(value, list):
+            for item in value:
+                walk(item, prefix)
+    for doc in docs:
+        walk(doc.get(under) if under else {k: v for k, v in doc.items() if k not in ("entries", "league")}, "")
+    if not found:
+        raise Unresolved(f"no field received{f' under {under}' if under else ''}")
+    return sorted(found)
+
+
+def first_laps(records):
+    """{(entry or driver, laps): time} of the first record that shows a car with that many laps,
+    lap 1 on. A public body's league table names its drivers with their laps too."""
+    seen = {}
+    for at, doc in records:
+        cars = [(name, r.get("laps")) for r in doc.get("entries") or () for name in (r.get("entry"), r.get("driver"))]
+        for widget in doc.get("league") or ():
+            cars += [(r["name"], int(r["value"])) for r in (widget["value"].get("rows") or ()) if r["value"].isdigit()]
+        for name, laps in cars:
+            if name and (laps or 0) >= 1:
+                seen.setdefault((name, laps), at)
+    return seen
+
+
+class LeagueProbe(Probe):
+    """The simulated league service: `league.live_count`, `league.unauthorized`, `league.rejected`,
+    `league.paths('')` (every field path the live state ever carried outside its rows),
+    `league.paths('entries')` (those of its rows) and `league.result('leg-1')` (the stored result's body)."""
+    fields = ("live_count", "unauthorized", "rejected")
+    calls = ("paths", "result")
+
+    def __init__(self, sim):
+        self.sim = sim
+
+    def paths(self, under):
+        return field_paths([c["body"] for c in self.sim.calls(call="live")], under)
+
+    @property
+    def live_count(self):
+        return len(self.sim.calls(call="live"))
+
+    @property
+    def unauthorized(self):
+        return self.sim.unauthorized
+
+    @property
+    def rejected(self):
+        return self.sim.rejected
+
+    def result(self, race):
+        for (_ref, name), body in list(self.sim.results.items()):
+            if name == race:
+                return View(body)
+        raise Unresolved(f"no result of {race!r}")
+
+
+class TimingHostProbe(Probe):
+    """The simulated timing host: `connections` (publisher connections so far), `connected`,
+    `states`, `ended`, `unauthorized`, `problems` (frames off the protocol), `brands` (logo keys),
+    `last` (the newest public body), `timing_host.paths('entries')` as `league.paths`, `timing_host.paths('league')` for the widget block, and
+    `lag`: how many seconds after the undelayed live state the host first saw a car's lap
+    count, in the timing or the league table, the shortest of all cars and laps."""
+    fields = ("connections", "connected", "states", "ended", "unauthorized", "problems", "brands", "last", "lag")
+    calls = ("paths",)
+
+    def __init__(self, sim, league):
+        self.sim, self.league = sim, league
+
+    def resolve(self, name):
+        if name in ("lag", *self.calls):
+            return getattr(self, name)
+        if name not in self.fields:
+            return super().resolve(name)
+        value = self.sim.snapshot()[name]
+        if value is None:
+            raise Unresolved(f"the timing host has no {name} yet")
+        return expect.wrap(value)
+
+    def paths(self, under):
+        return field_paths([b["data"] for b in self.sim.received()], under)
+
+    @property
+    def lag(self):
+        live = first_laps((c["time"], c["body"]) for c in self.league.calls(call="live"))
+        public = first_laps((b["time"], b["data"]) for b in self.sim.received())
+        gaps = [public[key] - at for key, at in live.items() if key in public]
+        if not gaps:
+            raise Unresolved("the timing host has seen no lap yet")
+        return round(min(gaps), 1)
+
+
+class IngestProbe(Probe):
+    """The simulated YouTube and Twitch ingest: `ingest.youtube.connected`, `.connections`,
+    `.refused`, `.bytes`, `.frames` (video frames read)."""
+    fields = ("youtube", "twitch")
+
+    def __init__(self, sim):
+        self.sim = sim
+
+    def resolve(self, name):
+        return View(self.sim.snapshot()).resolve(name) if name in self.fields else super().resolve(name)
 
 
 class StandinProbe(Probe):

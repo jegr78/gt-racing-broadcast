@@ -101,9 +101,11 @@ class RunContext:
                  event=None, event_link=None, secrets=(), clock=time.monotonic, kill_relay=None,
                  trace="off", recorder=None, track_trace=None, discord_members=None,
                  discord_guild=None, ctc_login=None, keep_on_machine=False, gt7_port=None,
-                 second_producer=None, event_state=None):
+                 second_producer=None, event_state=None, timing_host=None, ingest=None):
         self.urls = dict(urls or {})
         self._event_state = event_state  # callable -> what the event left in the app home and at the sink
+        self.timing_host = timing_host   # the simulated timing host, or None
+        self.ingest = ingest             # the simulated streaming platforms, or None
         self.gt7_port = gt7_port         # the relay's own GT7 UDP listener (solo POV), else None
         self.discord_members = dict(discord_members or {})   # stand-in member name -> user id
         self.discord_guild = dict(discord_guild or {})       # the stand-in guild's id, application_id, channels and roles by name

@@ -37,22 +37,26 @@ import obs_real  # noqa: E402
 import obs_ws  # noqa: E402
 import e2e_safety  # noqa: E402
 import flag_graphic  # noqa: E402
+import ingest_sim  # noqa: E402
 import gt7_tracks  # noqa: E402
 import league_service  # noqa: E402
 import league_widgets  # noqa: E402
 import obs_grab  # noqa: E402
+import obs_publish  # noqa: E402
 import obs_sim  # noqa: E402
 import overlay_build  # noqa: E402
 import ports  # noqa: E402
 import probes  # noqa: E402
 import record  # noqa: E402
 import rtmp_sink  # noqa: E402
+import simulcast  # noqa: E402
 import simulation  # noqa: E402
 import chapters  # noqa: E402
 import chat_sim  # noqa: E402
 import league_sim  # noqa: E402
 import sheet_sim  # noqa: E402
 import stream_stub  # noqa: E402
+import timing_host_sim  # noqa: E402
 import webhook_sink  # noqa: E402
 
 PROFILE = "demo"
@@ -64,6 +68,9 @@ TEARDOWN_MARGIN_S = 600           # start, teardown and the report around the st
 READY_TIMEOUT_S = 90
 LOG_TAIL = 4000
 PART_KEY_REF = "sim-part-{}"     # a Script Property name; its value is made up per run
+TWITCH_KEY_REF = "sim-twitch-{}"
+# The hyphen makes it no Twitch login, so the relay's chat reader opens no Twitch connection.
+TWITCH_CHANNEL = "sim://twitch-broadcast"
 # The RED FLAG banner, the SPLIT macro's text and the messages the director shows at the start and the finish.
 RACE_CONTROL = ("GREEN", "Red Flag - Race Suspended", "Driver Swaps", "Formation Lap", "Final Lap", "Chequered Flag")
 # The Flag column of the shipped Sheet template.
@@ -139,6 +146,19 @@ def take_ports(count, taken, pick=_any_port):
         out.append(free_port(taken, pick))
         taken.add(out[-1])
     return out
+
+
+def simulcast_ports_problem(ports=(simulcast.RTMP_PORT, simulcast.CONTROL_PORT)):
+    """Why the simulcast service cannot run here, or "": its two ports are fixed in the product."""
+    for port in ports:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            if os.name != "nt":
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)    # TIME_WAIT is no holder
+            try:
+                s.bind(("127.0.0.1", port))
+            except OSError:
+                return f"port {port} is taken: a simulcast service runs on this machine"
+    return ""
 
 
 def udp_port():
@@ -219,11 +239,14 @@ def sheet_tabs(scn):
         "POV": [["URL", "Name"]],
     }
     parts = event_parts(scn.event)
+    dual = bool(scn.event.get("simulcast"))
     if parts:
-        tabs["Producer"] = [["Part", "Producer", "MagicDNS", "Stream Key"]] + \
-            [[label, "Sim Producer", "sim-producer.invalid", PART_KEY_REF.format(label)] for label in parts]
+        tabs["Producer"] = [["Part", "Producer", "MagicDNS", "Stream Key"] + (["Twitch Stream Key"] if dual else [])] + \
+            [[label, "Sim Producer", "sim-producer.invalid", PART_KEY_REF.format(label)]
+             + ([TWITCH_KEY_REF.format(label)] if dual else []) for label in parts]
     # The event's platform for a Part, and the broadcast whose chat the chat stand-in serves.
-    tabs["Channel"] = [["Platform", "Channel"], ["youtube", "sim://broadcast"]]
+    tabs["Channel"] = [["Platform", "Channel"], ["youtube", "sim://broadcast"]] + \
+        ([["twitch", TWITCH_CHANNEL]] if dual else [])
     tabs.update(scn.tabs)
     return tabs
 
@@ -672,6 +695,8 @@ class Stack:
                  obs="sim", record_dir=None, evidence_dir=None, ctc=None, restore=None):
         if obs == "real" and not record_dir:
             raise ValueError("a real OBS records into the record dir: --obs real needs --record")
+        if scn.event.get("simulcast") and obs == "real":
+            raise ValueError("event.simulcast plays with the simulated OBS only")
         self.second = bool(scn.event.get("second_producer"))
         if self.second and (record or restore is not None):
             raise ValueError("a run with a second producer makes no recording: its second relay and OBS "
@@ -687,6 +712,8 @@ class Stack:
         self.ready_timeout = ready_timeout
         self.secret = secrets.token_hex(24)
         self.sheet = self.sink = self.stub = self.obs = self.league = self.rtmp = self.chat = None
+        self.timing_host = self.ingest = None    # the simulated timing host and streaming platforms
+        self.stream_keys = {}
         self.children = []
         self.urls = {}
         self.racecast = self.env = self.home = None
@@ -716,16 +743,26 @@ class Stack:
         problem = line_problem(self.track_line, track, self.record)
         if problem:
             raise RuntimeError(problem)
+        if self.scn.event.get("simulcast") and simulcast_ports_problem():
+            raise RuntimeError(simulcast_ports_problem())
         taken = set()
         feed_a, feed_b, pov, http_port, ui_port = take_ports(5, taken)
 
-        keys = {PART_KEY_REF.format(label): secrets.token_hex(8) for label in event_parts(self.scn.event)}
+        refs = [PART_KEY_REF] + ([TWITCH_KEY_REF] if self.scn.event.get("simulcast") else [])
+        keys = self.stream_keys = {ref.format(label): secrets.token_hex(8)
+                                   for label in event_parts(self.scn.event) for ref in refs}
         tabs = sheet_tabs(self.scn)
         self.sheet = sheet_sim.SheetSim(tabs=tabs, stream_keys=keys).start()
         self.chat = chat_sim.ChatSim().start()
         self.sink = webhook_sink.WebhookSink().start()
         if self.ctc is None:
-            self.league = league_sim.LeagueSim(key=secrets.token_hex(16)).start()
+            after = 1 if self.scn.event.get("league_graphic") else None
+            self.league = league_sim.LeagueSim(key=secrets.token_hex(16), graphic_after=after,
+                                               stored_after=after).start()
+        if self.scn.event.get("timing_host"):
+            self.timing_host = timing_host_sim.TimingHostSim(key=secrets.token_hex(16)).start()
+        if self.scn.event.get("simulcast"):
+            self.ingest = ingest_sim.IngestSim().start()
         self.stub = stream_stub.StreamStub(os.path.join(self.work, "streams"),
                                            look="card" if self.record else "pattern").install()
         for c in self.scn.commentators:
@@ -758,9 +795,11 @@ class Stack:
                                         relay_ready=relay_ready)
         else:
             self.obs = obs_sim.ObsSim(collection=collection, grabber=grabber).start()
+            if self.ingest is not None:
+                self.obs.state.publisher = obs_publish.RtmpPublisher()
 
         fakes = {}
-        for fake in (self.sheet, self.sink, self.stub, self.obs, self.league, self.chat):
+        for fake in (self.sheet, self.sink, self.stub, self.obs, self.league, self.chat, self.timing_host, self.ingest):
             if fake is not None:
                 fakes.update(fake.env())
         if self.ctc is not None:
@@ -893,13 +932,17 @@ class Stack:
         self.children.append(child)
         return child
 
+    def service_keys(self):
+        """The stream keys and the keys of the simulated league service and timing host."""
+        return [*self.stream_keys.values(), *(f.key for f in (self.league, self.timing_host) if f is not None)]
+
     def run_secrets(self):
         """Every credential of the run for the report's redaction."""
         ctc = []
         if self.ctc:
             basic = base64.b64encode(f"admin:{self.ctc.password}".encode()).decode()   # CTC's admin login header
             ctc = [self.ctc.password, self.ctc.key, basic]
-        return [self.secret] + ([self.obs.password] if getattr(self.obs, "password", None) else []) + ctc
+        return [self.secret, *self.service_keys()] + ([self.obs.password] if getattr(self.obs, "password", None) else []) + ctc
 
     def token(self, name):
         return console_auth.mint_token(self.secret, console_auth.streamer_key(name), version=1)
@@ -932,6 +975,7 @@ class Stack:
             return found
         return {"reports": files("reports"), "reviews": files("reviews"),
                 "relay_pid": os.path.exists(os.path.join(runtime, "relay.pid")),
+                "simulcast": os.path.exists(simulcast.info_path(runtime)),
                 "invite": self.event_link("invite") is not None, "timing": self.event_link("timing") is not None,
                 "report_messages": self.sink.count(REPORT_MESSAGE)}
 
@@ -942,6 +986,12 @@ class Stack:
                  "sheet": probes.SheetProbe(self.sheet),
                  "webhook": probes.WebhookProbe(self.sink),
                  "obs": probes.ObsProbe(self.obs, self.stub, stream_stub.decode_identity)}
+        if self.league is not None:
+            found["league"] = probes.LeagueProbe(self.league)
+        if self.timing_host is not None:
+            found["timing_host"] = probes.TimingHostProbe(self.timing_host, self.league)
+        if self.ingest is not None:
+            found["ingest"] = probes.IngestProbe(self.ingest)
         if self.ctc is not None:
             found["ctc"] = probes.CtcProbe(self.ctc.url, self.ctc.key)
             found["standin"] = probes.StandinProbe(self.ctc.discord, self.ctc.guild.get("channels", {}))
@@ -953,6 +1003,9 @@ class Stack:
         cli = os.path.join(self.work, "logs", SECOND_LOG)
         if os.path.isfile(cli):
             out.append((SECOND_LOG[:-4], cli))
+        cast = os.path.join(self.work, "app", "runtime", simulcast.LOG_FILE)
+        if os.path.isfile(cast):
+            out.append(("simulcast", cast))
         for home, prefix in (("app", "relay-"), (SECOND_HOME, "relay-b-")):
             logs = os.path.join(self.work, home, "runtime", self.profile, "logs")
             if os.path.isdir(logs):
@@ -965,7 +1018,10 @@ class Stack:
         for name, path in self.log_files():
             try:
                 with open(path, "rb") as fh:
-                    out += log_findings(fh.read().decode("utf-8", "replace"), name)
+                    text = fh.read().decode("utf-8", "replace")
+                out += log_findings(text, name)
+                if any(key in text for key in self.service_keys()):
+                    out.append(("hard", f"{name} log: holds a stream key or a service key"))
             except OSError:
                 out.append(("soft", f"{name} log unreadable"))
         return out
@@ -1006,6 +1062,18 @@ class Stack:
             return f"relay stop: {exc}"
         return "" if done.returncode == 0 else f"relay stop exited {done.returncode}: {done.stdout[-300:]}"
 
+    def stop_simulcast(self, run=subprocess.run):
+        """Stop a simulcast service the event left behind: it is detached and holds fixed ports.
+        Returns a problem text, or ""."""
+        if not self.racecast or not os.path.exists(simulcast.info_path(os.path.join(self.home, "runtime"))):
+            return ""
+        try:
+            done = run([self.python, self.racecast, "--simulation", "simulcast", "stop", "--force"], cwd=self.home,
+                       env=self.env, capture_output=True, text=True, errors="replace", timeout=60)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            return f"simulcast stop: {exc}"
+        return "" if done.returncode == 0 else f"simulcast stop exited {done.returncode}: {done.stdout[-300:]}"
+
     def stop(self, logs_to=None):
         """Stop everything; copy the service logs to `logs_to`. Returns problem texts."""
         problems = []
@@ -1013,11 +1081,17 @@ class Stack:
             problem = self.stop_relay(second=second)
             if problem:
                 problems.append(problem)
+        problem = self.stop_simulcast()
+        if problem:
+            problems.append(problem)
+        publisher = getattr(getattr(self.obs, "state", None), "publisher", None)
+        if publisher is not None:
+            publisher.stop(wait=True)
         for child in reversed(self.children):
             problem = child.stop()
             if problem:
                 problems.append(problem)
-        for fake in (self.obs, self.obs_b, self.sink, self.sheet, self.league, self.chat):
+        for fake in (self.obs, self.obs_b, self.sink, self.sheet, self.league, self.chat, self.timing_host, self.ingest):
             if fake is not None:
                 try:
                     problems += fake.stop() or []      # the real OBS names what its quit and restore met

@@ -15,6 +15,7 @@ import opacity
 import probes
 import redaction
 import scenario
+from ingest_sim import PLATFORMS
 from stream_stub import channel_name
 from roles import Role, ShotUnavailable, StepError, Unavailable, register, selectors
 
@@ -81,6 +82,42 @@ class ApiRole(Role):
 
     def act_post(self, args):
         return self._call("POST", args)
+
+
+@register
+class TimingHostRole(Role):
+    """The league's public timing host: `drop` cuts the relay's connection, as a lost network would."""
+    kind = "timing_host"
+    needs_event = "timing_host"
+
+    def act_drop(self, args):
+        cut = self.ctx.timing_host.drop()
+        if not cut:
+            raise StepError("timing_host: the relay holds no connection to cut")
+        return {"dropped": cut, "connections": self.ctx.timing_host.snapshot()["connections"]}
+
+
+@register
+class IngestRole(Role):
+    """The streaming platforms of a simulcast: `drop` (platform: youtube or twitch) ends its
+    stream and refuses new ones until `restore` (platform). Both answer the counters of
+    both platforms at that moment."""
+    kind = "ingest"
+    needs_event = "simulcast"
+
+    @staticmethod
+    def check_args(do, args, _ctc):
+        platform = args.get("platform")
+        return "" if platform in PLATFORMS else f"ingest.{do}: platform is {' or '.join(PLATFORMS)}, not {platform!r}"
+
+    def act_drop(self, args):
+        if not self.ctx.ingest.drop(args["platform"]):
+            raise StepError(f"ingest: {args['platform']} receives no stream to cut")
+        return self.ctx.ingest.snapshot()
+
+    def act_restore(self, args):
+        self.ctx.ingest.restore(args["platform"])
+        return self.ctx.ingest.snapshot()
 
 
 @register
