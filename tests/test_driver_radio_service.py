@@ -581,6 +581,22 @@ def t_the_start_report_names_the_grid_place_gt7_settled_on_not_the_first_or_a_la
         assert [m['text'] for m in _lap_rows(f)]==["Starting P15, 2 laps. Let's go!"],_lap_rows(f)
 
 
+def t_a_pit_exit_at_lap_counter_zero_is_no_race_start():
+    def start(kinds):
+        with tempfile.TemporaryDirectory() as d:
+            f=Fixture(d,snapshot(()));f.snap['current']['lap']=0;f.snap['instruments']['race_position']=12
+            f.access.update({'expected':f.access.read()['revision'],'announcements':{'race_reports':True}})
+            read=f.session.read
+            f.session.read=lambda bound:(lambda state:dict(state,setup=dict(state['setup'],laps=5)))(read(bound))
+            for kind in kinds:
+                f.snap['before_line']={'kind':kind};f.snap['revision']+=1;f.poll();_settle(f)
+            f.snap['current']['lap']=1;f.snap['revision']+=1;f.poll();_settle(f);_settle(f)
+            return [m['text'] for m in _lap_rows(f)]
+    assert start([None,'pit_exit'])==[],'practice and qualifying leave the pit lane with a position too'
+    assert start([None,None])==[],'an undecided start is not reported'
+    assert start([None,'race'])==["Starting P12, 5 laps. Let's go!"]
+
+
 def t_a_race_on_time_gets_its_start_report_with_the_minutes():
     with tempfile.TemporaryDirectory() as d:
         f=Fixture(d,snapshot(()));f.snap['current']['lap']=0;f.snap['instruments']['race_position']=7
@@ -726,7 +742,7 @@ def t_real_packets_report_a_start_only_when_the_counter_was_seen_at_zero():
             if not joined:
                 wall=_drive(store,f,wall,3,0,None)
                 assert _lap_rows(f)==[],'no position, no start yet'
-                wall=_drive(store,f,wall,6,0,5)
+                wall=_drive(store,f,wall,12,0,5)
             epoch=f.poll()['epoch'];_drive(store,f,wall,6,1,5)
             assert joined or f.poll()['epoch']==epoch,'the first line crossing starts no new radio epoch'
             assert [m['text'] for m in _lap_rows(f)]==want,(joined,_lap_rows(f))
@@ -852,7 +868,7 @@ def t_real_packets_settle_a_one_minute_race_whose_third_crossing_may_be_the_fini
             read=f.session.read
             f.session.read=lambda bound,read=read:(lambda state:dict(state,setup=dict(state['setup'],duration_min=1)))(read(bound))
             wall=_race_packets(store,f,START_WALL,1,0,position=None)
-            wall=_race_packets(store,f,wall,4,0)
+            wall=_race_packets(store,f,wall,12,0)
             for lap,seconds,last_ms in ((1,20,-1),(2,20,20000),(3,19,20000)):
                 wall=_race_packets(store,f,wall,seconds,lap,last_ms,pedal=pedal and 255)
             wall=_race_packets(store,f,wall,6,4,19000,throttle,pedal)

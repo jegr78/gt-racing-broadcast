@@ -17,7 +17,7 @@ def lap(n, seconds=90, fuel=3, **values):
 
 def snapshot(times=(90, 90, 90, 91, 91, 91)):
     return dict(generation='g', session_id='s', context_revision=0, revision=10,
-                receipt={'state':'live'}, replay={'active':False},
+                receipt={'state':'live'}, replay={'active':False}, before_line={'kind':'race'},
                 current=dict(id='current', session_id='s', lap=len(times)+1,
                              car_id=1, track_id='track', compound='RM', observed_from_line=True,
                              distance_m=2250, length_m=2250, elapsed_s=45, tyre_age_laps=len(times)+1),

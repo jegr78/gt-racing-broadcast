@@ -204,7 +204,10 @@ enters the pace comparison and is no pit stop for the mandatory stops.
 needs that race length. It announces `Starting P5, 12 laps. Let's go!` at a race start
 the radio saw itself, and replaces the update of the last lap with
 `Started P5, finished P3, best lap: 1:22.015.` The radio saw the start when it read GT7's
-lap counter at 0 with a race position, on the grid or on the rolling approach to the line.
+lap counter at 0 with a race position and the car was held on the grid for 10 seconds or
+GT7 rolled it to the line. Practice and qualifying show a position at counter 0 as well, but
+there the driver drives out of the pit lane, so they get no start report even with a race
+length declared.
 A race on time gets `Starting P5, 60 minutes. Let's go!`. Its finish is the first line
 crossing more than 2 seconds after the time ran out, counted in the lap times since the start,
 because GT7 still grants another lap up to about there; the lap before it is called `final lap`.

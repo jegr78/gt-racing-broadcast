@@ -34,6 +34,12 @@ AUTOPILOT_HOLD_S = 1.0  # a gear change also cuts the throttle under a held peda
 PEDAL_HELD = 200  # throttle input (0-255) that counts as a held pedal
 EMPTY_TANK_L = 0.05
 LINE_LEAD_S = 0.25  # the driver was on the throttle this shortly before the line
+GRID_STAND_S = 10.0  # a pit box lets the car go after about 3 s, a grid holds it until the lights
+ROLL_MPS = 5.0
+AUTO_ROLL_S = 1.0  # a gear change parts throttle and pedal for about 0.1 s
+PEDAL_ROLL_S = 2.0
+GRID_RUN_S = 10.0  # the last grid slot reaches the line sooner than this
+PEDAL_GAP = 40  # throttle and pedal (0-255) further apart than this: GT7 drives
 SUMMARY_FIELDS = frozenset((
     "measurement_hash",
     "_context_source",
@@ -476,6 +482,45 @@ class AfterLine:
         return {"lap": self.lap, "autopilot": self.autopilot}
 
 
+class BeforeLine:
+    """What the car does while the lap counter reads 0: 'race' when it is held on a grid or
+    GT7's auto drive rolls it to the line, 'pit_exit' when it drives off under the pedal as
+    practice and qualifying begin, None while undecided."""
+
+    def __init__(self):
+        self.lap = self.kind = self.last = None
+        self.stood = self.auto = self.pedal = 0.0
+
+    def feed(self, pkt, wall):
+        if pkt.lap == 0 and (self.lap != 0 or not pkt.on_track):
+            self.kind, self.last, self.stood, self.auto, self.pedal = None, None, 0.0, 0.0, 0.0
+        self.lap = pkt.lap
+        if pkt.lap != 0 or not pkt.on_track or pkt.paused or pkt.loading:
+            self.last = None
+            return
+        dt = min(1.0, wall - self.last) if self.last is not None else 0.0
+        self.last = wall
+        if pkt.speed_mps <= 0.5:
+            self.stood += dt
+            if self.stood >= GRID_STAND_S and self.kind is None:
+                self.kind = "race"
+            return
+        self.stood = 0.0
+        if pkt.speed_mps < ROLL_MPS or pkt.throttle_input is None:
+            return
+        if abs(pkt.throttle - pkt.throttle_input) > PEDAL_GAP:
+            self.auto += dt
+        else:
+            self.pedal += dt
+        if self.auto >= AUTO_ROLL_S:
+            self.kind = "race"
+        elif self.pedal >= (PEDAL_ROLL_S if self.kind is None else GRID_RUN_S):
+            self.kind = "pit_exit"  # also for a car that waited in its pit box like one on a grid
+
+    def snapshot(self):
+        return {"kind": self.kind}
+
+
 class PinError(ValueError):
     """A rejected shared pin; the message is safe to show to an operator."""
 
@@ -548,6 +593,7 @@ class Store:
         self._values = {}
         self._shifts = self._new_shifts()
         self._after_line = AfterLine()
+        self._before_line = BeforeLine()
         self._last_publish = None
         self._recording = None
         self._recording_current = recording_source is None
@@ -613,6 +659,7 @@ class Store:
             "pin_revision": self._pin_revision,
             "shifts": None,
             "after_line": None,
+            "before_line": None,
             "theoretical_s": None,
             "theoretical_confirmed": False,
             "theoretical_sectors": None,
@@ -664,6 +711,7 @@ class Store:
         self._values = {}
         self._shifts = self._new_shifts()
         self._after_line = AfterLine()
+        self._before_line = BeforeLine()
         self._revision += 1
         with self._lock:
             if self._pin is not None:  # a new generation never inherits the pin
@@ -792,6 +840,7 @@ class Store:
         self._values = instruments(pkt)
         self._shifts.feed(pkt, wall, session=replay.eng.session)
         self._after_line.feed(pkt, wall, replay.eng._pits.visiting)
+        self._before_line.feed(pkt, wall)
         if self._dropped != self._seen_drops:
             if replay.eng._acc is not None:
                 replay.eng._acc._reject("Engineer preparation queue overflow")
@@ -1091,6 +1140,7 @@ class Store:
             best_id=best["id"] if best else None,
             shifts=self._shifts.snapshot(),
             after_line=self._after_line.snapshot(),
+            before_line=self._before_line.snapshot(),
             theoretical_s=theory["time_s"] if theory else None,
             theoretical_confirmed=bool(theory and theory["confirmed"]),
             theoretical_sectors=theory["sectors"] if theory else None,

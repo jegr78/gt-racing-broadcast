@@ -499,13 +499,16 @@ class Service:
                 self._publish('pace', 'pace', 'normal', result, now)
                 self._pace_at = now
             self._pace_key = pace_key
-        # Only a radio that saw the lap counter at 0 with a position saw the start itself.
         if result.get('before_line') and result.get('position'):
-            self._start_seen = True
             # A grid first read with its position already there began an unknown time ago.
             if self._gridless and (self._start_span is None or self._start_span[0] != self._binding['session_id']):
                 self._start_span = (self._binding['session_id'], now, None)
-            self._start_position = result['position']  # GT7 settles the grid place within the first packets
+            # Only a radio that saw the car held on a grid or rolled to the line by GT7 saw a race start.
+            if result.get('start_kind') == 'race':
+                self._start_seen = True
+                self._start_position = result['position']  # GT7 settles the grid place within the first packets
+        if result.get('start_kind') == 'pit_exit':
+            self._start_seen, self._start_position = False, None
         if (self._race_reports and self._start_seen and not self._start_reported and not result.get('completed_laps')
                 and not self._confirming() and result.get('position')
                 and (result.get('race_laps') or result.get('race_minutes'))):
