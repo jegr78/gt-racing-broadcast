@@ -1658,6 +1658,103 @@ def t_disconnect_event_controls_fit_a_phone():
         assert not small, f"{page}: every event control is a 44 px touch target on a phone: {small}"
 
 
+def _pressure_state():
+    """A red flag with a held restart, open countdowns and a full field waiting for approval."""
+    names = [f"Kestrel Sim Racing #{i}" for i in range(14)]
+    places = [{"entry": n, "distance_m": 6000.0 - 9 * i, "laps": 5, "delay_s": 0.5 * i, "dc": False, "estimated": False}
+              for i, n in enumerate(names)]
+    rows = [{"kind": "restart", "entry": n, "class": "", "state": "pending", "seconds": 1.5 * i, "left_s": None,
+             "prefill": 1.5 * i} for i, n in enumerate(names[:4])]
+    entries = [{"entry": n, "laps": 5, "gap_s": 0.5 * i, "status": "racing", "pit_stops": 0} for i, n in enumerate(names)]
+    race = {"state": "racing", "mode": "race", "entries": entries, "classes": [], "go": {"rows": rows},
+            "red_flag": {"at": 1.0, "mode": "keep", "crash": 1, "silent_wall": 1_800_000_000},
+            "restart": {"crash": 1, "point": 1.0, "point_by": "x", "rev": 2, "open": True, "hold": False, "stint": 1,
+                        "next": False, "next_ok": False, "places": places, "end_ok": True, "point_wall": 1_800_000_000}}
+    events = [{"id": "f1", "kind": "red_flag", "crash": 1, "entry": None, "state": "suspected",
+               "last_packet": 1_800_000_000}]
+    requests = [{"conn": f"c{i}", "name": f"Driver {i}-1", "entry": n, "segment": "Stint 1", "status": "pending",
+                 "ts": 1_800_000_000 + i, "registered": {"name": f"Driver {i}-1", "entry": n, "segment": "Stint 1"}}
+                for i, n in enumerate(names)]
+    return {"drivers/race": race, "drivers/race/recording": {"running": True, "started_at": 1_800_000_000,
+                                                             "started_by": "x", "events": events},
+            "drivers/readiness": {"rows": [], "segments": [], "multi_lobby": True},
+            "drivers/requests": {"requests": requests, "entries": names, "segments": ["Stint 1", "Stint 2"],
+                                 "multi_lobby": True}}
+
+
+def t_the_race_control_desk_keeps_what_is_needed_under_pressure_in_view():
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError:
+        print("  (Playwright unavailable; the desk under pressure is measured with visual acceptance)")
+        return
+    state, shot = _pressure_state(), os.environ.get("RACECAST_TEST_SHOTS")
+
+    def serve(route):
+        path = route.request.url.split("://", 1)[1].split("/", 1)[1].split("?", 1)[0]
+        if path == "rc":
+            return route.fulfill(body=_desk_page(), content_type="text/html")
+        if path == "driver-desk.js":
+            return route.fulfill(body=_src("console", "driver-desk.js"), content_type="application/javascript")
+        return route.fulfill(body=json.dumps(state.get(path.removeprefix("race-control/"), {})),
+                             content_type="application/json")
+    box = """s => { const e = typeof s === 'string' ? document.querySelector(s) : s; const r = e.getBoundingClientRect();
+      return {left: r.left, right: r.right, top: r.top, bottom: r.bottom, shown: !!e.offsetParent}; }"""
+    with sync_playwright() as pw:
+        try:
+            browser = pw.chromium.launch()
+        except Exception as exc:  # noqa: BLE001  no browser binary on this machine
+            print(f"  (no Chromium: {type(exc).__name__})")
+            return
+        try:
+            tab = browser.new_page(viewport={"width": 1440, "height": 900})
+            tab.route("http://desk.test/**", serve)
+            tab.goto("http://desk.test/rc")
+            tab.click('.navbtn[data-area="race"]')
+            tab.locator(".ddgo:not([hidden]):not(.min)").wait_for()
+            tab.locator('.dd button:has-text("Show standings")').first.wait_for()
+            go, work = tab.evaluate(box, ".ddgo"), tab.evaluate(box, "#workspace")
+            torn = tab.evaluate("""() => [...document.querySelectorAll('.ddgo tbody tr')].filter(tr =>
+              tr.scrollWidth > tr.closest('.ddgo').clientWidth).length""")
+            events, order = tab.evaluate(box, ".dd table.ev"), tab.evaluate(box, ".dd .restart")
+            standings = tab.evaluate("""() => { const b = [...document.querySelectorAll('.dd button')]
+              .find(b => b.textContent === 'Show standings').getBoundingClientRect(); return [b.top, b.bottom]; }""")
+            in_live = tab.locator('#liveCol button[data-label="Race start"]').count()
+            if shot:
+                tab.screenshot(path=os.path.join(shot, "desk-red-flag.png"))
+            tab.click('.navbtn[data-area="drivers"]')
+            tab.locator('.dd .req.waiting button:has-text("Approve")').nth(13).wait_for()
+            approve = tab.evaluate("""() => [...document.querySelectorAll('.dd .req.waiting button')]
+              .filter(b => b.textContent === 'Approve').map(b => b.getBoundingClientRect())
+              .map(r => [Math.round(r.top), Math.round(r.right), Math.round(r.bottom)])""")
+            cut = tab.evaluate("""() => { const c = document.createElement('canvas').getContext('2d');
+              return [...document.querySelectorAll('.dd .req.waiting select')].filter(s => {
+                const st = getComputedStyle(s); c.font = st.fontSize + ' ' + st.fontFamily;
+                return c.measureText(s.value).width + parseFloat(st.paddingLeft) + 20 > s.clientWidth; }).map(s => s.value); }""")
+            if shot:
+                tab.screenshot(path=os.path.join(shot, "desk-requests.png"))
+            state["drivers/race"].update(red_flag=None, restart=None, go={"rows": []}, start_locked=None)
+            tab.click('.navbtn[data-area="race"]')
+            tab.locator('#liveCol button[data-label="Race start"]').wait_for()
+            start = tab.evaluate(box, '#liveCol button[data-label="Race start"]')
+            tab.wait_for_function("() => !document.querySelector('.dd .evpart').nextSibling")
+            if shot:
+                tab.screenshot(path=os.path.join(shot, "desk-grid.png"))
+            state["drivers/race"].update(start_locked="the race is counting", counting=True)
+            tab.locator('#liveCol button[data-label="Race start"]').wait_for(state="hidden")
+            tab.close()
+        finally:
+            browser.close()
+    assert go["left"] >= work["right"], f"the GO window lies over the chats, not over the work: {go} {work}"
+    assert torn == 0, "its rows fit the narrow window"
+    assert in_live == 1 and start["shown"] and start["bottom"] <= 900, f"Race start stays in the live column: {start}"
+    assert events["bottom"] <= order["top"], "under the red flag the events come before the restart order"
+    assert work["top"] <= standings[0] and standings[1] <= 900, f"Show standings is in view: {standings}"
+    assert cut == [], f"every request shows its whole entry with the number: {cut}"
+    assert len(approve) == 14 and max(a[2] for a in approve) <= 900 and max(a[1] for a in approve) <= work["right"], \
+        f"a full field's requests fit one screen: {approve}"
+
+
 def t_another_desk_area_opens_at_its_top():
     try:
         from playwright.sync_api import sync_playwright
@@ -1742,17 +1839,19 @@ def t_the_open_go_window_leaves_every_event_control_reachable():
                 got[page] = tab.evaluate("""() => {
                   const work = document.getElementById('workspace'), box = document.querySelector('.ddgo');
                   const pad = () => parseFloat(getComputedStyle(work).paddingBottom);
+                  const over = (a, b) => { const p = a.getBoundingClientRect(), q = b.getBoundingClientRect();
+                    return p.left < q.right - 1 && q.left < p.right - 1 && p.top < q.bottom - 1 && q.top < p.bottom - 1; };
                   work.scrollTop = work.scrollHeight;
                   const covered = [...document.querySelectorAll('#workspace .dd tbody button')]
                     .filter(e => e.offsetParent && e.textContent === 'Show standings')
-                    .filter(e => e.getBoundingClientRect().bottom > box.getBoundingClientRect().top).length;
+                    .filter(e => over(e, box)).length;
                   const torn = [...box.querySelectorAll('tbody tr')].filter(tr => {
-                    const t = tr.querySelector('td.t').getBoundingClientRect();
-                    return [...tr.querySelectorAll('td.act button, td.act input')].some(e => e.offsetParent &&
-                      e.getBoundingClientRect().left < t.right - 1); }).length;
+                    const t = tr.querySelector('td.t');
+                    return [...tr.querySelectorAll('td.act button, td.act input')].some(e => e.offsetParent && over(e, t)); }).length;
                   const open = pad();
                   box.querySelector('.gohead button').click();
-                  return {rows: box.querySelectorAll('tbody tr').length, covered, torn, open, min: pad()}; }""")
+                  return {rows: box.querySelectorAll('tbody tr').length, covered, torn, open, min: pad(),
+                          beside: box.getBoundingClientRect().left >= work.getBoundingClientRect().right}; }""")
                 shot = os.environ.get("RACECAST_TEST_SHOTS")
                 if shot:
                     tab.screenshot(path=os.path.join(shot, f"go-{page}-min.png"))
@@ -1765,7 +1864,7 @@ def t_the_open_go_window_leaves_every_event_control_reachable():
         assert g["rows"] == 4, (page, g)
         assert g["covered"] == 0, f"{page}: scrolled to the end, no Show standings sits under the GO window: {g}"
         assert g["torn"] == 0, f"{page}: a waiting row keeps its time clear of its buttons: {g}"
-        assert g["min"] < g["open"], f"{page}: the minimised window gives the space back: {g}"
+        assert g["beside"] and g["open"] < 60, f"{page}: over the chats the window takes no room from the work: {g}"
 
 
 def t_the_desk_reports_the_driver_telemetry_switch():
