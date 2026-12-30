@@ -348,7 +348,7 @@ def cookies_needed(kind=None, relay_status=None):
         health = relay_status.get("cookies_health")
         if isinstance(health, dict) and isinstance(health.get("needed"), bool):
             return health["needed"]
-    if (kind or "").strip().lower() == "solo":
+    if is_solo(kind):
         return False
     return None
 
@@ -419,6 +419,12 @@ def _judge_cookies(path, max_age_hours, now):
 
 # The Google Sheet is the shared schedule and HUD source.
 SHEET_TAB = "Schedule"   # keep in sync with the relay's DEFAULT_SHEET_TAB
+SOLO_SHEET_TAB = "Overlay"   # keep in sync with the relay's --overlay-tab default
+
+
+def sheet_tab(solo):
+    """The tab the Sheet probe reads: a solo Sheet has no Schedule tab."""
+    return SOLO_SHEET_TAB if solo else SHEET_TAB
 
 
 def fetch_sheet_csv(sheet_id, tab=SHEET_TAB, timeout=10):
@@ -447,10 +453,10 @@ def fetch_sheet_csv(sheet_id, tab=SHEET_TAB, timeout=10):
         return "error", f"{type(exc).__name__}: {exc}"
 
 
-def classify_sheet(sheet_id, outcome=None, payload=""):
-    """Pure classifier over the fetch outcome. An HTML body is Google's sign-in
-    page, the classic 'sheet not shared' case. A timeout or connection error is a
-    NETWORK problem and only a WARN; do not conflate the two."""
+def classify_sheet(sheet_id, outcome=None, payload="", tab=SHEET_TAB):
+    """Pure classifier over the fetch outcome of `tab`. An HTML body is Google's
+    sign-in page, the classic 'sheet not shared' case. A timeout or connection error
+    is a NETWORK problem and only a WARN; do not conflate the two."""
     if not sheet_id:
         return Result(WARN, "Google Sheet",
                       "RACECAST_SHEET_ID not set. Set SHEET_ID in the active profile")
@@ -478,9 +484,9 @@ def classify_sheet(sheet_id, outcome=None, payload=""):
     rows = [r for r in csv.reader(io.StringIO(payload)) if any(c.strip() for c in r)]
     if not rows:
         return Result(FAIL, "Google Sheet",
-                      f"reachable but tab '{SHEET_TAB}' is empty. Correct tab name?")
+                      f"reachable but tab '{tab}' is empty. Correct tab name?")
     return Result(PASS, "Google Sheet",
-                  f"reachable ({len(rows)} row(s) in '{SHEET_TAB}')")
+                  f"reachable ({len(rows)} row(s) in '{tab}')")
 
 
 # Application presence only; `racecast event status` covers what is running.
@@ -623,6 +629,45 @@ def relay_ports():
     return (*simulation.feed_ports(default=FEED_PORTS), simulation.relay_port())
 SERVICE_PORTS = ((4455, "OBS WebSocket"), (8000, "Companion"))
 REQUIRED_TOOLS = ("streamlink", "yt-dlp", "ffmpeg", "deno")
+# What still uses a pull tool in solo, where the relay starts without it.
+SOLO_TOOL_USES = {
+    "yt-dlp": "the POV feed and the YouTube live lookups (chat, audience)",
+    "streamlink": "the POV feed and the delay read of a Twitch broadcast",
+}
+
+
+def is_solo(kind):
+    return (kind or "").strip().lower() == "solo"
+
+
+def classify_missing_tool(name, solo=False):
+    """Result line for a tool that is not on PATH. Pure."""
+    if solo and name in SOLO_TOOL_USES:
+        return Result(WARN, name, "not found on PATH. The solo relay starts without it; "
+                                  f"only {SOLO_TOOL_USES[name]} need it")
+    return Result(FAIL, name, "not found on PATH, required by the relay")
+
+
+def classify_obs_websocket(reachable, solo=False, port=4455):
+    """Result line for the OBS WebSocket port. Pure."""
+    if reachable:
+        return Result(PASS, f"port {port}",
+                      "OBS WebSocket reachable, the relay can switch OBS" if solo
+                      else "OBS WebSocket reachable, one-button handover ready")
+    return Result(WARN, f"port {port}",
+                  ("OBS WebSocket not reachable, so the relay and the Director Panel "
+                   "cannot switch OBS. " if solo
+                   else "OBS WebSocket not reachable, so NEXT cannot auto-cut. ")
+                  + "Enable obs-websocket in OBS (Tools -> WebSocket Server Settings)")
+
+
+def bandwidth_advisory(solo=False):
+    """The standing INFO line of the Network section. Pure."""
+    pulls = "at most the optional POV feed" if solo else "up to 3 live feeds"
+    return Result(INFO, "bandwidth",
+                  f"OBS pushes the program to YouTube WHILE the relay pulls {pulls}. "
+                  "Use a wired connection with stable upload headroom "
+                  "above your OBS bitrate.")
 
 
 def classify_mic_device(result):
@@ -711,6 +756,7 @@ def classify_python(version=None):
 
 def gather(preflight_file, runtime_dir=None, cookies_opt=None):
     """Run every check and return a list of (section_title, [Result])."""
+    solo = is_solo(os.environ.get("RACECAST_KIND"))
     hardware = [
         classify_ram(read_ram_bytes() / 1024 ** 3),
         classify_cpu(os.cpu_count() or 0, detect_nvidia_gpu()),
@@ -724,7 +770,7 @@ def gather(preflight_file, runtime_dir=None, cookies_opt=None):
     for name in REQUIRED_TOOLS:
         version = tool_version(name)
         tools.append(Result(PASS, name, version) if version
-                     else Result(FAIL, name, "not found on PATH, required by the relay"))
+                     else classify_missing_tool(name, solo))
         if name == "streamlink" and version:
             floor = classify_streamlink_version(version)
             if floor is not None:
@@ -766,13 +812,7 @@ def gather(preflight_file, runtime_dir=None, cookies_opt=None):
                                  "(`racecast status` confirms); a conflict only if another app owns it"))
     for port, svc in SERVICE_PORTS:
         if svc == "OBS WebSocket":
-            ports.append(Result(PASS, f"port {port}",
-                                "OBS WebSocket reachable, one-button handover ready")
-                         if port_reachable("127.0.0.1", port)
-                         else Result(WARN, f"port {port}",
-                                     "OBS WebSocket not reachable, so NEXT cannot auto-cut. "
-                                     "Enable obs-websocket in OBS "
-                                     "(Tools -> WebSocket Server Settings)"))
+            ports.append(classify_obs_websocket(port_reachable("127.0.0.1", port), solo, port))
         else:
             # Companion: probe where it ACTUALLY binds. racecast binds Companion to
             # the tailnet-only Tailscale IP, so a loopback-only probe false-negatives
@@ -804,14 +844,12 @@ def gather(preflight_file, runtime_dir=None, cookies_opt=None):
                                                     relay_status()))]
     sheet_id = os.environ.get("RACECAST_SHEET_ID")
     if sheet_id:
-        outcome, payload = fetch_sheet_csv(sheet_id)
-        sheet = [classify_sheet(sheet_id, outcome, payload)]
+        tab = sheet_tab(solo)
+        outcome, payload = fetch_sheet_csv(sheet_id, tab)
+        sheet = [classify_sheet(sheet_id, outcome, payload, tab)]
     else:
         sheet = [classify_sheet(None)]
-    advisory = Result(INFO, "bandwidth",
-                      "OBS pushes the program to YouTube WHILE the relay pulls up to "
-                      "3 live feeds. Use a wired connection with stable upload headroom "
-                      "above your OBS bitrate.")
+    advisory = bandwidth_advisory(solo)
     try:
         import speedtest as st          # lazy: st imports Result from us
         st_dir = runtime_dir or st.default_runtime_dir(
@@ -820,7 +858,8 @@ def gather(preflight_file, runtime_dir=None, cookies_opt=None):
                    advisory]
     except Exception:   # never let the speed-test read break the report
         network = [advisory]
-    if (os.environ.get("RACECAST_CAPTURE") or "").strip():
+    # A solo relay never manages the commentary mic, so there is nothing to check.
+    if not solo and (os.environ.get("RACECAST_CAPTURE") or "").strip():
         try:
             import obs_ws
             mic = classify_mic_device(obs_ws.ensure_mic_device(
