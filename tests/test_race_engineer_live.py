@@ -232,6 +232,11 @@ def t_a_race_start_is_told_from_a_pit_exit_while_the_lap_counter_reads_zero():
     for i in range(300):
         box.feed(base._replace(lap=0, speed_mps=30.0, throttle=255, throttle_input=255), 115 + i / 20)
     assert box.snapshot()["kind"] == "pit_exit", "a car that waited in its pit box and then drove a long way to the line"
+    out = live.BeforeLine()
+    for i in range(20 * 240):
+        cut = i % 60 < 3
+        out.feed(base._replace(lap=0, speed_mps=40.0, throttle=0 if cut else 255, throttle_input=255), 100 + i / 20)
+    assert out.snapshot()["kind"] == "pit_exit", "gear changes on a long out-lap never add up to a race start"
     watch.feed(base._replace(lap=1, speed_mps=30.0), 121.0)
     assert watch.snapshot()["kind"] == "race", "the verdict stays through the race"
     watch.feed(base._replace(lap=0, speed_mps=0.0, throttle=0, throttle_input=0), 500.0)

@@ -511,6 +511,7 @@ class BeforeLine:
         if abs(pkt.throttle - pkt.throttle_input) > PEDAL_GAP:
             self.auto += dt
         else:
+            self.auto = 0.0  # in one piece: gear changes add up over a long way to the line
             self.pedal += dt
         if self.auto >= AUTO_ROLL_S:
             self.kind = "race"
