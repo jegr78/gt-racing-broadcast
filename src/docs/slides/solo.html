@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<title>Solo broadcast · Onboarding · GT Racing Broadcast</title>
+<link rel="stylesheet" href="vendor/reveal/dist/reveal.css">
+<link rel="stylesheet" href="vendor/reveal/plugin/highlight/monokai.css">
+<link rel="stylesheet" href="assets/deck.css">
+</head>
+<body data-role="producer">
+<div class="reveal"><div class="slides">
+
+<section data-markdown><script type="text/template">
+<span class="role-tag">Solo broadcast · Onboarding</span>
+# Solo broadcast
+One race from one PC, as **commentary** or as the **driver's POV**.
+
+No stints, no commentator feeds, one producer.
+
+Note: Welcome to the solo broadcast onboarding. A solo profile broadcasts one race from one P C. It comes in two templates, commentary and driver P O V. There are no stints, no commentator feeds and only one producer. This deck covers the profile, the stream target, the simulcast to YouTube and Twitch, and the event itself.
+</script></section>
+
+<section data-markdown><script type="text/template">
+## Two templates
+
+| | Solo commentary | Solo POV |
+|---|---|---|
+| For | one race, commentated from this PC | one race, broadcast by its driver |
+| Main picture | your capture card | your console through the capture card |
+| Webcam | yes | yes |
+| Tyres/fuel crop | yes | no |
+| Own GT7 telemetry, recording, Race Engineer, driver radio | no | yes |
+| YouTube and Twitch at once | yes | yes |
+
+The program scene in OBS is **Program**. There is no Schedule, no link submission and no NEXT.
+
+[Profile types](https://github.com/jegr78/gt-racing-broadcast/wiki/Profile-Types)
+
+Note: The two templates differ in what they show. Solo commentary takes its main picture from your capture card and adds a webcam and a crop of the tyres and fuel display. Solo P O V broadcasts your own console through the capture card, with a webcam. Only a P O V profile reads your own G T 7 telemetry, records it, and offers the Race Engineer desk and the driver radio. Both can stream to YouTube and Twitch at once. The program scene in O B S is called Program. A solo profile has no Schedule, no link submission and no Next.
+</script></section>
+
+<section data-markdown><script type="text/template">
+## Set up the profile
+1. **Create it.** Control Center → **Profile** → **New profile**, Kind **Solo**, Template **Commentary** or **POV**.
+2. **Sheet.** Put the Sheet's ID into `SHEET_ID`. A solo Sheet has no `Schedule` and no `Qualifying` tab.
+3. **Devices.** Start OBS, then **General Settings → Devices**: capture card, webcam, microphone, for POV the PlayStation.
+4. **Assets and OBS.** **Profile → Assets → Download**, then the **Setup** view's `setup` step. Import `GT_Racing_Solo.import.json` in OBS.
+5. **Stream target.** Set the platform in the Sheet's **Channel** tab.
+
+After a device change run `setup` again and import again.
+
+[Set up a solo profile](https://github.com/jegr78/gt-racing-broadcast/wiki/Profile-Types#set-up-a-solo-profile)
+
+Note: Setting up takes five steps. First, create the profile in the Control Center's Profile view with New profile, kind Solo, and the template Commentary or P O V. Second, put the Sheet's I D into the profile. A solo Sheet has the tabs of the Sheet template without Schedule and Qualifying. Third, start O B S and pick the devices under General Settings, Devices. That is the capture card, the webcam and the microphone, for commentary the tyres and fuel source, and for P O V the PlayStation. Fourth, download the assets and run the setup step. Do it after the devices, because setup writes them into the O B S file. Then import the solo scene collection in O B S. Fifth, set the platform in the Sheet's Channel tab. The devices belong to this P C, not to the profile. After a device change, run setup again and import again.
+</script></section>
+
+<section data-markdown><script type="text/template">
+## The Channel tab
+One row per platform. One row streams to that platform directly.
+
+```
+Platform | Channel
+youtube  | @your-channel
+twitch   | https://www.twitch.tv/your-channel
+```
+
+- A `youtube` row **and** a `twitch` row switch the **simulcast** on. YouTube is the primary platform.
+- The Producer tab's `Stream Key` then holds the YouTube reference, `Twitch Stream Key` the Twitch one.
+- Both are reference labels. The real keys are Script Properties, never cells.
+
+[Solo simulcast](https://github.com/jegr78/gt-racing-broadcast/wiki/Solo-Simulcast#sheet-setup)
+
+Note: The Channel tab says where the broadcast streams to. With one platform row, O B S streams to that platform directly. With a YouTube row and a Twitch row in a solo profile, racecast streams to both, and YouTube is the primary platform. For the simulcast the Producer tab needs two references. The Stream Key column holds the YouTube reference, and the Twitch Stream Key column holds the Twitch one. Both are labels, never real keys. The real keys are Script Properties of the Sheet's script. With two platforms but no Twitch reference, Start Part and Set target refuse with an error instead of streaming to YouTube alone.
+</script></section>
+
+<section data-markdown><script type="text/template">
+## How the simulcast works
+- OBS streams to a listener on this PC. The **simulcast service** copies that stream unchanged to YouTube and Twitch.
+- A platform that drops restarts on its own. The other one keeps receiving.
+- **Start Part** fetches both keys, points OBS at the listener and waits up to 20 s for YouTube.
+- Twitch never fails the click. Its state shows next to YouTube's.
+- OBS output must fit Twitch: H.264, CBR, 6000 kbps video, a keyframe every 2 s.
+
+[How it works](https://github.com/jegr78/gt-racing-broadcast/wiki/Solo-Simulcast#how-it-works)
+
+Note: In a simulcast O B S streams to a listener on this P C. The simulcast service, a separate racecast process, copies that stream unchanged to YouTube and Twitch with one sender per platform. When one platform drops the connection, its sender restarts on its own and the other platform keeps receiving. Start Part in the Director Panel fetches both keys from the Sheet, hands them to the service and points O B S at the listener. It then waits up to twenty seconds for YouTube to accept the stream. If YouTube does not, the click reports an error, and O B S stays live. Twitch's state is shown next to it and never fails the click. Both platforms get the same bytes, so the O B S output must fit Twitch. That means H 264, constant bitrate, six thousand kilobits per second of video and a keyframe every two seconds.
+</script></section>
+
+<section data-markdown><script type="text/template">
+## The Twitch title follows YouTube
+<img src="assets/img/cc-profile-twitch-title.png" alt="Twitch title switch in the Profile view" style="width:1040px;border-radius:8px">
+
+- Off by default. Switch it on in the **Profile** view.
+- **Start Part** sets the YouTube title on Twitch before OBS sends.
+- A title changed on YouTube reaches Twitch within about a minute.
+- A title typed on Twitch is overwritten. The category stays.
+
+It needs the Twitch connection, approved by the channel's own account.
+
+[The Twitch title follows YouTube](https://github.com/jegr78/gt-racing-broadcast/wiki/Solo-Simulcast#the-twitch-title-follows-youtube)
+
+Note: The Twitch title can follow the YouTube title. It is off by default, and then racecast never changes the Twitch title. Switch it on in the Control Center's Profile view. Start Part then reads the title from the YouTube channel's public streams and sets it on Twitch before O B S sends. During the stream, a title changed on YouTube reaches Twitch within about a minute. A title typed on Twitch is overwritten at the next Start Part or YouTube change, and the Twitch category stays as it is. Unlisted and private YouTube streams are not in the public list, so racecast cannot read their title. The switch needs the Twitch connection with the channel of the Channel tab, approved by that channel's own account. A connection approved before the switch was on only reads, so approve it once more.
+</script></section>
+
+<section data-markdown><script type="text/template">
+## Run a solo event
+1. **Start event** on Home. Practice, qualifying and race run in the same event.
+2. Open the Director Panel, take **PROGRAM** and start the stream.
+3. Press **switch → RACE** when GT7 changes to the race, **switch → QUALIFYING** before a qualifying session. It only changes the timing.
+4. End the stream, then **Stop event**.
+
+A solo profile has no producer takeover, no smoke test and no OBS benchmark.
+
+[Run a solo event](https://github.com/jegr78/gt-racing-broadcast/wiki/Profile-Types#run-a-solo-event)
+
+Note: Running a solo event takes four steps. Start the event on the Control Center's Home view. There is no Qualifying option, because practice, qualifying and race run in the same event. Open the Director Panel, take Program and start the stream. When G T 7 changes from qualifying to the race, press switch to Race in the panel's Schedule area, and switch to Qualifying before a qualifying session. That only changes the timing, best laps in qualifying and positions in the race. At the end, end the stream and then stop the event. A solo profile has one producer. So there is no producer takeover, Home shows no stint field and no Take over, and the smoke test and the O B S benchmark are for endurance profiles only.
+</script></section>
+
+<section data-markdown><script type="text/template">
+## The Director Panel in solo
+
+<div style="display:flex;gap:36px;align-items:flex-start">
+<img src="assets/img/director-panel-solo.png" alt="Director Panel in solo POV mode" style="flex:none;width:640px;border-radius:8px">
+<div>
+
+- No feeds A and B, no ARM or NEXT.
+- The PGM bus carries the solo macros.
+- Overlays: **WEBCAM** and **POV**, in a POV profile also **TELEMETRY** and **REC**.
+- A `YT` and a `TW` chip next to the Part status show the simulcast.
+
+</div></div>
+
+[Solo mode](https://github.com/jegr78/gt-racing-broadcast/wiki/Director#solo-mode)
+
+Note: The Director Panel adapts to a solo profile by itself. The handover area, Arm, Next and the A and B feeds are hidden. The program bus carries the solo macros, and the overlays card toggles the webcam and the P O V picture in picture. In a solo P O V profile you also get Telemetry and Rec. In a simulcast, a Y T chip and a T W chip sit next to the Part status. Green means live, grey means connecting, and red means retrying or the service is down. The Control Center's Home view shows a Simulcast row while the service runs, and the Health Monitor turns red when YouTube is not live for fifteen seconds while O B S streams.
+</script></section>
+
+<section data-markdown><script type="text/template">
+## Recap
+- Kind **Solo**, template **Commentary** or **POV**. Devices first, then `setup`, then the OBS import.
+- The **Channel** tab picks the platform. Two rows mean simulcast, with two key references.
+- The Twitch title follows YouTube only when you switch it on.
+- One event for practice, qualifying and race. The panel switches the timing.
+
+Go deeper:
+[Profile types](https://github.com/jegr78/gt-racing-broadcast/wiki/Profile-Types) ·
+[Solo simulcast](https://github.com/jegr78/gt-racing-broadcast/wiki/Solo-Simulcast) ·
+[Director: Solo mode](https://github.com/jegr78/gt-racing-broadcast/wiki/Director#solo-mode) ·
+[Race Engineer deck](race-engineer.html) ·
+[Driver Radio deck](driver-radio.html)
+
+Note: To recap. Create the profile with kind Solo and the template Commentary or P O V. Pick the devices first, then run setup, then import the scene collection in O B S. The Channel tab picks the platform, and a YouTube row plus a Twitch row mean simulcast with two key references. The Twitch title follows YouTube only when you switch it on. Practice, qualifying and race run in one event, and the Director Panel switches the timing. For a P O V profile, the Race Engineer deck and the Driver Radio deck cover the telemetry desk and the radio.
+</script></section>
+
+</div></div>
+<script src="vendor/reveal/dist/reveal.js"></script>
+<script src="vendor/reveal/plugin/markdown/markdown.js"></script>
+<script src="vendor/reveal/plugin/highlight/highlight.js"></script>
+<script src="vendor/reveal/plugin/notes/notes.js"></script>
+<script src="assets/deck.js"></script>
+</body>
+</html>

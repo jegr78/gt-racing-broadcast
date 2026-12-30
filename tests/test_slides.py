@@ -104,6 +104,7 @@ _DECK_ROLES = {
     "race-engineer.html": "race-engineer",
     "driver-radio.html": "driver-radio",
     "race-day.html": "race-day",
+    "solo.html": "producer",
 }
 
 
