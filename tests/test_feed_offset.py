@@ -413,7 +413,7 @@ def t_the_broadcast_floor_drops_when_the_broadcast_ends():
 def t_a_simulated_broadcast_channel_has_no_playlist_to_resolve():
     resolves = []
     fl, reads = _floor([("youtube", "sim://broadcast")], {"sim://broadcast": ["sim:broadcast"]},
-                       resolve=lambda vid: resolves.append(vid))
+                       resolve=resolves.append)
     old = os.environ.get(m.simulation.FLAG)
     os.environ[m.simulation.FLAG] = "1"
     try:
