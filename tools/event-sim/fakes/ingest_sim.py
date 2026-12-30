@@ -47,6 +47,7 @@ class _Link:
 
     def __init__(self, sock):
         self.sock, self.backend, self.proc, self.platform = sock, None, None, ""
+        self.dropped = False       # a frame count ffmpeg still held back at the cut no longer counts
 
     def cut(self):
         for sock in (self.sock, self.backend):
@@ -99,6 +100,8 @@ class IngestSim:
         with self.lock:
             self._blocked.add(platform)
             links = [link for link in self._links if link.platform == platform]
+            for link in links:
+                link.dropped = True
         for link in links:
             link.cut()
         return len(links)
@@ -187,5 +190,6 @@ class IngestSim:
             if raw.startswith(b"frame=") and link.platform:
                 n = int(raw[6:].strip() or 0)
                 with self.lock:
-                    self._stats[link.platform]["frames"] += max(0, n - last)
+                    if not link.dropped:
+                        self._stats[link.platform]["frames"] += max(0, n - last)
                 last = max(last, n)
