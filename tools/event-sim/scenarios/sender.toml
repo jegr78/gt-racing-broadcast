@@ -118,10 +118,20 @@ at = "after:command"
 role = "driver"
 do = "close"
 
+# The driver tests the connection first: heartbeat, receive and upload, no telemetry sent.
+[[step]]
+id = "check"
+at = "after:driver_away"
+role = "sender"
+do = "check"
+args = { name = "Check" }
+expect = ["result('check').ok", "'RESULT: OK' in result('check').result"]
+timeout = "10s"
+
 # 2. Run it
 [[step]]
 id = "pc_start"
-at = "after:driver_away"
+at = "after:check"
 role = "sender"
 do = "start"
 args = { name = "PC", title = "Terminal", cols = 90, rows = 16 }

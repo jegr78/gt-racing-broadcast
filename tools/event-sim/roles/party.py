@@ -764,18 +764,18 @@ class ProducerRole(Surface):
         return {"kind": kind, "n": n}
 
     def act_review_close(self, args):
-        """Close the race review's tab."""
-        self.review_close()
-        return {}
+        """Close the race review's tab; `closed` is false when none was open."""
+        return {"closed": self.review_close()}
 
     def review_close(self):
         tab, self.review = getattr(self, "review", None), None
         if tab is None:
-            return
+            return False
         tab.close()
         rec = getattr(self.ctx, "recorder", None)
         if rec:
             rec.page_closed(f"{self.name}:{self.tabs[0]}")
+        return True
 
     @contextlib.contextmanager
     def on_review(self):

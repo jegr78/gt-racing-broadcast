@@ -315,10 +315,20 @@ expect = ["result('swap').race.restart.places[2].entry == result('pick').race.re
 timeout = "10s"
 shot = { name = "restart-order", role = "race_control" }
 
+# Race Control keeps the tyre sets for this restart, where a new set is the default.
+[[step]]
+id = "same_tyres"
+at = "after:swap"
+role = "race_control"
+do = "restart_tyres"
+args = { new = false }
+expect = ["not race.tyre_restart.new", "race.tyre_restart.crash == result('frozen').restart.crash"]
+timeout = "10s"
+
 # The producer restarts the relay under the red flag: the crash comes back as it was.
 [[step]]
 id = "relay_restart"
-at = "after:swap"
+at = "after:same_tyres"
 role = "producer"
 do = "relay_restart"
 expect = ["relay.up"]
@@ -331,6 +341,7 @@ role = "api"
 do = "get"
 args = { path = "/drivers/race" }
 expect = ["race.red_flag",
+          "not race.tyre_restart.new",
           "race.restart.crash == result('swap').race.restart.crash",
           "race.restart.rev == result('swap').race.restart.rev",
           "race.restart.point_by == result('swap').race.restart.point_by",

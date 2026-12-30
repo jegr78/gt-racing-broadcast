@@ -227,6 +227,15 @@ expect = ["race.compounds['BRV 4'].code == 'RM'"]
 timeout = "15s"
 
 [[step]]
+id = "tyre_stop"
+at = "after:compound2"
+role = "race_control"
+do = "tyre_stop"
+args = { entry = "ALF 1", change = true }
+expect = ["race.tyre_sets['ALF 1'].pending == []"]
+timeout = "15s"
+
+[[step]]
 id = "chequer"
 at = "state:finishing"
 role = "drivers"

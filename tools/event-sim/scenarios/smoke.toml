@@ -1,9 +1,9 @@
 # Smoke run: every role acts once. The producer picks the track and starts the event in
 # the Control Center, a commentator submits a stream link in the cockpit, the director
-# approves it, puts stint 1 on air, shows a graphic, sets a HUD field and starts Part 1
-# on the Director Panel, four drivers register and
-# Race Control approves them on its desk, they race two laps, a viewer reads the public
-# timing, Race Control calls the final lap and the producer stops the event.
+# approves it, puts stint 1 on air, shows a graphic, sets a HUD field, starts Part 1 and
+# sends a cue on the Director Panel, four drivers register and
+# Race Control approves them on its desk, they race two laps, Race Control sends a note, a
+# viewer reads the public timing, Race Control calls the final lap and the producer stops the event.
 description = "Smoke run: each role once, from Start event to Stop event."
 max_minutes = 10
 
@@ -155,8 +155,16 @@ do = "start_part"
 expect = ["obs.streaming"]
 
 [[step]]
-id = "register"
+id = "cue"
 at = "after:go_live"
+role = "director"
+do = "cue"
+args = { text = "Smoke cue from the director" }
+expect = ["'Smoke cue from the director' in pluck(relay.get('/cues/data').cues, 'text')"]
+
+[[step]]
+id = "register"
+at = "after:cue"
 role = "drivers"
 do = "register"
 args = { stints = 1 }
@@ -203,8 +211,16 @@ expect = ["race.lap.leader >= 2"]
 timeout = "3m"
 
 [[step]]
-id = "desk_fit_racing"
+id = "note"
 at = "after:lap2"
+role = "race_control"
+do = "note"
+args = { text = "Smoke note from Race Control" }
+expect = ["row(relay.get('/cues/data').cues, 'text', 'Smoke note from Race Control').origin != None"]
+
+[[step]]
+id = "desk_fit_racing"
+at = "after:note"
 role = "race_control"
 do = "fit"
 

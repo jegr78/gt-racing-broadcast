@@ -2964,3 +2964,10 @@ do = "review_moment"
 args = { kind = "final_lap", seconds = 6 }
 caption = "And the final lap, up to the finish"
 focus = ["producer:review"]
+
+[[step]]
+id = "review_close"
+at = "after:review_final_lap"
+role = "producer"
+do = "review_close"
+expect = ["result('review_close').closed"]
