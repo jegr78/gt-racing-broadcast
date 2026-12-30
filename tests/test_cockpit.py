@@ -389,7 +389,7 @@ def _cockpit_client(secret="sek", rows=None, live_idx=0,
                     discord_client_secret=None, preview_manager=None,
                     cue_store=None, crew_source=None,
                     program_audio_service=None, fanout=False, backlogged=None,
-                    mode="race", race_rows=None):
+                    mode="race", race_rows=None, solo=None):
     """Stand up make_handler over a real ThreadingHTTPServer on an ephemeral port.
     Returns (server, get, post); caller must srv.shutdown() in a finally block."""
     import threading as _t
@@ -419,6 +419,8 @@ def _cockpit_client(secret="sek", rows=None, live_idx=0,
             self.fanout = fanout
             self._desync = {"active": False}
             self._backlogged_feeds = dict(backlogged or {})
+            if solo is not None:
+                self.solo = solo
 
         def live_feed(self):
             return "A"
@@ -468,6 +470,35 @@ def _cockpit_client(secret="sek", rows=None, live_idx=0,
                              headers=h, method="POST"))
 
     return srv, get, post
+
+
+def t_data_says_whether_the_relay_is_solo():
+    for solo in (False, True):
+        srv, get, _post = _cockpit_client(rows=[] if solo else None, solo=solo)
+        try:
+            code, _h, body = get("/cockpit/data?t=" + ca.mint_token("sek", "alpha-racing"))
+        finally:
+            srv.shutdown()
+        assert code == 200 and json.loads(body)["solo"] is solo, (solo, code, body)
+
+
+def t_the_tally_names_a_solo_broadcast_instead_of_a_missing_schedule():
+    got = tower._run("""
+const nodes = {};
+const node = () => ({textContent: "", className: "", hidden: false, innerHTML: "", appendChild() {}});
+const $ = id => nodes[id] || (nodes[id] = node());
+const document = {title: "", createTextNode: t => t, createElement: node};
+""" + tower._function(COCKPIT, "renderTally") + """
+const out = [];
+for (const d of [{solo: true, scheduled: false}, {solo: false, scheduled: false}, {solo: false, scheduled: true},
+                 {solo: true, syncing: true}]) {
+  renderTally(d); out.push([$("tally").className, $("tally").textContent]);
+}
+console.log(JSON.stringify(out));""")
+    if got is None:
+        return
+    assert got == [["tally idle", "Solo broadcast, no schedule"], ["tally idle", "Standby \u2014 not scheduled"],
+                   ["tally idle", "Standby \u2014 not upcoming"], ["tally idle", "syncing\u2026"]], got
 
 
 def t_data_requires_auth():

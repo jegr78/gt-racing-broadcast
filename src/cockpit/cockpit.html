@@ -491,6 +491,9 @@ function renderTally(d) {
     sub.className = 'sub';
     sub.textContent = 'in ' + inN + ' handover' + (inN === 1 ? '' : 's');
     el.appendChild(sub);
+  } else if (d.solo) {
+    el.className = 'tally idle';
+    el.textContent = 'Solo broadcast, no schedule';
   } else if (d.scheduled) {
     el.className = 'tally idle';
     el.textContent = 'Standby — not upcoming';

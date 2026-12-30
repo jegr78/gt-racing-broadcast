@@ -16043,6 +16043,7 @@ class RelayHandler(BaseHTTPRequestHandler):
                                if e["streamer_key"] == me]
                               if self.ctx.submission_store else [])
                 tally.update({"me": me, "mode": self.ctx.relay.mode,
+                              "solo": bool(getattr(self.ctx.relay, "solo", False)),
                               "program_available": _obs_ws is not None,
                               # read-only event title for the commentator header (#207)
                               "event_title": self.ctx.event_store.get() if self.ctx.event_store else "",
