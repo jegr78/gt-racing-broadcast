@@ -265,6 +265,8 @@ microphone on the producer machine), **POV**, **Discord** and **Intermission**.
 In a solo **POV** profile Overlays also carries `TELEMETRY`: it shows or hides the
 HUD's whole GT7 telemetry block (panel, tyres, trace, values, delta, time of day),
 for example while waiting in the lobby or watching a replay. The webcam frame stays.
+A solo relay has no feed and nobody on air, so the Cues target list has no **On air**
+and the Dashboard area has no **Sync tower** row; the tower uses the set delay.
 The relay keeps the choice across restarts; the key lights while the block is shown.
 `REC` (solo POV) starts and stops the telemetry recording. It lights red with the
 elapsed time while recording, and amber when writing failed, for example on a full disk.

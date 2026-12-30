@@ -248,7 +248,7 @@
         </h2>
         <div id="gfxList"><div class="empty">Loading…</div></div>
       </div>
-      <div class="card">
+      <div class="card" id="schedCard">
         <h2>Schedule</h2>
         <div id="schedEmpty">Loading…</div>
         <table>
@@ -444,7 +444,8 @@ function renderSchedule(d) {
     body.appendChild(tr);
   });
   $('schedEmpty').textContent = rows.length ? '' : 'No stints scheduled yet.';
-  rebuildTargets(rows.map(s => s.streamer));      // keep the note composer in sync
+  $('schedCard').hidden = d.solo === true;        // a solo relay has no schedule
+  rebuildTargets(rows.map(s => s.streamer), d.solo === true);      // keep the note composer in sync
   renderTrackPick(d.track_pick);
 }
 
@@ -500,12 +501,12 @@ async function pollSchedule() {
 // Note to commentator (#376): the desk's one write action. A short heads-up stored
 // server-side as an RC note and shown in that commentator's cockpit "Race Control"
 // card. It is never a penalty or a flag.
-let _targetSig = '';
-function rebuildTargets(streamers) {
+let _targetSig = null;
+function rebuildTargets(streamers, solo) {
   // Rebuild the dropdown only when the streamer set changes, so the 3 s schedule
   // poll never resets the operator's current selection.
   const uniq = [...new Set((streamers || []).filter(Boolean))];
-  const sig = uniq.join('|');
+  const sig = JSON.stringify([!!solo, uniq]);
   if (sig === _targetSig) return;
   _targetSig = sig;
   const sel = $('rcTarget'), prev = sel.value;
@@ -515,7 +516,7 @@ function rebuildTargets(streamers) {
     o.value = v; o.textContent = label;          // XSS-safe
     sel.appendChild(o);
   };
-  add('on-air', 'On air');
+  if (!solo) add('on-air', 'On air');            // nobody is on air without a schedule
   add('all', 'All commentators');
   uniq.forEach(s => add(s, s));   // value is the display name; the server normalizes it
   if (prev && [...sel.options].some(o => o.value === prev)) sel.value = prev;

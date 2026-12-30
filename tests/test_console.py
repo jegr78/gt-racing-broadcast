@@ -1406,6 +1406,56 @@ def _between(text, start, end):
     return text[i:text.index(end, i)]
 
 
+_SELECT_STUB = """
+function option() { return {value: "", textContent: ""}; }
+const sel = {options: [], value: "", set textContent(v) { this.options = []; },
+             set innerHTML(v) { this.options = []; }, appendChild(o) { this.options.push(o); }};
+const document = {createElement: option, getElementById: () => sel,
+                  body: {classList: {contains: () => SOLO}}};
+const $ = () => sel;
+"""
+
+
+def t_the_race_control_note_offers_on_air_only_with_a_schedule():
+    fn = tower._function(os.path.join(ROOT, "src", "racecontrol", "race-control.html"), "rebuildTargets")
+    got = tower._run("let SOLO = false;" + _SELECT_STUB + "let _targetSig = null;\n" + fn + """
+const out = [];
+rebuildTargets([], true); out.push(sel.options.map(o => o.value));
+rebuildTargets(["Alice", "Bob", "Alice"], false); out.push(sel.options.map(o => o.value));
+rebuildTargets([], false); out.push(sel.options.map(o => o.value));
+console.log(JSON.stringify(out));""")
+    html = _src("racecontrol", "race-control.html")
+    assert "let _targetSig = null;" in html, "the first poll fills the select even with no streamer"
+    assert "rebuildTargets(rows.map(s => s.streamer), d.solo === true);" in html
+    assert "$('schedCard').hidden = d.solo === true;" in html and '<div class="card" id="schedCard">' in html, \
+        "a solo relay has no schedule to show"
+    if got is None:
+        return
+    assert got == [["all"], ["on-air", "all", "Alice", "Bob"], ["on-air", "all"]], \
+        f"solo has nobody on air; an endurance desk keeps On air: {got}"
+
+
+def t_the_panel_cue_target_offers_on_air_only_with_a_schedule():
+    panel = os.path.join(ROOT, "src", "director", "director-panel.html")
+    fn = tower._function(panel, "loadCueTargets")
+    got = tower._run("let SOLO = true;" + _SELECT_STUB + """
+async function fetch() { return {json: async () => ({rows: SOLO ? [] : [{name: "Alice"}]})}; }
+async """ + fn + """
+(async () => {
+  const out = [];
+  await loadCueTargets(); out.push(sel.options.map(o => o.value));
+  SOLO = false;
+  await loadCueTargets(); out.push(sel.options.map(o => o.value));
+  console.log(JSON.stringify(out));
+})();""")
+    solo = tower._function(panel, "applySolo")
+    assert "loadCueTargets();" in solo.split("if (isSolo && !window.__builtSolo){", 1)[1], \
+        "the select is rebuilt once the panel knows the relay is solo"
+    if got is None:
+        return
+    assert got == [["all"], ["all", "on-air", "Alice"]], f"solo has nobody on air: {got}"
+
+
 def t_both_pages_give_every_desk_part_one_mount_point():
     slots = _desk_slots()
     assert slots[0] == "live" and len(set(slots)) == len(slots), slots

@@ -323,6 +323,16 @@ def t_console_race_control_page_requires_role():
         srv.shutdown()
 
 
+def t_console_race_control_data_says_whether_the_relay_is_solo():
+    for solo in (False, True):
+        srv = _serve(solo=solo); port = srv.server_address[1]
+        try:
+            code, data = _get(port, "/console/race-control/data", _tok("dave"))
+        finally:
+            srv.shutdown()
+        assert code == 200 and json.loads(data)["solo"] is solo, (solo, code, data)
+
+
 def t_console_race_control_data_redacted_and_gated():
     srv = _serve(); port = srv.server_address[1]
     try:

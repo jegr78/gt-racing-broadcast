@@ -15178,6 +15178,7 @@ class RelayHandler(BaseHTTPRequestHandler):
                     "schedule": race_control_schedule(rows, live, live_idx),
                     "event_title": self.ctx.event_store.get() if self.ctx.event_store else "",
                     "mode": self.ctx.relay.mode,
+                    "solo": bool(getattr(self.ctx.relay, "solo", False)),
                     "track_pick": self.ctx.track_pick.status() if self.ctx.track_pick else None,
                     "on_air": live_schedule_row(rows, live_idx)})
             # The event's GT7 layout (#1129): read with the layout list, or change it.

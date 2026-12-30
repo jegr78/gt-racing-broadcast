@@ -3508,6 +3508,7 @@ function applySolo(isSolo, template){
     buildControls(CONFIG_SOLO);
     buildPovActions();
     soloLayout(template);
+    loadCueTargets();
   }
 }
 // One Qualifying-tab row per segment, keyed by its physical sheet row so a row that
@@ -3723,9 +3724,10 @@ async function loadCuePresets(){
 
 async function loadCueTargets(){
   const sel = document.getElementById("cueTarget");
-  // Always reset to the two fixed options first.
+  // Always reset to the fixed options first; a solo relay has nobody on air.
   sel.innerHTML = "";
-  [["all","All"],["on-air","On air"]].forEach(([v,t])=>{
+  const solo = document.body.classList.contains("solo");
+  [["all","All"]].concat(solo ? [] : [["on-air","On air"]]).forEach(([v,t])=>{
     const o = document.createElement("option");
     o.value = v; o.textContent = t; sel.appendChild(o);
   });

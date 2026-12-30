@@ -287,7 +287,8 @@ stream.
 The relay also provides a **director→commentator text-cue channel** (an IFB-lite, text-only
 stand-in for an earpiece): the Director Panel's **Cues** section lets a director pick a
 target (a specific commentator, **All commentators**, or **On air**: resolved server-side at
-send time), choose a level, and send a short cue. **`Info`** cues auto-expire after 30 s
+send time; a solo relay has nobody on air, so the panel and the Race Control desk, which
+reads `solo` from `/race-control/data`, leave that target out), choose a level, and send a short cue. **`Info`** cues auto-expire after 30 s
 and appear as a brief toast in the commentator's cockpit; **`Critical`** cues are sticky banners
 the commentator must **Acknowledge**: after which the director sees a **✓ seen** stamp.
 Quick-cue **presets** come from a `Cue Preset` column in the Sheet's **Configuration** tab
