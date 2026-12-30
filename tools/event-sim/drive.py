@@ -529,6 +529,11 @@ class Field:
         ahead = math.ceil((car.odo - self.start_m) / self.line.length) * self.line.length
         car.odo, car.loading, car.roll = self._grid(slot - 1, ahead), float(seconds), ROLL_FUEL_LPM
 
+    def best_order(self):
+        """The entries by their own best lap, as GT7 ranks its qualifying: untimed cars last, in their order."""
+        timed = sorted((c for c in self.cars if c.sender.best_ms > 0), key=lambda c: c.sender.best_ms)
+        return [c.entry for c in timed] + [c.entry for c in self.cars if c.sender.best_ms <= 0]
+
     def hold_gap(self, entry, behind, seconds):
         """From now until the flag `entry` keeps `seconds` behind `behind` and never passes it."""
         if entry == behind:

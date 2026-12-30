@@ -167,7 +167,7 @@ role = "director"
 do = "mode"
 args = { mode = "race" }
 expect = ["not relay.status.qualifying.active", "race.state == 'waiting'",
-          "race.grid.source == 'qualifying'", "race.grid.order == result('race_session').order"]
+          "race.grid.source == 'qualifying'", "race.grid.order == result('race_session').best_order"]
 timeout = "20s"
 
 [[step]]
@@ -240,9 +240,10 @@ role = "api"
 do = "get"
 args = { path = "/drivers/race" }
 expect = ["row(race.entries, 'entry', 'ALF 3').gap_s > row(race.entries, 'entry', 'BRV 2').gap_s",
-          "row(race.entries, 'entry', 'ALF 3').gap_s - row(race.entries, 'entry', 'BRV 2').gap_s < 5"]
+          "row(race.entries, 'entry', 'ALF 3').gap_s - row(race.entries, 'entry', 'BRV 2').gap_s > result('hold_gap').seconds - 1",
+          "row(race.entries, 'entry', 'ALF 3').gap_s - row(race.entries, 'entry', 'BRV 2').gap_s < result('hold_gap').seconds + 1"]
 timeout = "10s"
-caption = "ALF 3 finishes behind BRV 2, inside five seconds"
+caption = "ALF 3 finishes behind BRV 2, within a second of the three it held"
 
 [[step]]
 id = "pit_stops"

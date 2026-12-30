@@ -2934,13 +2934,18 @@ def t_race_session_puts_the_cars_on_the_grid_of_the_relays_qualifying_ranking():
         {"entry": "Gone #9", "pos": 3, "best_ms": 62000}, {"entry": teams[1], "pos": 4, "best_ms": None}]}
     saved = drivers.probes.http_json
     drivers.probes.http_json = lambda base, path: (200, race) if path == "/drivers/race" else (404, {})
+    for entry, best in ((teams[0], 61500), (teams[1], 60900), (teams[2], -1)):
+        role.field.car(entry).sender.best_ms = best
     try:
         out = role.do("race_session", {"order": "qualifying"})
         race["mode"] = None
         fails(lambda: role.do("race_session", {"order": "qualifying"}), "not in qualifying mode")
     finally:
         drivers.probes.http_json = saved
-    assert out == {"order": [teams[2], teams[0], teams[1]]}, out
+    assert out["order"] == [teams[2], teams[0], teams[1]], out
+    assert out["best_order"] == [teams[1], teams[0], teams[2]], \
+        f"the cars' own best laps rank them, whatever the relay says, the untimed car last: {out}"
+    assert all(c.sender.best_ms == -1 for c in role.field.cars), "GT7 clears the lap times in the new session"
     assert [c.entry for c in role.field.cars] == out["order"] and all(c.mode == "grid" for c in role.field.cars)
     assert not role.field.flying, "GT7's race session starts standing"
     assert role.do("race_session", {"order": [teams[0], teams[1], teams[2]]})["order"] == [teams[0], teams[1], teams[2]]
@@ -2956,7 +2961,7 @@ def t_race_session_lines_the_cars_up_on_the_relays_starting_grid():
     drivers.probes.http_json = lambda base, path: (200, race) if path == "/drivers/race" else (404, {})
     try:
         out = role.do("race_session", {"order": "grid"})
-        assert out == {"order": [c, a, b]}, f"the grid first, a car it lacks behind: {out}"
+        assert out["order"] == [c, a, b], f"the grid first, a car it lacks behind: {out}"
         assert [car.entry for car in role.field.cars] == out["order"] and all(car.mode == "grid" for car in role.field.cars)
         race["grid"] = {"source": "none", "order": [a, b, c]}
         fails(lambda: role.do("race_session", {"order": "grid"}), "no starting grid from qualifying", "'none'")
