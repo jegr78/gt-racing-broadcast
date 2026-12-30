@@ -11500,11 +11500,7 @@ class Relay:
         except Exception as exc:            # noqa: BLE001  a remedy never breaks the heartbeat
             LOG.debug("backlog shed error (%s)", exc)
         h = self._refresh_health(now)
-        if self.health_store is not None:
-            try:
-                self.health_store.record_tick(self._health_snapshot(now), now)
-            except Exception:  # noqa: BLE001  sampling is best-effort
-                pass  # never let a store write break the heartbeat
+        self.record_health_sample(now)
         if self.health_store is not None and (now - self._last_prune) > 86400:
             try:
                 self.health_store.prune(); self._last_prune = now
@@ -11516,6 +11512,15 @@ class Relay:
         self._maybe_auto_failover(now)
         self._record_render_counts()
         self._record_consumer_overflows(now)
+
+    def record_health_sample(self, now):
+        """Store one health sample. Best-effort, never raises."""
+        if self.health_store is None:
+            return
+        try:
+            self.health_store.record_tick(self._health_snapshot(now), now)
+        except Exception as exc:  # noqa: BLE001  a store write never breaks the caller
+            LOG.debug("health sample not stored (%s)", exc)
 
     def _sample_inbound_gaps(self):
         """#535: read+reset each feed's interval max gap ONCE per heartbeat (the 2 s
@@ -17861,15 +17866,18 @@ class RelayHandler(BaseHTTPRequestHandler):
             self.ctx.part_store.mark_live(idx)
             plabel = (rows[idx - 1].get("part")
                       if 1 <= idx <= len(rows) else "") or f"Part {idx}"
+            now = time.time()
             if self.ctx.health_store is not None:
                 try:
                     self.ctx.health_store.record_event(
-                        time.time(), "part_start",
+                        now, "part_start",
                         label=f"{plabel} started",
                         producer=self.ctx.relay.producer_name,
                         metadata={"index": idx})
                 except Exception:   # noqa: BLE001  best-effort
                     pass
+            # A broadcast shorter than the heartbeat still needs a sample for its report.
+            self.ctx.relay.record_health_sample(now)
             # Echo the applied part label + active mode so the panel/operator can
             # confirm WHICH part (and mode) went live, a race-vs-qualifying
             # mismatch (wrong stream key) is then obvious at the moment of Start.

@@ -59,6 +59,7 @@ PAGE = r"""<!doctype html>
   details { border: 1px solid var(--edge); border-radius: 6px; margin: 6px 0; }
   summary { cursor: pointer; padding: 6px 10px; }
   details table { margin: 0 0 6px; max-width: 720px; }
+  #own-laps table { table-layout: fixed; }
   tr.best td { font-weight: 600; }
   tr.invalid td { color: var(--muted); }
   tr.gap td { color: var(--muted); font-style: italic; }
@@ -74,13 +75,19 @@ PAGE = r"""<!doctype html>
 <header>
   <h1>Race review</h1>
   <div class="sub">__TITLE__</div>
-  <p class="provisional">This file is the stewards' material for reviewing the incidents, and every result in it stays provisional until the league publishes the final result in Discord.</p>
+  <p class="provisional" id="provisional">This file is the stewards' material for reviewing the incidents, and every result in it stays provisional until the league publishes the final result in Discord.</p>
   <div class="muted" id="about"></div>
 </header>
 <main>
-  <div id="status" role="status">Unpacking the recording...</div>
+  <div id="status" role="status">Unpacking the file...</div>
   <div id="content" hidden>
-    <section aria-labelledby="h-standings">
+    <p class="muted" id="norace" hidden>This event has no race recording, so this file has no standings, moments or lap times of a field.</p>
+    <section aria-labelledby="h-own" id="own" hidden>
+      <h2 id="h-own">The driver's laps</h2>
+      <p class="muted">The laps of the driver's own car from the relay's telemetry recordings, per GT7 session. The position is GT7's at the line. A note says why a lap is left out of the best lap and the other pace figures.</p>
+      <div id="own-laps"></div>
+    </section>
+    <section class="race" aria-labelledby="h-standings">
       <h2 id="h-standings">Standings</h2>
       <div class="races" id="races"></div>
       <div class="slider">
@@ -101,7 +108,7 @@ PAGE = r"""<!doctype html>
         <tbody id="rows"></tbody>
       </table></div>
     </section>
-    <section aria-labelledby="h-moments">
+    <section class="race" aria-labelledby="h-moments">
       <h2 id="h-moments">Moments</h2>
       <div class="moments-head">
         <label for="moment-kind" class="muted">Show</label>
@@ -118,14 +125,14 @@ PAGE = r"""<!doctype html>
         <tbody id="moments"></tbody>
       </table></div>
     </section>
-    <section aria-labelledby="h-events">
+    <section class="race" aria-labelledby="h-events">
       <h2 id="h-events">Disconnects and red flags</h2>
       <div class="tbl"><table>
         <thead><tr><th>Time</th><th>Car</th><th>What</th><th>Decision</th><th></th></tr></thead>
         <tbody id="events"></tbody>
       </table></div>
     </section>
-    <section aria-labelledby="h-laps">
+    <section class="race" aria-labelledby="h-laps">
       <h2 id="h-laps">Lap times</h2>
       <div id="laps"></div>
     </section>
@@ -620,6 +627,51 @@ var ReviewCore = (function () {
     });
   }
 
+  function ownLaps(sessions) {
+    sessions.forEach(function (s) {
+      var det = el("details"), sum = el("summary"), table = el("table"), head = el("tr"), body = el("tbody");
+      var bits = [text(s.track), text(s.car), s.laps.length + (s.laps.length === 1 ? " lap" : " laps")];
+      if (typeof s.best_ms === "number") bits.push("best " + lapTime(s.best_ms));
+      if (s.pit_stops) bits.push(s.pit_stops + (s.pit_stops === 1 ? " pit stop" : " pit stops"));
+      if (typeof s.started === "number") bits.push("from " + clock(s.started));
+      sum.append(el("b", "", "Session " + text(s.session)), document.createTextNode("  " + bits.filter(Boolean).join("  ·  ")));
+      ["Lap", "Time", "Position", "Pit", "Note"].forEach(function (h, i) { head.append(el("th", i < 3 ? "num" : "", h)); });
+      s.laps.forEach(function (l) {
+        var tr = el("tr", l.counted && l.time_ms === s.best_ms ? "best" : l.counted ? "" : "invalid");
+        var pos = typeof l.position !== "number" ? "" : l.position + (typeof l.cars === "number" ? " / " + l.cars : "");
+        tr.append(el("td", "num", text(l.lap)), el("td", "num", typeof l.time_ms === "number" ? lapTime(l.time_ms) : ""),
+                  el("td", "num", pos), el("td", "", l.pit ? "Pit stop" : ""),
+                  el("td", "", l.counted ? "" : l.reason || "left out of the pace figures"));
+        body.append(tr);
+      });
+      var thead = el("thead");
+      thead.append(head);
+      table.append(thead, body);
+      det.open = true;
+      det.append(sum, table);
+      $("own-laps").append(det);
+    });
+  }
+  function renderEvent() {
+    var start = data.event.start, own = Array.isArray(data.own_laps) ? data.own_laps : [];
+    var about = [];
+    if (data.league && data.title) about.push(String(data.league));
+    about.push(day(start) + ", event started " + clock(start));
+    about.push("times in your local time, " + zone(start));
+    about.push("no race recording");
+    $("about").textContent = about.join("  ·  ");
+    $("provisional").hidden = true;
+    document.querySelectorAll("section.race").forEach(function (n) { n.hidden = true; });
+    $("norace").hidden = false;
+    if (own.length) {
+      ownLaps(own);
+      $("own").hidden = false;
+    }
+    renderLog();
+    $("status").hidden = true;
+    $("content").hidden = false;
+  }
+
   function detailText(rec) {
     return Object.keys(rec).filter(function (k) { return k !== "ts" && k !== "who" && k !== "action"; })
       .map(function (k) {
@@ -675,6 +727,7 @@ var ReviewCore = (function () {
       $("status").className = "err";
       return;
     }
+    if (data.event) return renderEvent();
     races = S.races();
     scPhases = S.scPhases();
     var about = [];

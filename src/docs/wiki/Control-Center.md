@@ -367,13 +367,18 @@ downloadable attachment that recipients open in a browser.
 > **CLI alternative:** `racecast report` (generate into `runtime/<profile>/reports/`),
 > `racecast report send [FILE]` (send the newest or a given file to Discord).
 
-**Race reviews** lists every race recording of the active profile, newest first. A
+**Race reviews** lists every race recording of the active profile and the review of
+every event that had no recording, newest first. A
 recording with a review has **Download** and **Make again**, one without has **Make**.
+**Make for this event** writes the review of the current event, of its recording or,
+without one, of the event itself.
 The [race review](Race-Timing#race-review) is a self-contained HTML file for the
 stewards with the standings over the whole event, the lap times, the disconnects and
 every decision. **Stop event** makes it on its own; **Make** is for an older recording or
 a second copy after a correction. The note under the list names the copy folder the
 Profile view sets.
+
+![Control Center. Report view: the Race reviews list](images/cc-report-race-reviews.png)
 
 > **CLI alternative:** `racecast event review` (list), `racecast event review make
 > [RECORDING]`.

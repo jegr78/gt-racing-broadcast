@@ -59,14 +59,14 @@ def _stop(rc, runtime):
     return reviews
 
 
-def t_event_stop_writes_a_race_review_only_with_driver_telemetry_and_drops_the_events_choice():
+def t_event_stop_writes_a_race_review_in_every_mode_and_drops_the_events_choice():
     rc, runtime = _league("on")
     assert _stop(rc, runtime) == [True], "a telemetry event gets its race review"
     rc, runtime = _league("off")
     dt.set_event(runtime, True)
     assert _stop(rc, runtime) == ["kept"], "the relay keeps recording until the review flushed its laps"
     rc, runtime = _league("off")
-    assert _stop(rc, runtime) == [], "an event without driver data writes no race review"
+    assert _stop(rc, runtime) == [True], "an event without driver data gets its review too"
     rc, runtime = _league("off")
     dt.set_event(runtime, True)
     _stop(rc, runtime)

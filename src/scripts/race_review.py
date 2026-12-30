@@ -1,5 +1,7 @@
 """The race review (#1440): one self-contained HTML file per race recording for Race
-Control, the stewards, the director and the producer, readable without the relay.
+Control, the stewards, the director and the producer, readable without the relay. An
+event without a race recording gets the same page from its audit lines and, where the
+relay recorded the driver's own car, that car's laps.
 
 The page embeds the whole recording (every sample, timed lap and DC or red flag
 event) and the event's lines of `driver-race-audit.jsonl`, packed as JSON with
@@ -26,8 +28,9 @@ REVIEWS = "reviews"
 SETTINGS = "race-review.json"
 AUDIT = "driver-race-audit.jsonl"
 RECORDING_RE = re.compile(r"race-recording-(\d{8}-\d{6})(-\d+)?\.sqlite\Z")
-REVIEW_RE = re.compile(r"race-review-\d{8}-\d{6}(-\d+)?\.html\Z")
+REVIEW_RE = re.compile(r"race-review-(\d{8}-\d{6})(-\d+|-event)?\.html\Z")
 FORMAT = 1
+MARK_SLACK_S = 60     # an event start writes its `new_event` line this close before its own record
 T_SCALE = 1_000_000   # sample times go as microsecond steps
 _LITERAL, _DELTA, _ABSENT, _STEP = 0, 1, 2, 3   # a column change: index * 4 + kind
 
@@ -185,17 +188,38 @@ def _audit_records(path):
     return out
 
 
+def audit_records(runtime):
+    """The audit lines of the profile's runtime folder."""
+    return _audit_records(os.path.join(runtime, AUDIT))
+
+
+def event_start(records, known=None):
+    """When the current event began: its `new_event` line, or `known` (the start this
+    machine has on record) when the last line is older and so another event's."""
+    mark = max((r["ts"] for r in records if r.get("action") == "new_event"), default=None)
+    return mark if mark is not None and (known is None or known - mark < MARK_SLACK_S) else known
+
+
+def _event_audit(records, start):
+    """The lines of the event that began at `start`, up to the next `new_event`."""
+    marks = [r["ts"] for r in records if r.get("action") == "new_event"]
+    lo = max((t for t in marks if start - MARK_SLACK_S < t <= start), default=start)
+    hi = min((t for t in marks if t > start), default=math.inf)
+    return [r for r in records if lo <= r["ts"] < hi]
+
+
 def _recordings(runtime):
     try:
         names = os.listdir(runtime)
     except OSError:
         return []
-    return sorted((n for n in names if RECORDING_RE.match(n)), key=_recording_order)
+    return sorted((n for n in names if RECORDING_RE.match(n)), key=_stamp_order)
 
 
-def _recording_order(name):
-    m = RECORDING_RE.match(name)
-    return (m.group(1), int(m.group(2)[1:]) if m.group(2) else 0)
+def _stamp_order(name):
+    """A recording's or a review's stamp and number, the order of the files in time."""
+    m = RECORDING_RE.match(name) or REVIEW_RE.match(name)
+    return (m.group(1), int(m.group(2)[1:]) if (m.group(2) or "")[1:].isdigit() else 0)
 
 
 def audit_window(data, records):
@@ -240,6 +264,22 @@ def payload(recording_path, audit_path=None, title="", league="", made=None):
             "audit": [r for r in records if lo <= r["ts"] <= hi]}
 
 
+def event_review_name(start):
+    stamp = datetime.datetime.fromtimestamp(start, datetime.timezone.utc)
+    return "race-review-%s-event.html" % stamp.strftime("%Y%m%d-%H%M%S")
+
+
+def event_payload(runtime, start, sessions=None, title="", league="", made=None):
+    """What the page shows for an event without a race recording: its audit lines and
+    `sessions`, the driver's own laps (report_telemetry.session_laps)."""
+    return {"format": FORMAT, "title": title, "league": league, "recording": None,
+            "event": {"start": start},
+            "made": made if made is not None else datetime.datetime.now(datetime.timezone.utc).timestamp(),
+            "started_by": None, "samples": encode_samples([]), "events": [], "laps": [],
+            "race_starts": None, "audit": _event_audit(audit_records(runtime), start),
+            "own_laps": list(sessions or [])}
+
+
 def _race_starts(meta):
     """The wall times the recording marked as race starts, or None for an older one."""
     try:
@@ -259,8 +299,14 @@ def _recording_label(name):
     return "Race recording of " + stamp.strftime("%Y-%m-%d %H:%M") + " UTC"
 
 
+def _event_label(start):
+    stamp = datetime.datetime.fromtimestamp(start, datetime.timezone.utc)
+    return "Event of " + stamp.strftime("%Y-%m-%d %H:%M") + " UTC"
+
+
 def render(doc):
-    heading = doc.get("title") or doc.get("league") or _recording_label(doc.get("recording") or "")
+    heading = doc.get("title") or doc.get("league") or (
+        _event_label(doc["event"]["start"]) if doc.get("event") else _recording_label(doc.get("recording") or ""))
     # The data first: base64 never holds the title marker, a title may hold the data marker.
     return (race_review_page.PAGE
             .replace("__DATA__", pack(doc))
@@ -314,8 +360,18 @@ def write(runtime, recording_path, title="", league="", audit_path=None, made=No
     profile's folder when one is set: {path, size, copy, warning}. OSError when the
     recording cannot be read or the runtime file not written; a failed copy is only a
     warning."""
-    name = review_name(recording_path)
-    page = render(payload(recording_path, audit_path, title, league, made))
+    return _store(runtime, review_name(recording_path),
+                  render(payload(recording_path, audit_path, title, league, made)))
+
+
+def write_event(runtime, start, sessions=None, title="", league="", made=None):
+    """Write the review of the event that began at `start` and has no race recording;
+    the result and the copy as `write`."""
+    return _store(runtime, event_review_name(start),
+                  render(event_payload(runtime, start, sessions, title, league, made)))
+
+
+def _store(runtime, name, page):
     out = reviews_dir(runtime)
     os.makedirs(out, exist_ok=True)
     path = os.path.join(out, name)
@@ -336,18 +392,24 @@ def write(runtime, recording_path, title="", league="", audit_path=None, made=No
 
 
 def listing(runtime):
-    """{folder, folder_ok, items}: every recording newest first with its review, then
-    reviews whose recording is gone; a review item has its name and size."""
+    """{folder, folder_ok, items}: every recording with its review and every review
+    without a recording, newest first; a review item has its name and size, and `event`
+    marks the review of an event that had no recording."""
     try:
         reviews = {n for n in os.listdir(reviews_dir(runtime)) if REVIEW_RE.match(n)}
     except OSError:
         reviews = set()
     items = []
-    for name in reversed(_recordings(runtime)):
+    for name in _recordings(runtime):
         review = review_name(name)
         items.append({"recording": name, "review": review if review in reviews else None})
         reviews.discard(review)
-    items += [{"recording": None, "review": n} for n in sorted(reviews, reverse=True)]
+    for n in sorted(reviews):
+        item = {"recording": None, "review": n}
+        if REVIEW_RE.match(n).group(2) == "-event":
+            item["event"] = True
+        items.append(item)
+    items.sort(key=lambda i: _stamp_order(i["recording"] or i["review"]), reverse=True)
     for item in items:
         if item["review"]:
             try:

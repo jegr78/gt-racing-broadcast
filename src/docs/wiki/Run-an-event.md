@@ -379,7 +379,8 @@ stream and runs Stop event for you. Stop event also writes the post-event report
 sends it to the league's Discord channel, `--no-report` skips that. It also writes the
 [race review](Race-Timing#race-review), the stewards' file with the standings, lap
 times and decisions of the whole event, and copies the review into the league's shared
-folder when the Profile view sets one. (`Ctrl+C` only applies to the foreground `racecast relay run`
+folder when the Profile view sets one. An event without a race recording gets the file
+with its decisions. (`Ctrl+C` only applies to the foreground `racecast relay run`
 debug mode: the normal relay runs as a background service.)
 
 ---

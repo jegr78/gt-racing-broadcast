@@ -403,6 +403,39 @@ def t_start_part_sets_the_twitch_title_before_obs_sends():
         server.server_close()
 
 
+def t_start_part_takes_a_health_sample_at_once():
+    import test_console_gate as gate
+    G = gate.m
+    with tempfile.TemporaryDirectory() as directory:
+        store = G.HealthStore(os.path.join(directory, "health.db"))
+        relay = G.Relay(gate._FakeSource(gate._URLS8, [("https://youtu.be/a", "Alice", "1", 2)]),
+                        [53001, 53002], gate.LOGDIR)
+        relay._obs = type("Obs", (), {"read_obs_state": lambda self, *_a: ({"stream": {"active": False}}, "")})()
+        relay._set_obs_stream = lambda *_a, **_k: (True, "")
+        parts = type("P", (), {"get": lambda self: {"index": 1, "live": False}, "mark_live": lambda self, _i: None})()
+        source = type("S", (), {"get": lambda self: ROWS3})()
+        handler = G.make_handler(relay, part_store=parts, producer_source=source, health_store=store)
+        keep = G.apply_part_stream_target
+        G.apply_part_stream_target = lambda *_a, **_k: (True, "", False)
+        server = G.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{server.server_address[1]}/parts/start",
+                data=json.dumps({"intent": "START PART 1", "index": 1}).encode(),
+                headers={"Content-Type": "application/json"})
+            with urllib.request.urlopen(req, timeout=5) as r:
+                assert json.load(r)["ok"]
+            started = [e["ts"] for e in store.events(0, 1e12) if e["type"] == "part_start"]
+            assert [s["ts"] for s in store.query(0, 1e12)] == started and started, \
+                "a broadcast shorter than the heartbeat still needs a sample for its report"
+        finally:
+            G.apply_part_stream_target = keep
+            server.shutdown()
+            server.server_close()
+            store.close()
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):
