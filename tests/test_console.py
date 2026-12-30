@@ -1654,6 +1654,73 @@ def t_disconnect_event_controls_fit_a_phone():
         assert not small, f"{page}: every event control is a 44 px touch target on a phone: {small}"
 
 
+def t_the_open_go_window_leaves_every_event_control_reachable():
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError:
+        print("  (Playwright unavailable; the GO window is measured with visual acceptance)")
+        return
+    names = [f"Kestrel Sim Racing #{i}" for i in range(4)]
+    events = [{"id": f"e{i}", "entry": n, "driver": "Driver 12-1", "state": "suspected",
+               "last_packet": 1_800_000_000 + i} for i, n in enumerate(names)]
+    rows = [{"kind": "restart", "entry": n, "class": "", "state": "pending", "seconds": 1.5 * i, "left_s": None,
+             "prefill": 1.5 * i} for i, n in enumerate(names)]
+    race = {"state": "racing", "mode": "race", "entries": [], "classes": [], "red_flag": None, "go": {"rows": rows}}
+
+    def serve(route):
+        path = route.request.url.split("://", 1)[1].split("/", 1)[1].split("?", 1)[0]
+        if path in ("rc", "panel"):
+            return route.fulfill(body=_desk_page() if path == "rc" else _panel_page(), content_type="text/html")
+        if path == "driver-desk.js":
+            return route.fulfill(body=_src("console", "driver-desk.js"), content_type="application/javascript")
+        path = path.removeprefix("race-control/")
+        body = {"drivers/race": race, "drivers/race/recording": {
+            "running": True, "started_at": 1_800_000_000, "started_by": "x", "events": events}}.get(path, {})
+        return route.fulfill(body=json.dumps(body), content_type="application/json")
+    got = {}
+    with sync_playwright() as pw:
+        try:
+            browser = pw.chromium.launch()
+        except Exception as exc:  # noqa: BLE001  no browser binary on this machine
+            print(f"  (no Chromium: {type(exc).__name__})")
+            return
+        try:
+            for page, area in (("rc", '.navbtn[data-area="race"]'), ("panel", '.navbtn[data-area="race"]')):
+                tab = browser.new_page(viewport={"width": 1440, "height": 900})
+                tab.route("http://desk.test/**", serve)
+                tab.goto("http://desk.test/" + page)
+                tab.click(area)
+                tab.locator(".ddgo:not([hidden]):not(.min)").wait_for()
+                tab.locator('.dd button:has-text("Confirm DC")').first.wait_for()
+                got[page] = tab.evaluate("""() => {
+                  const work = document.getElementById('workspace'), box = document.querySelector('.ddgo');
+                  const pad = () => parseFloat(getComputedStyle(work).paddingBottom);
+                  work.scrollTop = work.scrollHeight;
+                  const covered = [...document.querySelectorAll('#workspace .dd tbody button')]
+                    .filter(e => e.offsetParent && e.textContent === 'Show standings')
+                    .filter(e => e.getBoundingClientRect().bottom > box.getBoundingClientRect().top).length;
+                  const torn = [...box.querySelectorAll('tbody tr')].filter(tr => {
+                    const t = tr.querySelector('td.t').getBoundingClientRect();
+                    return [...tr.querySelectorAll('td.act button, td.act input')].some(e => e.offsetParent &&
+                      e.getBoundingClientRect().left < t.right - 1); }).length;
+                  const open = pad();
+                  box.querySelector('.gohead button').click();
+                  return {rows: box.querySelectorAll('tbody tr').length, covered, torn, open, min: pad()}; }""")
+                shot = os.environ.get("RACECAST_TEST_SHOTS")
+                if shot:
+                    tab.screenshot(path=os.path.join(shot, f"go-{page}-min.png"))
+                    tab.click(".ddgo .gohead button")
+                    tab.screenshot(path=os.path.join(shot, f"go-{page}.png"))
+                tab.close()
+        finally:
+            browser.close()
+    for page, g in got.items():
+        assert g["rows"] == 4, (page, g)
+        assert g["covered"] == 0, f"{page}: scrolled to the end, no Show standings sits under the GO window: {g}"
+        assert g["torn"] == 0, f"{page}: a waiting row keeps its time clear of its buttons: {g}"
+        assert g["min"] < g["open"], f"{page}: the minimised window gives the space back: {g}"
+
+
 def t_the_desk_reports_the_driver_telemetry_switch():
     got = _js_fn(os.path.join(ROOT, "src", "console", "driver-desk.js"), "deskState,requestRows,crashHeld",
                  "[deskState({driver_telemetry: false}).telemetry, deskState({driver_telemetry: true}).telemetry,"

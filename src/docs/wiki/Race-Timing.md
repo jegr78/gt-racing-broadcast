@@ -873,6 +873,8 @@ then say "quota nearly used: viewers stay on Funnel". Only the next UTC day lift
   down, per car, the seconds until Race Control gives its driver the GO. It is display
   only: it moves no car, distance or gap. Both desks share it, act without a step-up,
   and every change lands in the audit log with the person.
+  While the window is open the area below it scrolls further, so every event row can be
+  moved above it.
   - Under **Staggered release** every held car gets a row from RED FLAG, prefilled with
     its delay after its class's first car in the restart order and editable per car
     (**Grid time** goes back to that delay). The box exit of the class's first car
