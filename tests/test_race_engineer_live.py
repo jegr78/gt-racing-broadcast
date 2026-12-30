@@ -194,6 +194,57 @@ def _after_line(throttle, pedal, seconds=3.0, pit=False, before=(255, 255), fuel
     return watch.snapshot()
 
 
+def _before_line(rows, pedals=True):
+    """The verdict after each recorded packet of a lap-counter-0 phase, in order."""
+    from test_gt7_laps import _pkt
+    watch, base, seen = live.BeforeLine(), tm.parse_packet(_pkt(0, 0, 0)), []
+    for t, speed, throttle, pedal, _position, loading in rows:
+        watch.feed(base._replace(lap=0, speed_mps=speed, throttle=throttle, loading=bool(loading),
+                                 throttle_input=pedal if pedals else None), 100.0 + t)
+        seen.append(watch.snapshot()["kind"])
+    return seen
+
+
+def t_a_race_start_is_told_from_a_pit_exit_while_the_lap_counter_reads_zero():
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "gt7-start-phases.json"), encoding="utf-8") as fh:
+        real = json.load(fh)
+    for name in ("practice_pit_exit", "qualifying_pit_exit"):
+        seen = _before_line(real[name])
+        assert "race" not in seen and seen[-1] == "pit_exit", (name, seen[-1])
+    seen = _before_line(real["race_standing_start"])
+    assert seen[-1] == "race" and "pit_exit" not in seen, "a car held on the grid starts a race"
+    assert real["race_standing_start"][seen.index("race")][0] - real["race_standing_start"][0][0] < 12, "told while still on the grid"
+    for name in ("race_rolling_start_a", "race_rolling_start_b", "race_rolling_start_timed"):
+        seen = _before_line(real[name])
+        assert seen[-1] == "race", (name, "GT7 drives the car to the line", seen[-1])
+        assert real[name][seen.index("race")][0] - real[name][0][0] < 3, name
+    lifted = [row[:3] + [0] + row[4:] if row[2] < 255 else row for row in real["race_rolling_start_timed"]]
+    assert _before_line(lifted)[-1] == "race", "GT7 rolls the car without the driver's foot on the pedal as well"
+    assert _before_line(real["race_standing_start"], pedals=False)[-1] == "race", "standing needs no pedal inputs"
+    assert _before_line(real["race_rolling_start_a"], pedals=False)[-1] is None, "a roll without pedal inputs stays open"
+    watch = live.BeforeLine()
+    from test_gt7_laps import _pkt
+    base = tm.parse_packet(_pkt(0, 0, 0))
+    for i in range(400):
+        watch.feed(base._replace(lap=0, speed_mps=0.0, throttle=0, throttle_input=0), 100 + i / 20)
+    assert watch.snapshot()["kind"] == "race"
+    box = live.BeforeLine()
+    for i in range(300):
+        box.feed(base._replace(lap=0, speed_mps=0.0, throttle=0, throttle_input=0), 100 + i / 20)
+    for i in range(300):
+        box.feed(base._replace(lap=0, speed_mps=30.0, throttle=255, throttle_input=255), 115 + i / 20)
+    assert box.snapshot()["kind"] == "pit_exit", "a car that waited in its pit box and then drove a long way to the line"
+    out = live.BeforeLine()
+    for i in range(20 * 240):
+        cut = i % 60 < 3
+        out.feed(base._replace(lap=0, speed_mps=40.0, throttle=0 if cut else 255, throttle_input=255), 100 + i / 20)
+    assert out.snapshot()["kind"] == "pit_exit", "gear changes on a long out-lap never add up to a race start"
+    watch.feed(base._replace(lap=1, speed_mps=30.0), 121.0)
+    assert watch.snapshot()["kind"] == "race", "the verdict stays through the race"
+    watch.feed(base._replace(lap=0, speed_mps=0.0, throttle=0, throttle_input=0), 500.0)
+    assert watch.snapshot()["kind"] is None, "a new session starts open"
+
+
 def t_auto_drive_after_the_line_is_a_closed_throttle_under_a_held_pedal():
     assert _after_line(0, 255) == {'lap': 2, 'autopilot': True}
     assert _after_line(255, 255)['autopilot'] is False, 'the car follows the pedal'

@@ -168,7 +168,7 @@ at = "after:hud"
 role = "console"
 do = "session"
 
-# The radio speaks two seconds after the session is live.
+# The radio speaks once the car has stood on the grid for ten seconds.
 [[step]]
 id = "start_report"
 at = "after:race_grid"
