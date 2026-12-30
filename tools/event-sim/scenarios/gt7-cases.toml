@@ -1,0 +1,237 @@
+# GT7 cases: two things GT7 does that the relay and the sender must read right, in one solo
+# commentary event of twelve one-driver cars. A driver's practice sender sees GT7 load a race
+# from a grid slot: the counter reads -1, then 0 on the way to the line, and that way is no
+# lap of its dashboard's fuel per lap (#1681). Then the field races five laps on a layout
+# whose start line lies 300 m past the finish line: GT7's counter steps onto lap 1 there and
+# GT7 flags each car at the finish line, where the relay must count every lap (#1675).
+description = "GT7 cases: a race loading from the grid on the sender's dashboard, and a five-lap race with the start line past the finish line."
+max_minutes = 12
+
+[event]
+profile = "solo-commentary"
+stints = 1
+track = "6e378b"
+track_length_m = 1200
+start_line_m = 300
+seed = 7
+
+[[event.entries]]
+entry = "ALF 1"
+driver = "Test_Alpha_1"
+
+[[event.entries]]
+entry = "ALF 2"
+driver = "Test_Alpha_2"
+
+[[event.entries]]
+entry = "ALF 3"
+driver = "Test_Alpha_3"
+
+[[event.entries]]
+entry = "ALF 4"
+driver = "Test_Alpha_4"
+
+[[event.entries]]
+entry = "ALF 5"
+driver = "Test_Alpha_5"
+
+[[event.entries]]
+entry = "ALF 6"
+driver = "Test_Alpha_6"
+
+[[event.entries]]
+entry = "BRV 1"
+driver = "Test_Bravo_1"
+
+[[event.entries]]
+entry = "BRV 2"
+driver = "Test_Bravo_2"
+
+[[event.entries]]
+entry = "BRV 3"
+driver = "Test_Bravo_3"
+
+[[event.entries]]
+entry = "BRV 4"
+driver = "Test_Bravo_4"
+
+[[event.entries]]
+entry = "BRV 5"
+driver = "Test_Bravo_5"
+
+[[event.entries]]
+entry = "BRV 6"
+driver = "Test_Bravo_6"
+
+[[step]]
+id = "relay_up"
+role = "api"
+do = "get"
+args = { path = "/status" }
+expect = ["relay.up", "relay.status.solo"]
+chapter = "The way from the grid to the line"
+
+[[step]]
+id = "track"
+at = "after:relay_up"
+role = "producer"
+do = "pick_track"
+
+[[step]]
+id = "race_settings"
+at = "after:track"
+role = "producer"
+do = "race_settings"
+args = { formation = false, finish_mode = "laps", laps = 5 }
+expect = ["race.settings.lap_count == 5"]
+
+[[step]]
+id = "start_event"
+at = "after:race_settings"
+role = "producer"
+do = "start_event"
+expect = ["obs.scene == 'Standby'", "relay.up"]
+
+[[step]]
+id = "on_program"
+at = "after:start_event"
+role = "director"
+do = "scene"
+args = { scene = "Program" }
+expect = ["obs.scene == 'Program'"]
+timeout = "30s"
+
+# The console stays in its menus until the sender listens, so the sender sees the race load.
+[[step]]
+id = "ps5"
+at = "after:on_program"
+role = "sender"
+do = "ps5"
+args = { session = false, grid = true }
+expect = ["result('ps5').source == 'synthetic'"]
+
+[[step]]
+id = "practice"
+at = "after:ps5"
+role = "sender"
+do = "start"
+args = { name = "Practice", mode = "practice", cols = 90, rows = 10 }
+expect = ["page('sender').sender.Practice.running"]
+timeout = "20s"
+
+[[step]]
+id = "dashboard"
+at = "after:practice"
+role = "dashboard:Practice"
+do = "open"
+args = { viewport = [1280, 800] }
+expect = ["page('dashboard:Practice').chips.rc == 'Practice: nothing is uploaded'"]
+timeout = "20s"
+
+[[step]]
+id = "race_loads"
+at = "after:dashboard"
+role = "sender"
+do = "session"
+caption = "GT7 loads a race: the counter reads -1 on the grid, then 0 until the car crossed the line"
+
+# Two laps of 24 s are closed 61 s after the race began to load.
+[[step]]
+id = "fuel_per_lap"
+at = "after:race_loads"
+role = "dashboard:Practice"
+do = "hold"
+args = { seconds = 70 }
+expect = ["page('dashboard:Practice').fuel_per_lap == '2.60 L'"]
+timeout = "20s"
+shot = "gt7-cases-fuel"
+caption = "The dashboard's fuel per lap counts the laps from the line, not the way to it"
+
+[[step]]
+id = "dashboard_away"
+at = "after:fuel_per_lap"
+role = "dashboard:Practice"
+do = "close"
+
+[[step]]
+id = "practice_stop"
+at = "after:dashboard_away"
+role = "sender"
+do = "stop"
+args = { name = "Practice" }
+
+[[step]]
+id = "register"
+at = "after:practice_stop"
+role = "drivers"
+do = "register"
+args = { stints = 1 }
+expect = ["result('register').registered == 12"]
+chapter = "A start line past the finish line"
+
+[[step]]
+id = "approve"
+at = "after:register"
+role = "race_control"
+do = "approve_drivers"
+expect = ["result('approve').approved == 12"]
+timeout = "30s"
+
+[[step]]
+id = "race_start"
+at = "after:approve"
+role = "race_control"
+do = "race_start"
+expect = ["race.start_armed"]
+timeout = "15s"
+
+[[step]]
+id = "green"
+at = "after:race_start"
+role = "drivers"
+do = "start"
+args = { laps = 5 }
+caption = "The grid stands behind the start line, 300 m past the finish line"
+
+[[step]]
+id = "final_lap"
+at = "lap:leader=5"
+wait = "8m"
+role = "race_control"
+do = "final_lap"
+expect = ["race.lap.count == 5", "relay.get('/setup/data').fields.racecontrol == 'Final Lap'"]
+timeout = "20s"
+caption = "Race Control calls the final lap as the leader starts lap 5"
+
+# GT7 flags the leader at the finish line of lap 5 and each other car at its next crossing;
+# a flagged car stops sending three seconds later, before it reaches the start line again.
+[[step]]
+id = "finished"
+at = "state:finished"
+wait = "8m"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["pluck(race.entries, 'laps') == [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5]",
+          "False not in pluck(race.entries, 'finished')",
+          "pluck(page('drivers').cars, 'lap') == [6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6]",
+          "sorted(pluck(race.entries, 'entry')) == sorted(page('drivers').finished)",
+          "race.entries[0].entry == page('drivers').finished[0]",
+          "race.entries[0].gap_s == 0",
+          "relay.get('/setup/data').fields.racecontrol == 'Chequered Flag'"]
+timeout = "20s"
+caption = "Every car finishes at the finish line of lap 5, and Final Lap turns into Chequered Flag"
+
+[[step]]
+id = "chequered"
+at = "after:finished"
+role = "drivers"
+do = "stop"
+
+[[step]]
+id = "stop_event"
+at = "after:chequered"
+role = "producer"
+do = "stop_event"
+expect = ["not relay.up"]
+timeout = "30s"

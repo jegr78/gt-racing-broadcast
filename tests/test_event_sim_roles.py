@@ -2616,6 +2616,25 @@ def t_drivers_take_a_standing_or_a_flying_start():
     fails(lambda: drivers_role().do("register", {"start": "rolling"}), "standing or flying")
 
 
+def t_drivers_stand_behind_the_events_start_line_and_gt7_flags_a_race_of_laps():
+    role = drivers_role(event={"track": "6e378b", "track_length_m": 1200, "seed": 7, "start_line_m": 300})
+    role.do("register", {"stints": 1})
+    assert [c.odo for c in role.field.cars] == [285.0, 269.0, 253.0], "the grid stands behind the start line"
+    for bad in (0, -1, 2.5, "5", True):
+        fails(lambda bad=bad: role.do("start", {"laps": bad}), "race's lap count")
+    assert role.do("start", {"laps": 2}) == {"laps": 2} and role.page()["finished"] == []
+    role.runner.run(90)
+    page = role.page()
+    assert page["finished"] == [c.entry for c in role.field._finish_order] and len(page["finished"]) == 3, page
+    assert [c["lap"] for c in page["cars"]] == [3, 3, 3] and page["sending"] == 0, \
+        f"GT7 flags each car at the finish line of lap 2, and its sender stops: {page['cars']}"
+    plain = drivers_role()
+    plain.do("register", {"stints": 1})
+    assert plain.do("start", {}) is None and plain.field.laps is None, "without laps the field waits for `chequer`"
+    fails(lambda: drivers_role(event={"track": "6e378b", "track_length_m": 1200, "start_line_m": 900})
+          .do("register", {}), "start line", "No driver of this role is registered")
+
+
 def t_the_later_stints_register_when_their_lobby_comes():
     role = drivers_role()
     teams = drive.roster(3)
@@ -3130,6 +3149,25 @@ def t_the_event_track_is_a_layout_id():
         except ValueError:
             continue
         raise AssertionError(f"track {bad!r} must be refused: it names a file's row")
+
+
+def t_the_events_start_line_lies_on_the_finish_line_or_clear_of_the_grid():
+    assert stack.event_start_line({}) == 0.0
+    assert stack.event_start_line({"track_length_m": 1200, "start_line_m": 300}) == 300.0
+    for bad in (100, 1100, -5, "300", True):
+        try:
+            stack.event_start_line({"track_length_m": 1200, "start_line_m": bad})
+        except ValueError as exc:
+            assert "event.start_line_m" in str(exc), exc
+        else:
+            raise AssertionError(f"start_line_m {bad!r} must be refused")
+    try:
+        scenario.from_dict({"event": {"start_line_m": 100}, "step": [{"role": "api", "do": "get", "args": {"path": "/"}}]},
+                           REG, name="t")
+    except scenario.ScenarioError as exc:
+        assert "event.start_line_m" in str(exc), exc
+    else:
+        raise AssertionError("the loader refuses a start line inside the grid")
 
 
 def t_the_app_home_has_a_graphic_and_the_tracks_line():

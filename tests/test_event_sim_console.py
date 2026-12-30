@@ -204,9 +204,12 @@ def _race(role, relay, tick):
     relay.setups.command({"action": "save", "values": {"laps": 6, "mandatory_stops": 1}})
     tick(20.0)
     assert relay.texts() == [], f"in GT7's menus the radio says nothing: {relay.texts()}"
-    role.do("session", {})
-    tick(14.0)
-    assert relay.texts() == ["Starting P1, 6 laps. Let's go!"], f"the start report comes on the grid: {relay.texts()}"
+    role.do("session", {"slot": 8, "loading": 5})
+    tick(4.0)
+    assert relay.packets[-1].lap == -1 and relay.texts() == [], "while GT7 loads the race the radio waits"
+    tick(15.0)
+    assert relay.packets[-1].lap == 0 and relay.texts() == ["Starting P1, 6 laps. Let's go!"], \
+        f"the start report comes on the grid: {relay.texts()}"
     role.do("start", {})
     role.do("pit", {"lap": 3, "seconds": 8})
     role.do("laps", {"n": 6})
@@ -230,6 +233,30 @@ def _race(role, relay, tick):
     assessment = relay.radio.refresh()["assessment"]
     assert assessment["mandatory"]["stops_done"] == 1 and assessment["completed_laps"] == 6 \
         and assessment["race_finished"], assessment
+    fuel = relay.telemetry.fuel()
+    assert fuel["laps"] == 6 and 2.5 < fuel["per_lap"] < 2.7, \
+        f"solo-pov.toml expects six laps of fuel use, the way from grid slot 8 to the line is none: {fuel}"
+
+
+def t_a_session_with_a_slot_or_loading_shows_gt7s_counter_before_the_line():
+    with tempfile.TemporaryDirectory() as tmp:
+        role, relay, tick = make(tmp, event={"start_line_m": 400})
+        try:
+            fails(lambda: role.do("session", {"slot": 16}), "grid slot")
+            fails(lambda: role.do("session", {"loading": 90}), "0-60 s")
+            assert role.page()["mode"] == "menus", "a refused session stays in the menus"
+            role.do("session", {"slot": 3, "loading": 2})
+            assert role.car.odo == 400 - 15.0 - 16.0 * 2, "grid slot 3 behind the start line"
+            tick(1.0)
+            assert relay.packets[-1].lap == -1 and relay.packets[-1].on_track
+            role.do("start", {})
+            before = [p.lap for p in relay.packets if p.on_track]
+            assert before[-1] == 0 and -1 in before, f"`start` waits until GT7 loaded the race: {before[-3:]}"
+            assert role.do("laps", {"n": 1})["lap"] == 2
+        finally:
+            role.close()
+            relay.end()
+        fails(lambda: make(tmp, event={"start_line_m": 100}), "start_line_m", "start line")
 
 
 def t_the_console_runs_only_on_a_profile_whose_relay_reads_gt7():

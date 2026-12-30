@@ -164,6 +164,8 @@ do = "final_lap"
   three stints), `multiclass` (Hypercar and GT3), and the failure scenarios
   `late-link`, `dc-rejoin`, `relay-crash` (kill the relay, plain Start event, codes and
   stint resumed) and `red-flag` (keep restart). v2 adds `feed-drop` and `takeover`.
+  `gt7-cases` plays GT7 behaviours the race events do not show: a race loading from the grid
+  on a sender's dashboard and a start line past the finish line.
 
 ## Checks and findings
 

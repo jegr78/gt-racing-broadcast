@@ -59,6 +59,10 @@ FINISH_TAIL_S = 3.0            # a car runs on past the line after its flag, sen
 SLOT_STEP_MPS = 0.12           # each grid slot down starts this much slower
 LAP_SPREAD_MPS = 0.45          # each lap's pace lies this far either way around the car's own
 HOLD_GAIN = 0.5                # 1/s: how fast a held car closes on its wanted gap
+GRID_FRONT_M = 15.0            # the first grid slot stands this far behind the start line
+ROLL_FUEL_LPM = 0.003          # a loaded car burns this much per metre from its grid slot to the line
+LAP_FUEL_L = 2.6               # the fuel a lap burns, taken at the line
+MIN_FUEL_L = 3.0
 
 TEAMS = ("Apex Works #11", "Blue Harbor Racing #22", "Cedar Motorsport #33", "Delta Sim Team #44",
          "Echo Racing #55", "Falcon Engineering #66", "Granite GP #77", "Harbor Lights #88",
@@ -256,6 +260,17 @@ def write_track_data(runtime_base, track_id, length_m, host=None):
         json.dump(signatures_doc(track_id, synthetic_path(length_m)), fh)
 
 
+def start_line(metres, length_m, box="before", gap_m=GRID_GAP_M):
+    """`metres` as the start line's station on a lap of `length_m`: 0, the finish line, or past
+    it by more than a full grid and before the pit entry."""
+    low = GRID_FRONT_M + gap_m * (MAX_CARS - 1)
+    high = length_m + (BOX_AFTER_M if box == "after" else -BOX_BACK_M) - PIT_IN_M
+    if type(metres) not in (int, float) or metres and not low < metres < high:
+        raise ValueError(f"the start line lies on the finish line (0) or {low:.0f}-{high:.0f} m past it, "
+                         f"not {metres!r}")
+    return float(metres)
+
+
 class Sender:
     """One driver's connection: a code, its packet counter and its lap times."""
 
@@ -280,7 +295,7 @@ class Car:
         self.k, self.entry = k, entry
         self.senders = senders
         self.active = 0
-        self.odo = -15.0 - gap_m * k
+        self.odo = -GRID_FRONT_M - gap_m * k
         self.lap = 0
         self.base = self.pace = base
         self.v = 0.0
@@ -300,6 +315,8 @@ class Car:
         self.early = False           # on a next car: it leaves its box without waiting for the go signal
         self.stepped = False         # GT7 stepped it through the pit lane and no batch has said so yet
         self.hold = None             # (entry, seconds): it keeps that far behind that car until the flag
+        self.loading = 0.0           # seconds GT7 still loads the race: the counter reads -1
+        self.roll = 0.0              # litres per metre it burns on lap 0, from its grid slot to the line
 
     @property
     def sender(self):
@@ -314,13 +331,14 @@ class Car:
 # is kept as its age at the save and set back on the clock of the run that restores it.
 FIELD_STATE = ("spread", "fill", "box_side", "flying", "positions", "rnd", "pace", "gap_m", "cars", "stint", "released_at",
                "_release", "box_lead", "boxed", "chequered", "change_allowed", "next_stint",
-               "_finish_order", "errors")
+               "_finish_order", "errors", "start_m", "laps")
 FIELD_REBUILT = ("line", "_places", "send", "box_station", "outbox")
 CAR_STATE = ("k", "entry", "senders", "active", "odo", "lap", "base", "pace", "v", "fuel", "lat",
              "mode", "pit", "requests", "left_at", "flagged", "flag_sent_at", "next", "owner",
-             "fill", "session", "muted", "early", "stepped", "hold")
+             "fill", "session", "muted", "early", "stepped", "hold", "loading", "roll")
 SENDER_STATE = ("name", "code", "pid", "last_ms", "best_ms", "line_t", "timed", "lap_1_valid")
 _TIMES = {"released_at", "left_at", "flag_sent_at", "line_t"}
+ADDED_STATE = {"start_m": 0.0, "laps": None, "loading": 0.0, "roll": 0.0}   # absent from a state saved before them
 PIT_TIMES = ("stood", "go", "posted")
 
 
@@ -369,7 +387,7 @@ def _car_of(doc, now, senders=None, owner=None):
     car = Car(doc["k"], doc["entry"], senders, doc["base"], doc["fuel"], 0.0)
     for k in CAR_STATE:
         if k not in ("senders", "next", "owner"):
-            setattr(car, k, doc[k])
+            setattr(car, k, doc[k] if k in doc else ADDED_STATE[k])
     car.left_at, car.flag_sent_at = _at(doc["left_at"], now), _at(doc["flag_sent_at"], now)
     if car.pit is not None:
         car.pit = dict(car.pit, **{k: _at(car.pit[k], now) for k in PIT_TIMES if k in car.pit})
@@ -385,13 +403,14 @@ class Field:
     serialises a field with its lock."""
 
     def __init__(self, line_trace, send, seed=7, pace_mps=RACE_MPS, gap_m=GRID_GAP_M, positions=False,
-                 start="standing", spread=LAP_SPREAD_MPS, fill=None, box="before"):
+                 start="standing", spread=LAP_SPREAD_MPS, fill=None, box="before", start_line_m=0.0):
         """`positions` fills GT7's race position (0x84) with each car's place on the road. `start`
         is GT7's race start: standing, where lap 1 is no valid lap, or flying, where the cars
         leave the grid at racing speed and lap 1 counts. `spread` (m/s) bounds each lap's pace
         either way around the car's own. `fill` is the litres every next car refuels to at a
         driver change; None gives each its own amount in NEXT_FILL_L. `box` puts the boxes before
-        or after the finish line."""
+        or after the finish line. `start_line_m` puts GT7's start line that far past the finish
+        line: every grid stands behind it and the counter steps onto lap 1 there."""
         if box not in BOXES:
             raise ValueError(f"the box is before or after the line, not {box!r}")
         if start not in STARTS:
@@ -421,6 +440,8 @@ class Field:
         self.next_stint = None       # the open next lobby's stint until every team changed
         self._finish_order = []      # GT7 keeps a finished car at its finishing place
         self.box_station = self._box_station()
+        self.start_m = start_line(start_line_m, self.line.length, box, gap_m)
+        self.laps = None             # the lobby's lap count: GT7 flags the field itself
         self.errors = 0
         self.outbox = []
 
@@ -437,11 +458,16 @@ class Field:
             senders.append(senders[i - 1] if i and name == drivers[i - 1] else Sender(name))
         base = self.pace + 0.6 - SLOT_STEP_MPS * k - self.rnd.uniform(0, 0.15)
         car = Car(k, entry, senders, base, FUEL_CAP - 0.6 * k, self.gap_m)
+        car.odo = self._grid(k)
         self.cars.append(car)
         return car
 
     def _box_station(self):
         return self.line.length + (BOX_AFTER_M if self.box_side == "after" else -BOX_BACK_M)
+
+    def _grid(self, slot, base=0.0):
+        """The station of 0-based grid `slot` behind the start line of the lap that begins at `base`."""
+        return base + self.start_m - GRID_FRONT_M - self.gap_m * slot
 
     def car(self, entry):
         for c in self.cars:
@@ -459,7 +485,12 @@ class Field:
         car.senders[stint].code = code
 
     # -- instructions --------------------------------------------------------------
-    def start(self):
+    def start(self, laps=None):
+        """The cars leave the grid. In a race of `laps` laps GT7 shows the chequered flag itself:
+        to the first car that completes them, then to each car at its next crossing."""
+        if any(c.mode == "grid" and c.loading > 0 for c in self.cars):
+            raise DriveError("GT7 still loads the race")
+        self.laps = laps
         for c in self.cars:
             if c.mode == "grid":
                 c.mode = "drive"
@@ -475,14 +506,28 @@ class Field:
         order += [c for c in self.cars if c not in order]
         running = [c for c in order if c.mode not in ("dropped", "off")]
         base = (max((math.floor(c.odo / self.line.length) for c in running), default=0) + 2) * self.line.length
-        self.flying, self.chequered, self._finish_order = False, False, []
+        self.flying, self.chequered, self._finish_order, self.laps = False, False, [], None
         self.released_at, self._release, self.box_lead, self.boxed = None, False, None, 0
         for i, c in enumerate(running):
             c.requests, c.pit, c.hold = [], None, None
             c.lap, c.session = 0, c.session + 1
             c.sender.new_session()
-            c.odo, c.lat, c.v, c.mode = base - 15.0 - self.gap_m * i, 0.0, 0.0, "grid"
+            c.odo, c.lat, c.v, c.mode = self._grid(i, base), 0.0, 0.0, "grid"
+            c.loading, c.roll = 0.0, 0.0
         self.cars = order
+
+    def load(self, entry, slot, seconds):
+        """GT7 loads the race for the standing car of `entry` on 1-based grid `slot`: the counter
+        reads -1 for `seconds`, then 0, and the roll to the line burns ROLL_FUEL_LPM."""
+        car = self.car(entry)
+        if car.mode != "grid" or car.lap != 0:
+            raise DriveError(f"{entry!r} stands on no grid")
+        if type(slot) is not int or not 1 <= slot <= MAX_CARS:
+            raise DriveError(f"a grid slot is 1-{MAX_CARS}, not {slot!r}")
+        if type(seconds) not in (int, float) or not 0 <= seconds <= 60:
+            raise DriveError(f"GT7 loads a race for 0-60 s, not {seconds!r}")
+        ahead = math.ceil((car.odo - self.start_m) / self.line.length) * self.line.length
+        car.odo, car.loading, car.roll = self._grid(slot - 1, ahead), float(seconds), ROLL_FUEL_LPM
 
     def hold_gap(self, entry, behind, seconds):
         """From now until the flag `entry` keeps `seconds` behind `behind` and never passes it."""
@@ -553,6 +598,7 @@ class Field:
                 continue
             nxt = min(stint, len(c.senders) - 1)
             twin = Car(c.k, c.entry, c.senders, c.base, NEXT_START_FUEL, self.gap_m)
+            twin.odo = self._grid(c.k)
             twin.active, twin.owner, twin.session = nxt, c, c.session + 1
             twin.fill = self.fill or round(self.rnd.uniform(*NEXT_FILL_L), 1)
             twin.mode = "drive"
@@ -613,7 +659,8 @@ class Field:
         for i, c in enumerate(cars):
             c.session, c.muted = session, False
             c.sender.new_session()
-            c.lap, c.odo, c.lat, c.v, c.mode, c.pit = 0, -15.0 - self.gap_m * i, 0.0, 0.0, "grid", None
+            c.lap, c.odo, c.lat, c.v, c.mode, c.pit = 0, self._grid(i), 0.0, 0.0, "grid", None
+            c.loading, c.roll = 0.0, 0.0
             c.requests = [{"hold": True, "stall": i, "lap": 1}]
 
     def release(self, delays=None):
@@ -715,7 +762,7 @@ class Field:
         f.send, f._places, f.outbox = send, {}, []
         for k in FIELD_STATE:
             if k not in ("rnd", "cars", "_finish_order", "released_at"):
-                setattr(f, k, doc[k])
+                setattr(f, k, doc[k] if k in doc else ADDED_STATE[k])
         f.box_station = f._box_station()
         version, internal, gauss = doc["rnd"]
         f.rnd = random.Random()
@@ -777,7 +824,7 @@ class Field:
         s.line_t = now
         car.lap += 1
         car.pace = car.base + self.rnd.uniform(-self.spread, self.spread)
-        car.fuel = max(3.0, car.fuel - 2.6)
+        car.fuel = max(MIN_FUEL_L, car.fuel - LAP_FUEL_L)
 
     def _stand_done(self, car, now):
         p = car.pit
@@ -841,11 +888,15 @@ class Field:
             return
         length = self.line.length
         before, speed, stepped = car.odo, 0.0, False
-        if car.mode == "drive":
+        if car.mode == "grid":
+            car.loading = max(0.0, car.loading - dt)
+        elif car.mode == "drive":
             car.v += max(-3.0, min(2.0, self._target_speed(car) - car.v)) * dt * 2
             speed = car.v
             car.odo += speed * dt
             car.lat = 0.0
+            if car.lap < 1:
+                car.fuel -= car.roll * speed * dt
             entry_s = self.box_station - PIT_IN_M
             pos = car.odo % length
             waits = car.requests and (
@@ -892,11 +943,14 @@ class Field:
             car.v = speed
             if p["q"] >= PIT_IN_M:
                 car.mode, car.pit = "drive", None
-        if math.floor(car.odo / length) > math.floor(before / length):
-            line = math.floor(car.odo / length) * length
+        at = 0.0 if car.lap else self.start_m     # the counter steps onto lap 1 at the start line
+        if math.floor((car.odo - at) / length) > math.floor((before - at) / length):
+            line = math.floor((car.odo - at) / length) * length + at
             frac = (car.odo - line) / max(car.odo - before, 1e-6)
             self._crossed(car, now - frac * dt)
-            if self.chequered and not car.flagged and car.owner is None:
+            if self.laps and car.lap > self.laps and not self.chequered:
+                self.chequer()
+            if (car.lap > 1 or not self.start_m) and self.chequered and not car.flagged and car.owner is None:
                 car.flagged = True
                 self._finish_order.append(car)
         car.stepped = car.stepped or stepped
@@ -906,7 +960,7 @@ class Field:
         x, z = self.line.at(car.odo, car.lat)
         place = self._places.get(id(car), (None, None))
         if not car.muted:
-            self._post(car.sender, car.lap, speed, x, z, car.fuel, place, stepped)
+            self._post(car.sender, -1 if car.loading > 0 else car.lap, speed, x, z, car.fuel, place, stepped)
         if car.flagged and car.flag_sent_at is None:
             car.flag_sent_at = now
 

@@ -634,6 +634,42 @@ def t_the_port_picker_skips_the_relays_ports():
         sender.socket.socket = real
 
 
+def t_the_synthetic_race_from_the_grid_shows_gt7s_counter_before_the_line_and_burns_fuel():
+    import gt7_dash_engine
+    trace = drive.trace(drive.synthetic_path(1200))
+    _ctx, role = role_with(trace=trace)
+    try:
+        fails(lambda: role.do("ps5", {"grid": "yes"}), "args.grid")
+        fails(lambda: role.do("ps5", {"grid": True, "replay": "race.gt7rec"}), "a recording starts as it was recorded")
+        assert role.ps5 is None
+        os.environ[sender.REPLAY_ENV] = "film.gt7rec"
+        assert role.do("ps5", {"grid": True, "session": False})["source"] == "synthetic", \
+            "the grid start is the synthetic race also on a machine that replays a recording"
+        packets = role.ps5.packets[:100 * 60]
+    finally:
+        os.environ.pop(sender.REPLAY_ENV, None)
+        role.close()
+    eng, seen = gt7_dash_engine.DashEngine(), []
+    for t, plain in packets:
+        pkt = gt7_dash_engine.parse(plain)
+        eng.update(pkt, t)
+        if not seen or seen[-1][0] != pkt.lap:
+            seen.append((pkt.lap, t, pkt.speed_mps, pkt.fuel_level))
+    assert [lap for lap, *_ in seen] == [-1, 0, 1, 2, 3, 4], f"GT7's counter from the loading on: {seen}"
+    assert seen[0][2] == 0 and seen[1][1] > sender.LOADING_S and seen[1][2] == 0, \
+        f"the car stands while the race loads and when the counter turns 0: {seen[:2]}"
+    rolled = [gt7_dash_engine.parse(p) for t, p in packets if t < seen[2][1]][-1]
+    assert seen[2][1] - seen[1][1] > 5 and rolled.lap == 0 and 0.3 < seen[0][3] - rolled.fuel_level < 0.4, \
+        f"the way to the line takes more than five seconds and burns a little fuel: {rolled.fuel_level}"
+    fuel = eng.fuel()
+    assert fuel["laps"] == 3 and abs(fuel["per_lap"] - drive.LAP_FUEL_L) < 0.01, \
+        f"the dashboard engine counts three laps from the line, the way to it is none: {fuel}"
+    plain_race = sender.session_packets(trace, seconds=30)
+    assert gt7_dash_engine.parse(plain_race[0][1]).lap == 1 and \
+        {gt7_dash_engine.parse(p).fuel_level for _t, p in plain_race} == {sender.SESSION_FUEL_L}, \
+        "without the option the race starts on lap 1 and burns nothing"
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):

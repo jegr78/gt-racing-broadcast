@@ -29,6 +29,7 @@ on:
           - sender
           - obs-check
           - sprint
+          - gt7-cases
           - no-telemetry
           - feed-loss
           - flag-signals

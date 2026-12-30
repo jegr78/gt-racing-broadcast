@@ -1,13 +1,15 @@
 """The Telemetry Sender walkthrough (#1404, #1409): the real `racecast-sender.py` against a
 simulated PS5 on loopback, each command in a terminal page the film can show.
 
-`ps5` (replay, loop, from_s, session) starts the PS5. It replays `replay`, else
+`ps5` (replay, loop, from_s, session, grid) starts the PS5. It replays `replay`, else
 `[event] replay`, else RACECAST_SIM_GT7_REPLAY, else a synthetic race, to every sender's
 receive port. A relative `replay` names a file beside the scenario. `from_s` starts a
 recording that many seconds into the session; the synthetic race ignores it. The synthetic
 race and a recording drive the relay's own line (`ctx.track_trace`), so their laps count; a
 recording off that line is refused. `session: false` keeps the console in its menus: it
-sends nothing until `session` starts the replay, as GT7 does at the race start.
+sends nothing until `session` starts the replay, as GT7 does at the race start. `grid: true`
+starts the synthetic race on a grid slot: GT7's counter reads -1 while the race loads and 0
+until the car crossed the line, and the car burns fuel; RACECAST_SIM_GT7_REPLAY is not read then.
 `start` (name, mode "event" or "practice", entry, stint, tui, cols, rows, title, chrome)
 runs a sender; in event mode it uploads with the code a driver page registered for `entry`
 and `stint`, or the only one. `sink` (name) is the SimHub stand-in a dashboard's Send to
@@ -55,6 +57,10 @@ _RESULT = re.compile(r"RESULT: [^\r\n]*(?=\r?\n)")
 STOP_S = 3.0
 SESSION_S = 1800.0       # the synthetic race outlasts a film, so its counter never drops in a loop
 SESSION_MPS = 50.0
+SESSION_FUEL_L = 50.0
+LOADING_S = 5.0          # GT7's counter reads -1 this long while a race from the grid loads
+GRID_WAIT_S = 5.0        # ... and 0 this long before the car leaves its slot
+GRID_SLOT = 8
 LINE_SHARE = 0.98        # of a recording's sampled positions inside the relay's line area
 LINE_EVERY = 60          # one position per second of a recording is checked
 SHOWN_NETWORKS = ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24")   # documentation addresses
@@ -153,18 +159,30 @@ def shown_address(value):
     return str(ip)
 
 
-def session_packets(trace, seconds=SESSION_S, mps=SESSION_MPS):
+def session_packets(trace, seconds=SESSION_S, mps=SESSION_MPS, grid=False):
     """A synthetic race on `trace` for the PS5, [(seconds, plain packet)]: GT7's counter reads
-    1 from the line on and steps at each crossing, with the last and best lap from lap 2."""
-    line = probe.drive.Line(trace)
+    1 from the line on and steps at each crossing, with the last and best lap from lap 2.
+    With `grid` the race starts as GT7 loads it: the car stands on grid slot GRID_SLOT with the
+    counter on -1 for LOADING_S, then on 0 until it crossed the line, and it burns fuel, a
+    little on the way to the line and LAP_FUEL_L a lap."""
+    drive = probe.drive
+    line = drive.Line(trace)
     lap_ms = round(line.length / mps * 1000)
+    back = drive.GRID_FRONT_M + drive.GRID_GAP_M * (GRID_SLOT - 1) if grid else 0.0
+    wait = LOADING_S + GRID_WAIT_S if grid else 0.0
     out = []
     for i in range(1, int(seconds * probe.HZ) + 1):
-        odo = mps * i / probe.HZ
+        t = i / probe.HZ
+        odo = mps * max(0.0, t - wait) - back if grid else mps * i / probe.HZ
         lap = int(odo // line.length) + 1
         x, z = line.at(odo)
         ms = lap_ms if lap > 1 else -1
-        out.append((i / probe.HZ, probe.drive.plain_packet(i, lap, mps, x, z, ms, ms, 50.0)))
+        speed, fuel = mps, SESSION_FUEL_L
+        if grid:
+            speed = mps if t > wait else 0.0
+            fuel = max(drive.MIN_FUEL_L, fuel - drive.ROLL_FUEL_LPM * (back + min(odo, 0.0)) - drive.LAP_FUEL_L * lap)
+            lap = -1 if t <= LOADING_S else lap
+        out.append((t, drive.plain_packet(i, lap, speed, x, z, ms, ms, fuel)))
     return out
 
 
@@ -309,10 +327,11 @@ class _Term:
 
 @register
 class SenderRole(Role):
-    """`ps5` (replay, loop, from_s, session), `session`, `start` (name, mode, entry, stint, tui,
+    """`ps5` (replay, loop, from_s, session, grid), `session`, `start` (name, mode, entry, stint, tui,
     cols, rows, title, chrome), `sink` (name), `check` (name, entry, stint), `keys` (name,
     text), `stop` (name). `from_s` skips that many seconds of a recording and is ignored by
-    the synthetic race."""
+    the synthetic race. `grid` starts the synthetic race from a grid slot behind the line, GT7's
+    counter on -1 and 0 before the line, with fuel burning."""
     kind = "sender"
     path_args = {"ps5": ("replay",)}   # the loader resolves these against the scenario's folder
 
@@ -413,14 +432,19 @@ class SenderRole(Role):
     def act_ps5(self, args):
         if self.ps5 is not None:
             raise StepError("the PS5 runs already")
-        path = replay_source(args, self.ctx.event, os.environ)
+        grid = args.get("grid", False)
+        if type(grid) is not bool:
+            raise StepError(f"args.grid is true or false, not {grid!r}")
+        path = replay_source(args, self.ctx.event, {} if grid else os.environ)
+        if grid and path is not None:
+            raise StepError("args.grid starts the synthetic race from its grid: a recording starts as it was recorded")
         from_s = start_offset(args.get("from_s", 0))   # the synthetic race ignores it
         session = args.get("session", True)
         if type(session) is not bool:
             raise StepError(f"args.session is true or false, not {session!r}")
         trace = self._line()
         if path is None:
-            packets, self.source = session_packets(trace), "synthetic"
+            packets, self.source = session_packets(trace, grid=grid), "synthetic"
         else:
             sim = probe._sim_module()
             try:
@@ -772,7 +796,8 @@ class DashboardRole(_ServicePage):
         return {"view": view, "status": self.text(self.sel("status")), "chips": chips,
                 "qr": self.pg.locator(self.sel("qr")).is_visible(),
                 "address": self.text(self.sel("lan_url")), "log": self.count(self.sel("log_lines")),
-                "forward": self.texts(self.sel("fwd_targets")), "fits": self._fits()}
+                "forward": self.texts(self.sel("fwd_targets")), "fits": self._fits(),
+                "fuel_per_lap": self.text(self.sel("fuel_per_lap", view=view)) if view in ("full", "simple") else ""}
 
     def _fits(self):
         """Whether the shown view needs no scrolling and no widget cuts its content off."""

@@ -3,7 +3,10 @@ relay's UDP telemetry listener, as the console sends them on the driver's networ
 
 Between two sessions the console sits in GT7's menus: it keeps sending, with the on-track
 flag cleared, so the relay reads no live session. `session` puts the car on a grid, `start`
-drives it, `leave` returns to the menus."""
+drives it, `leave` returns to the menus. With `slot` or `loading`, `session` plays GT7's race
+loading: the counter reads -1 for `loading` seconds, then 0 on that grid slot, and the way
+from the slot to the line burns fuel. `[event] start_line_m` puts the start line past the
+finish line."""
 import socket
 import struct
 import time
@@ -17,6 +20,7 @@ from roles import Role, StepError, register
 ENTRY = "console"
 LAPS_S = 900.0           # the longest a `laps` wait may take, unless the step says otherwise
 POLL_S = 0.2
+LOADING_S = 90.0         # the longest `start` waits for GT7 to load the race
 IV_OFFSET = 0x40         # the packet's nonce travels in clear
 
 
@@ -33,8 +37,9 @@ def in_menus(raw):
 
 @register
 class ConsoleRole(Role):
-    """`session` (the car stands on the grid of a new session), `start` (start: standing,
-    the default, or flying), `laps` (n: returns once the car closed n laps of the session;
+    """`session` (the car stands on the grid of a new session; slot: its grid slot, loading:
+    seconds GT7's counter reads -1 first), `start` (start: standing, the default, or flying;
+    it waits until GT7 loaded the race), `laps` (n: returns once the car closed n laps of the session;
     timeout), `pit` (lap, seconds: a stop in that lap), `leave` (back to GT7's menus) and
     `stop` (the console is switched off)."""
     kind = "console"
@@ -53,7 +58,11 @@ class ConsoleRole(Role):
         event = self.ctx.event
         length = float(event.get("track_length_m", drive.DEFAULT_TRACK_M))
         line = self.ctx.track_trace or drive.trace(drive.synthetic_path(length))
-        self.field = drive.Field(line, self._send, seed=int(event.get("seed", 7)), positions=True)
+        try:
+            self.field = drive.Field(line, self._send, seed=int(event.get("seed", 7)), positions=True,
+                                     start_line_m=event.get("start_line_m", 0))
+        except ValueError as exc:
+            raise StepError(f"event.start_line_m: {exc}") from None
         self.car = self.field.add(ENTRY, ["driver"])
         self.field.set_code(ENTRY, 0, ENTRY)
         self.menus, self.sent = True, 0
@@ -78,9 +87,13 @@ class ConsoleRole(Role):
 
     def act_session(self, args):
         """The driver enters a session: the car stands on its grid, on GT7 lap 0."""
+        loaded = "slot" in args or "loading" in args
+
         def enter():
             if not self.menus:
                 raise StepError("session: the console is in a session already, `leave` it first")
+            if loaded:
+                self.field.load(ENTRY, args.get("slot", 1), args.get("loading", 0))
             self.menus = False
         self._do(enter)
         return self.page()
@@ -89,6 +102,12 @@ class ConsoleRole(Role):
         start = args.get("start", "standing")
         if start not in drive.STARTS:
             raise StepError(f"start is {' or '.join(drive.STARTS)}, not {start!r}")
+
+        begin = self.clock()
+        while self._do(lambda: not self.menus and self.car.loading > 0):
+            if self.clock() - begin >= LOADING_S:
+                raise StepError(f"start: GT7 still loads the race after {LOADING_S:g}s")
+            self.sleep(POLL_S)
 
         def go():
             if self.menus or self.car.mode != "grid":
