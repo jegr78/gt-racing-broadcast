@@ -2,6 +2,9 @@
 
 A profile is one league or one show. It has a type, chosen when you create it.
 
+> New to solo? The [Solo broadcast deck ↗](https://jegr78.github.io/gt-racing-broadcast/solo.html) walks the
+> profile, the stream target and the event.
+
 | | Endurance | Solo commentary | Solo POV |
 |---|---|---|---|
 | For | a race in stints, one commentator per stint | one race, commentated from this PC | one race, broadcast by its driver |
