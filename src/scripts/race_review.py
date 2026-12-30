@@ -210,15 +210,11 @@ def _recordings(runtime):
         names = os.listdir(runtime)
     except OSError:
         return []
-    return sorted((n for n in names if RECORDING_RE.match(n)), key=_recording_order)
-
-
-def _recording_order(name):
-    m = RECORDING_RE.match(name)
-    return (m.group(1), int(m.group(2)[1:]) if m.group(2) else 0)
+    return sorted((n for n in names if RECORDING_RE.match(n)), key=_stamp_order)
 
 
 def _stamp_order(name):
+    """A recording's or a review's stamp and number, the order of the files in time."""
     m = RECORDING_RE.match(name) or REVIEW_RE.match(name)
     return (m.group(1), int(m.group(2)[1:]) if (m.group(2) or "")[1:].isdigit() else 0)
 

@@ -214,7 +214,7 @@ def session_laps(block):
         if row["counted"] and ms is not None and (s["best_ms"] is None or ms < s["best_ms"]):
             s["best_ms"] = ms
         s["laps"].append({"lap": row["lap"], "time_ms": ms, "counted": bool(row["counted"]),
-                          "reason": "" if row["counted"] else row["reason"] or row["status"],
+                          "reason": "" if row["counted"] else row["reason"],
                           "position": row["position"], "cars": row["cars"], "pit": pit})
     return [{k: v for k, v in s.items() if k != "stops"} for s in sessions.values()]
 

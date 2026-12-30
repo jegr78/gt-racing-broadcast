@@ -378,6 +378,8 @@ every decision. **Stop event** makes it on its own; **Make** is for an older rec
 a second copy after a correction. The note under the list names the copy folder the
 Profile view sets.
 
+![Control Center. Report view: the Race reviews list](images/cc-report-race-reviews.png)
+
 > **CLI alternative:** `racecast event review` (list), `racecast event review make
 > [RECORDING]`.
 
