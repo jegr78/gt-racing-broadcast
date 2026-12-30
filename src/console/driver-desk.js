@@ -67,8 +67,8 @@
     ".dd .req .row{gap:6px}.dd .req .muted{font-size:12px}.dd .reqs-ok summary{cursor:pointer;padding:4px 0}",
     ".dd .req>.row>.grow{flex:1 1 0}",
     ".dd .req.waiting{border-left:3px solid #ffb454;padding-left:8px}",
-    ".dd .wait{display:flex;align-items:center;gap:8px;border:2px solid #ffb454;border-radius:8px;padding:6px 10px;",
-    "background:rgba(255,180,84,.12)}.dd .wait strong{color:#ffb454;flex:1 1 0;min-width:0}",
+    ".dd div.wait{display:flex;align-items:center;gap:8px;border:2px solid #ffb454;border-radius:8px;padding:6px 10px;",
+    "background:rgba(255,180,84,.12)}.dd div.wait strong{color:#ffb454;flex:1 1 0;min-width:0}",
     ".dd button.go{border-color:#3ecf6e;color:#3ecf6e}",
     ".dd button.go.armed{border-color:#ff4d5e;color:#fff}",
     ".dd [hidden]{display:none!important}",
@@ -1520,7 +1520,17 @@
       goBox.hidden = !go.open;
       goBox.classList.toggle("min", go.min);
       goMinBtn.textContent = !Object.keys(go.active).length ? "Close" : go.min ? "Open" : "Minimize";
+      goRoom();
     }
+    // The area scrolls on by the height the window covers, so every row can be reached above it.
+    function goRoom() {
+      var work = document.getElementById("workspace");
+      if (!work) return;
+      var scrolls = getComputedStyle(work).overflowY !== "visible";
+      var over = go.open && scrolls ? work.getBoundingClientRect().bottom - goBox.getBoundingClientRect().top : 0;
+      work.style.paddingBottom = over > 0 ? Math.ceil(over) + 8 + "px" : "";
+    }
+    window.addEventListener("resize", goRoom);
     function goTone(freq, dur) {
       if (!goSound.checked || !audio) return;
       try {
