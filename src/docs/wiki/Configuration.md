@@ -237,8 +237,8 @@ RACECAST_PROFILE=
   to YouTube/Twitch in that browser; a failed export keeps the old jar, logs a warning
   and is retried an hour later.
 - **`RACECAST_AUTO_FAILOVER`** *(optional, default off)*: when set to `1`, the relay
-  automatically switches OBS to the **Intermission** scene if the **on-air** feed stays
-  down past the red grace window, so viewers see a clean holding card instead of a frozen
+  automatically switches OBS to the **Intermission** scene once the **on-air** feed is down
+  for 30 to 35 seconds, so viewers see a clean holding card instead of a frozen
   or black frame. It fires **once** and pings Discord (`@here`); the **return is manual**,
   the producer/director re-takes the feed when it recovers. It only fires while OBS is still
   on the on-air feed scene (it never yanks a program you already cut to Intermission/Intro).

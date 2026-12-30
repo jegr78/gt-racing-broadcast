@@ -1407,6 +1407,25 @@ def t_a_sheet_that_cannot_be_read_is_a_quiet_yellow():
         assert r._health_facts(now)["sheet_unread"] is None, "no Sheet, no reason"
 
 
+def t_the_failover_is_judged_on_the_fast_tick():
+    with tempfile.TemporaryDirectory() as td:
+        r = _mk_relay(td, ["https://www.twitch.tv/a"])
+        seen = []
+        r._maybe_auto_cover = lambda now: seen.append("cover")
+
+        def failover(now):
+            seen.append("failover")
+            r._hb_stop.set()
+            raise RuntimeError("a failing check never ends the tick")
+        r._maybe_auto_failover = failover
+        r._hb_stop.clear()
+        r._auto_cover_loop()
+        assert seen == ["cover", "failover"], seen
+        with open(m.__file__, encoding="utf-8") as fh:
+            assert "self._maybe_auto_failover(now)" not in fh.read(), "one thread decides, so it fires once"
+        assert m.HEALTH_DROP_GRACE_S + m.AUTO_COVER_POLL_S == 35, "on air again within 35 s of the loss"
+
+
 def t_aggregate_health_backlog_is_a_yellow_reason_with_the_next_step():
     # Named after the measurement, not a guessed cause, and the line carries the
     # operator's next step: the RESET that drops the backlog, with its cost. Not

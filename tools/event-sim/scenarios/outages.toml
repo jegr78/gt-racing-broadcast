@@ -187,6 +187,7 @@ args = { path = "/status" }
 expect = ["obs.scene == 'Intermission'", "webhook.count('Auto-failover') == 1",
           "len(having(page('director').banners, 'FEED A DOWN')) == 1", "obs.streaming"]
 timeout = "2m"
+usual = "40s"
 shot = { name = "program-failover", role = "obs" }
 
 [[step]]

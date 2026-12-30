@@ -154,6 +154,7 @@ expect = ["'comms1b' in obs.program_channels",
           "not relay.status.auto_cover_active",
           "not obs.shown('Stint', 'Standby Cover')"]
 timeout = "2m"
+usual = "10s"
 
 [[step]]
 id = "lost_third"
@@ -204,6 +205,7 @@ expect = ["'standin' in obs.program_channels",
           "not relay.status.auto_cover_active",
           "not obs.shown('Stint', 'Standby Cover')"]
 timeout = "2m"
+usual = "10s"
 
 [[step]]
 id = "warm_b"

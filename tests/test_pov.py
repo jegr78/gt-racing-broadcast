@@ -2634,6 +2634,30 @@ def t_streamlink_fanout_cmd_tier():
     assert "128M" in tw and tw[-1] == "480p,360p,worst"
 
 
+def t_a_new_link_or_reload_ends_a_feeds_retry_wait():
+    rows = [["https://www.youtube.com/watch?v=aaaaaaaaaaa"]]
+    f = m.Feed("A", 53001, 0, provider=lambda: rows[0], logdir=tempfile.mkdtemp())
+    old = rows[0][0]
+
+    def held(seconds, act=None):
+        if act:
+            threading.Timer(0.2, act).start()
+        begin = time.monotonic()
+        f._hold(seconds, old)
+        return time.monotonic() - begin
+    assert 0.9 <= held(1.0) < 2.0, "the same link waits its time out"
+    f.dead_serves, f.mic_failed = 4, True
+    assert held(30, lambda: rows.__setitem__(0, ["https://www.youtube.com/watch?v=bbbbbbbbbbb"])) < 3, \
+        "a new link is tried at once"
+    assert f.dead_serves == 0 and f.mic_failed is False, "it starts with a fresh count"
+    rows[0] = [old]
+    assert held(None, lambda: rows.__setitem__(0, ["https://www.youtube.com/watch?v=ccccccccccc"])) < 3, \
+        "also a feed that gave up on the old link"
+    rows[0] = [old]
+    assert held(30, f.advance.set) < 3 and not f.advance.is_set(), "a reload ends the wait and is used up by it"
+    assert held(30, lambda: setattr(f, "stop", True)) < 3, "a stop does too"
+
+
 def _mk_feed():
     return m.Feed("A", 53001, 0, provider=lambda: [], logdir=tempfile.mkdtemp())
 
