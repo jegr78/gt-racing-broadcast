@@ -459,7 +459,7 @@ def t_an_unreachable_service_raises():
 
 
 SNAP = {"v": 1, "mode": "race", "stint": 2, "remaining": 1200, "track_name": "Spa", "state": "racing",
-        "red_flag": False, "lap": 7, "delay_s": 30, "visible": True, "lobby_lap": 8,
+        "red_flag": False, "lap": {"leader": 7, "count": 20}, "delay_s": 30, "visible": True, "lobby_lap": 8,
         "fastest": {"entry": "e1", "driver": "Ann", "team": "A", "ms": 138000, "pick": "x"},
         "entries": [{"pos": 1, "entry": "e1", "number": "7", "driver": "Ann", "team": "A", "laps": 7,
                      "gap_s": 0, "interval_s": None, "lapped": 0, "status": "racing", "pit_stops": 1,
@@ -470,7 +470,8 @@ SNAP = {"v": 1, "mode": "race", "stint": 2, "remaining": 1200, "track_name": "Sp
 def t_live_state_is_an_allowlist():
     body = ls.live_state("REF", "leg-1", SNAP)
     assert body["v"] == 1 and (body["ref"], body["race"], body["mode"]) == ("REF", "leg-1", "race")
-    assert (body["stint"], body["lap"], body["remaining"], body["track_name"]) == (2, 7, 1200, "Spa")
+    assert (body["stint"], body["remaining"], body["track_name"]) == (2, 1200, "Spa")
+    assert body["lap"] == 7, "the contract's lap is the leader's as a whole number, not the dashboard's {leader, count}"
     assert body["fastest"] == {"entry": "e1", "driver": "Ann", "team": "A", "ms": 138000}
     (row,) = body["entries"]
     for banned in ("fuel_l", "compound", "tyre_sets", "x", "z", "color", "stream_url"):
@@ -481,7 +482,7 @@ def t_live_state_is_an_allowlist():
 
 
 def t_live_state_sends_null_only_where_the_contract_allows_it():
-    snap = {"track_name": None, "lap": None,
+    snap = {"track_name": None, "lap": {"leader": None, "count": 20},
             "fastest": {"entry": "e1", "driver": "Ann", "team": None, "ms": 90000},
             "entries": [{"pos": 1, "entry": "e1", "driver": "Ann", "class": None, "laps": None,
                          "gap_s": None, "best_ms": None}]}
