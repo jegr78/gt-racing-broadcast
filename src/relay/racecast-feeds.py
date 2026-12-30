@@ -16259,6 +16259,7 @@ class RelayHandler(BaseHTTPRequestHandler):
             out["start_timer"] = self.ctx.timer_store is not None and out.get("start_timer") is not False
             auto = getattr(self.ctx.relay, "timer_autostart", None)
             out["start_pending"] = bool(auto and auto.pending())
+            out["tower_sync"] = not self.ctx.relay.solo      # a solo relay has no feed on air to sync on
             if self.ctx.hud_source is not None and hasattr(self.ctx.hud_source, "vocab"):
                 out["hud_messages"] = list(self.ctx.hud_source.vocab().get("racecontrol", []))
                 out["hud_message"] = self.ctx.hud_source.data().get("raceControl") or ""

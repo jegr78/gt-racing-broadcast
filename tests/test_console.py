@@ -510,6 +510,12 @@ def t_the_desk_names_the_broadcast_floor_beside_the_public_delay():
     assert got[2] == "", "nothing without a live broadcast"
 
 
+def t_the_desk_hides_the_tower_sync_row_where_the_relay_has_none():
+    src = _src("console", "driver-desk.js")
+    assert "syncRow.hidden = !dashboardToggle || r.tower_sync === false;" in src, \
+        "the row goes only on the relay's explicit no, so an older relay keeps it"
+
+
 def t_the_tower_sync_is_a_desk_route_the_relay_keeps_for_the_director():
     path = ["drivers", "race", "tower-sync"]
     assert cp.decide({"director"}, path, "POST") == cp.ALLOW
