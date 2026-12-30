@@ -1526,9 +1526,13 @@ def t_a_short_window_scrolls_the_live_column_and_hide_lasts_one_session():
         "a hidden preview never survives into the next event's first load"
 
 
-def _desk_page():
-    """race-control.html as the relay serves it at the tailnet root."""
-    page = _src("racecontrol", "race-control.html")
+def _cockpit_page():
+    return _desk_page("cockpit", "cockpit.html")
+
+
+def _desk_page(folder="racecontrol", name="race-control.html"):
+    """A crew desk page as the relay serves it at the tailnet root."""
+    page = _src(folder, name)
     for token, value in (("__RC_API_BASE__", ""), ("__RC_VERSION__", "dev"),
                          ("<!--__CREW_FRAME__-->", _src("console", "crew-frame.html")),
                          ("<!--__EVENT_INFO__-->", _src("console", "event-info.html"))):
@@ -1652,6 +1656,49 @@ def t_disconnect_event_controls_fit_a_phone():
         assert not narrow, f"{page}: an event's controls span the table's width on a phone: {narrow}"
         small = [g for g in rows if g[3] < 44]
         assert not small, f"{page}: every event control is a 44 px touch target on a phone: {small}"
+
+
+def t_another_desk_area_opens_at_its_top():
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError:
+        print("  (Playwright unavailable; the area switch is measured with visual acceptance)")
+        return
+
+    def serve(route):
+        path = route.request.url.split("://", 1)[1].split("/", 1)[1].split("?", 1)[0]
+        if path in ("rc", "panel", "cockpit"):
+            body = {"rc": _desk_page, "panel": _panel_page, "cockpit": _cockpit_page}[path]()
+            return route.fulfill(body=body, content_type="text/html")
+        if path == "driver-desk.js":
+            return route.fulfill(body=_src("console", "driver-desk.js"), content_type="application/javascript")
+        return route.fulfill(body="{}", content_type="application/json")
+    got = {}
+    with sync_playwright() as pw:
+        try:
+            browser = pw.chromium.launch()
+        except Exception as exc:  # noqa: BLE001  no browser binary on this machine
+            print(f"  (no Chromium: {type(exc).__name__})")
+            return
+        try:
+            for page, first, other in (("rc", "race", "drivers"), ("panel", "schedule", "hud"),
+                                       ("cockpit", "timing", "graphics")):
+                tab = browser.new_page(viewport={"width": 1440, "height": 900})
+                tab.route("http://desk.test/**", serve)
+                tab.goto("http://desk.test/" + page)
+                got[page] = tab.evaluate("""([first, other]) => {
+                  const work = document.getElementById('workspace');
+                  const go = a => document.querySelector('.navbtn[data-area="' + a + '"]').click();
+                  document.querySelectorAll('#workspace .area').forEach(a => {
+                    const d = document.createElement('div'); d.style.cssText = 'height:3000px;flex:none'; a.appendChild(d); });
+                  go(first); work.scrollTop = 900; const down = work.scrollTop;
+                  go(first); const same = work.scrollTop;
+                  go(other); return [down, same, work.scrollTop]; }""", [first, other])
+                tab.close()
+        finally:
+            browser.close()
+    for page, spots in got.items():
+        assert spots == [900, 900, 0], f"{page}: the same area keeps its place, another one opens at its top: {spots}"
 
 
 def t_the_open_go_window_leaves_every_event_control_reachable():

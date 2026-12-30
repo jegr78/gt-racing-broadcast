@@ -4123,7 +4123,10 @@ function showArea(name){
     b.classList.toggle("active", on);
     b.setAttribute("aria-current", on ? "page" : "false");
   });
-  document.querySelectorAll(".area").forEach(a => a.classList.toggle("active", a.dataset.area === name));
+  document.querySelectorAll(".area").forEach(a => {
+    if (a.dataset.area === name && !a.classList.contains("active")) $("#workspace").scrollTop = 0;
+    a.classList.toggle("active", a.dataset.area === name);
+  });
   store(AREA_KEY, name);
   if (name === "schedule"){ schedPoll(); qualPoll(); subsPoll(); }
 }
