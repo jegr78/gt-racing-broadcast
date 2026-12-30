@@ -3492,6 +3492,20 @@ class TimerStore(PushHealth):
     def _push_error_text(self, err):
         return f"push: {err}"
 
+    def recover_push(self, probe):
+        """PushHealth's recovery, then the state the failed push left out of the Sheet is
+        written, unless the Sheet has a newer one, which is adopted."""
+        if not super().recover_push(probe):
+            return False
+        with self.lock:
+            ours = self.state
+        self.refresh()
+        with self.lock:
+            st = dict(self.state) if self.state is ours else None
+        if st is not None:
+            self._spawn_push(self._payload(st))
+        return True
+
     def _spawn_push(self, payload):
         """Queue `payload` for the one push worker, which sends the newest queued state
         after the one in flight, so the Sheet ends on the last action."""

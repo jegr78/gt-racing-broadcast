@@ -211,7 +211,7 @@ HUD display label, NOT the feed stint index. Every push retries within a bounded
 (`push_webhook_retrying`: 15 s per attempt and 40 s for background pushes; the
 synchronous Crew writes get one 30 s attempt through `SetupControl._sync_push` (#780),
 which shares its lock with the save worker; no retry for a crew delete) and logs each failed attempt as a
-`sheet push` WARNING with the URL masked (#767). A failed push stays `failed` only while the webhook is down: `run_webhook_recovery` probes it every 30 s with a read (`get_stream_key` for an unknown ref, never a write) and clears a transient failure of `SetupControl` and `TimerStore` once the script answers; an outdated script stays red, and a failure recorded during the probe wins (`PushHealth`). `SetupControl` + endpoints
+`sheet push` WARNING with the URL masked (#767). A failed push stays `failed` only while the webhook is down: `run_webhook_recovery` probes it every 30 s with a read (`get_stream_key` for an unknown ref, never a write) and clears a transient failure of `SetupControl` and `TimerStore` once the script answers; an outdated script stays red, and a failure recorded during the probe wins (`PushHealth`). `TimerStore` then writes its state again, unless the Sheet holds a newer one, so the cleared banner means the Sheet has the timer. `SetupControl` + endpoints
 `/setup/*`, `/schedule/*`, `/qualifying/*`, `/pov/set`, `/pov/sync` (POST; the `*/sync`
 routes are SYNC NOW). Tests: `tests/test_setup.py`, `tests/test_pending_saves.py`.
 
