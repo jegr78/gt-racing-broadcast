@@ -46,6 +46,8 @@ What each part does:
   YouTube chat** (or Twitch) opens the platform's chat in a pop-up window.
 - **Tally**, a **YOU ARE ON AIR** indicator at the top of the live column plus an
   **UP NEXT · stint N · in X handovers** cue (and, while on air, their next own stint).
+  A solo profile has no schedule, so the tally reads **Solo broadcast, no schedule**
+  and there is no **My stint** area.
 - **Crew chat**, the same chat as the Director Panel, attributed to the commentator.
 - **Message director**: send the director a short note, by one tap on a preset (`Ready`,
   `Need 2 min`, `Come to me`, `Wrap me up?`) or as free text (see below).

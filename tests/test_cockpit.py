@@ -389,7 +389,7 @@ def _cockpit_client(secret="sek", rows=None, live_idx=0,
                     discord_client_secret=None, preview_manager=None,
                     cue_store=None, crew_source=None,
                     program_audio_service=None, fanout=False, backlogged=None,
-                    mode="race", race_rows=None):
+                    mode="race", race_rows=None, solo=None):
     """Stand up make_handler over a real ThreadingHTTPServer on an ephemeral port.
     Returns (server, get, post); caller must srv.shutdown() in a finally block."""
     import threading as _t
@@ -419,6 +419,8 @@ def _cockpit_client(secret="sek", rows=None, live_idx=0,
             self.fanout = fanout
             self._desync = {"active": False}
             self._backlogged_feeds = dict(backlogged or {})
+            if solo is not None:
+                self.solo = solo
 
         def live_feed(self):
             return "A"
@@ -468,6 +470,57 @@ def _cockpit_client(secret="sek", rows=None, live_idx=0,
                              headers=h, method="POST"))
 
     return srv, get, post
+
+
+def t_data_says_whether_the_relay_is_solo():
+    for solo in (False, True):
+        srv, get, _post = _cockpit_client(rows=[] if solo else None, solo=solo)
+        try:
+            code, _h, body = get("/cockpit/data?t=" + ca.mint_token("sek", "alpha-racing"))
+        finally:
+            srv.shutdown()
+        assert code == 200 and json.loads(body)["solo"] is solo, (solo, code, body)
+
+
+def t_a_solo_cockpit_shows_no_my_stint_area():
+    got = tower._run("""
+const btn = {style: {display: ""}};
+const asked = [];
+const document = {querySelectorAll: q => { asked.push(q); return [btn]; }};
+let deskArea = "", SOLO = false, TELEMETRY = true;
+const showArea = a => { deskArea = a; };
+""" + tower._function(COCKPIT, "followSolo") + tower._function(COCKPIT, "followTelemetry") + """
+const out = [];
+deskArea = "stint"; followSolo(true); out.push([btn.style.display, deskArea]);
+deskArea = "stint"; followTelemetry(false); out.push(deskArea);
+deskArea = "timing"; followTelemetry(false); out.push(deskArea);
+deskArea = "stint"; followSolo(true); out.push(deskArea);
+TELEMETRY = true; followSolo(false); out.push([btn.style.display, deskArea]);
+deskArea = "timing"; followTelemetry(false); out.push(deskArea);
+out.push(asked[0].includes('stint'));
+console.log(JSON.stringify(out));""")
+    if got is None:
+        return
+    assert got == [["none", "timing"], "stint", "graphics", "graphics", ["", "graphics"], "stint", True], got
+
+
+def t_the_tally_names_a_solo_broadcast_instead_of_a_missing_schedule():
+    got = tower._run("""
+const nodes = {};
+const node = () => ({textContent: "", className: "", hidden: false, innerHTML: "", appendChild() {}});
+const $ = id => nodes[id] || (nodes[id] = node());
+const document = {title: "", createTextNode: t => t, createElement: node};
+""" + tower._function(COCKPIT, "renderTally") + """
+const out = [];
+for (const d of [{solo: true, scheduled: false}, {solo: false, scheduled: false}, {solo: false, scheduled: true},
+                 {solo: true, syncing: true}]) {
+  renderTally(d); out.push([$("tally").className, $("tally").textContent]);
+}
+console.log(JSON.stringify(out));""")
+    if got is None:
+        return
+    assert got == [["tally idle", "Solo broadcast, no schedule"], ["tally idle", "Standby \u2014 not scheduled"],
+                   ["tally idle", "Standby \u2014 not upcoming"], ["tally idle", "syncing\u2026"]], got
 
 
 def t_data_requires_auth():
@@ -1203,7 +1256,7 @@ def t_the_stint_dot_updates_on_a_good_answer_and_survives_a_failed_poll():
     got = tower._run("""
 var dots = [], answers = [%s, null], waits = [];
 function setDot(a, l, w) { dots.push([a, l, w]); }
-function renderTally() {} function renderStintPlan() {}
+function followSolo() {} function renderTally() {} function renderStintPlan() {}
 function renderSubmit() { throw new Error("the form returned early"); }
 async function j() { const a = answers.shift(); if (!a) throw new Error("502"); return a; }
 function setTimeout(fn, ms) { waits.push(ms); }

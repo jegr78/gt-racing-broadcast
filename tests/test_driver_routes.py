@@ -2236,6 +2236,16 @@ def t_race_control_times_an_entry_whose_driver_never_sent_in_qualifying():
         srv.shutdown()
 
 
+def t_the_desk_status_says_whether_a_tower_sync_exists():
+    for solo, want in ((True, False), (False, True)):
+        srv, port, _path, _hub = _serve(solo=solo)
+        try:
+            race = json.loads(_req(port, "/drivers/race")[1])
+        finally:
+            srv.shutdown()
+        assert race["tower_sync"] is want, f"solo={solo}: a solo relay has no feed on air to sync on"
+
+
 def t_a_fresh_event_drops_every_tower_sync():
     srv, port, _path, _hub = _serve()
     try:

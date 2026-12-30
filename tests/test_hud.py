@@ -1157,7 +1157,7 @@ def t_poller_survives_a_raising_refresh():
     assert len(calls) == 3, calls              # and it is never silent
 
 
-def _hud_data_route(mode="race", quali_text=None):
+def _hud_data_route(mode="race", quali_text=None, solo=None):
     """GET /hud/data off a real make_handler server with a stubbed relay and a
     stubbed HudSource."""
     import json as _json, threading as _t
@@ -1166,6 +1166,8 @@ def _hud_data_route(mode="race", quali_text=None):
     class _StubRelay:
         def __init__(self):
             self.mode = mode
+            if solo is not None:
+                self.solo = solo
 
         def pov_active(self):
             return False
@@ -1192,6 +1194,11 @@ def t_hud_data_route_carries_the_relay_mode():
     # a pure function, so it needs the live-handler check.
     assert _hud_data_route("qualifying")["mode"] == "qualifying"
     assert _hud_data_route("race")["mode"] == "race"
+
+
+def t_hud_data_route_says_whether_the_relay_is_solo():
+    assert _hud_data_route("race")["solo"] is False, "a relay without the flag is endurance"
+    assert _hud_data_route("race", solo=True)["solo"] is True
 
 
 def t_hud_data_route_carries_the_quali_lap():

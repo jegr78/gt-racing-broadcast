@@ -23,6 +23,10 @@
   color: #9aa6b2; letter-spacing: .08em; text-transform: uppercase;
   justify-content: center; z-index: 3; }
 
+/* Race timer: its own pill centred under the round banner. */
+#clock { left: 842px; top: 110px; width: 236px; height: 52px; border-radius: 8px;
+  background: rgba(18,22,28,.82); justify-content: center; }
+
 /* Stream chat: right column under the track map, demo-dark rounded box. */
 #chat { left: 1452px; top: 740px; width: 420px; height: 220px;
   background: rgba(18,22,28,.72); border-radius: 10px; }

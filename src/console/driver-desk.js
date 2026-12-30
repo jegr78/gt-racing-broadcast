@@ -2075,6 +2075,7 @@
       floorNote.className = r.public_floor && r.public_floor.warn ? "floorwarn" : "muted";
       keepSelect(syncEntry, (r.entries || []).map(function (e) { return [e.entry, e.entry]; }));
       syncClear.disabled = !(r.tower_delay && typeof r.tower_delay.correction_s === "number");
+      syncRow.hidden = !dashboardToggle || r.tower_sync === false;
       if (document.activeElement !== publicDelay) publicDelay.value = typeof s.public_delay_s === "number" ? s.public_delay_s : 30;
       showTyre.box.checked = s.show_compound !== false;
       showFuel.box.checked = s.show_fuel !== false;

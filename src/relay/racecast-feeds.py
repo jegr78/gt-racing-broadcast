@@ -15178,6 +15178,7 @@ class RelayHandler(BaseHTTPRequestHandler):
                     "schedule": race_control_schedule(rows, live, live_idx),
                     "event_title": self.ctx.event_store.get() if self.ctx.event_store else "",
                     "mode": self.ctx.relay.mode,
+                    "solo": bool(getattr(self.ctx.relay, "solo", False)),
                     "track_pick": self.ctx.track_pick.status() if self.ctx.track_pick else None,
                     "on_air": live_schedule_row(rows, live_idx)})
             # The event's GT7 layout (#1129): read with the layout list, or change it.
@@ -15642,6 +15643,7 @@ class RelayHandler(BaseHTTPRequestHandler):
             # body[data-mode] (#555). Relay state, like povActive, and
             # deliberately not part of HudSource.
             data["mode"] = self.ctx.relay.mode
+            data["solo"] = bool(getattr(self.ctx.relay, "solo", False))   # the page shows the webcam frame only then
             data.update(radio_hud_lines(self.ctx.radio_service))
             return self._send(data)
         if p == ["hud", "preview"]:
@@ -16041,6 +16043,7 @@ class RelayHandler(BaseHTTPRequestHandler):
                                if e["streamer_key"] == me]
                               if self.ctx.submission_store else [])
                 tally.update({"me": me, "mode": self.ctx.relay.mode,
+                              "solo": bool(getattr(self.ctx.relay, "solo", False)),
                               "program_available": _obs_ws is not None,
                               # read-only event title for the commentator header (#207)
                               "event_title": self.ctx.event_store.get() if self.ctx.event_store else "",
@@ -16258,6 +16261,7 @@ class RelayHandler(BaseHTTPRequestHandler):
             out["start_timer"] = self.ctx.timer_store is not None and out.get("start_timer") is not False
             auto = getattr(self.ctx.relay, "timer_autostart", None)
             out["start_pending"] = bool(auto and auto.pending())
+            out["tower_sync"] = not self.ctx.relay.solo      # a solo relay has no feed on air to sync on
             if self.ctx.hud_source is not None and hasattr(self.ctx.hud_source, "vocab"):
                 out["hud_messages"] = list(self.ctx.hud_source.vocab().get("racecontrol", []))
                 out["hud_message"] = self.ctx.hud_source.data().get("raceControl") or ""

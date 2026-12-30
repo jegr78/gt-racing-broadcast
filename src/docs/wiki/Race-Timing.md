@@ -446,7 +446,7 @@ It never carries connection ids, corrections or who made them.
   that crossing, so the time since then is the feed's whole offset; the difference to the
   estimate is kept for the stint row on air and the tower follows the estimate plus it.
   It belongs to that row's stream link and is dropped when the row gets another one or a new event starts;
-  **Clear sync** drops it by hand. Race Control sees the sync but cannot press it. **Public delay** does the same for the public timing page, a
+  **Clear sync** drops it by hand. Race Control sees the sync but cannot press it. A solo event has no feed on air, so its panel shows no sync row. **Public delay** does the same for the public timing page, a
   timing host and the league widgets there; it defaults to 30 seconds so the page never
   shows a pass before the stream does. While the league's own broadcast from the Channel
   tab is live, the relay reads its playlist every 30 seconds and the Dashboard area names
