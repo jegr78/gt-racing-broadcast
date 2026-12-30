@@ -452,10 +452,11 @@ class AfterLine:
         if pkt.lap != self.lap:
             self.crossed = wall if self.lap is not None and wall - self.driven <= LINE_LEAD_S else None
             self.lap, self.closed, self.autopilot = pkt.lap, None, None
-        seen = not (pkt.throttle_input is None or not pkt.on_track or pkt.paused or pkt.loading or in_pit)
-        if seen and pkt.throttle > 0 and pkt.throttle_input >= PEDAL_HELD:
+        if pkt.throttle_input is None or not pkt.on_track or pkt.paused or pkt.loading or in_pit:
+            return
+        if pkt.throttle > 0 and pkt.throttle_input >= PEDAL_HELD:
             self.driven = wall
-        if self.crossed is None or self.autopilot is not None or not seen:
+        if self.crossed is None or self.autopilot is not None:
             return
         if pkt.throttle_input < PEDAL_HELD:
             self.closed = None
