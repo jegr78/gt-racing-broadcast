@@ -1454,7 +1454,7 @@ class RaceControlRole(LiveColumn, Surface):
         return {"code": code, "order": order, "kept": kept}
 
     def act_race_start(self, args):
-        """Race start in the Race area, pressed with the cars on the grid."""
+        """Race start in the live column, pressed with the cars on the grid."""
         self.area("race")
         return self._press(DESK["race_start"], "/drivers/race/start", "Race start armed", armed=True)
 

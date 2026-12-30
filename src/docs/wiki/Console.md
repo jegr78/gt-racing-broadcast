@@ -70,7 +70,7 @@ desk is safe over the public Funnel.
 The desk is a fixed frame of four columns, like the [Director Panel](Director#the-director-panel),
 so the race controls never scroll away:
 
-- **Areas** (left): **Race** (**Race start**, the [starting grid](Race-Timing#starting-grid) before the start, race order, gaps and disconnect events), **Drivers**
+- **Areas** (left): **Race** (the [starting grid](Race-Timing#starting-grid) before the start, race order, gaps and disconnect events), **Drivers**
   (requests with Approve and Reject, approved drivers, readiness, senders with Move and
   Disconnect), **Corrections** (DNF and Undo DNF, a DC recorded by hand, rejoin and driver change, estimates,
   corrections, driver names, fastest lap), **Qualifying** (Set time, Add lap, Delete
@@ -104,7 +104,7 @@ so the race controls never scroll away:
   and **Keep old car**, until Race Control decides
   ([Driver telemetry](Race-Timing#driver-change-hiccups)). The lap line shows the field lobby, the newest one a team changed into, against its stint's lap count. The
   desk's status line and its last change sit below them.
-- **GO countdowns**: a window over the desk, opened by itself for a staggered restart or a
+- **GO countdowns**: a window over the chats, opened by itself for a staggered restart or a
   rejoin time, with one countdown per car until its GO. **GO countdowns** in the Fix area
   opens it by hand. Details: [Driver telemetry](Race-Timing#red-flag-rejoin-and-corrections).
 - **Stint laps** in the Race area, in endurance: each stint's lap count from the
@@ -116,7 +116,7 @@ so the race controls never scroll away:
   dashboard delay; in qualifying each car with a live sender. It stays hidden until the relay has the
   line for the picked layout, and dims with the tables while the relay does not answer.
   On a phone it sits in the **Chat** tab above the chats.
-- **Race start** in the Race area takes two clicks. Pressed once the cars stand on the
+- **Race start** in the live column takes two clicks. Pressed once the cars stand on the
   grid, it clears the lobby laps and arms the race timer, which then starts by itself
   on the first race lap. It is locked, with the reason, while the race timer has
   started (**Reset** of the timer or the director's unlock releases it), while a
@@ -156,7 +156,8 @@ shown under the flag become the result. It lowers no cover and clears no banner.
 action is logged with the person's name.
 
 The **Drivers** area's **Driver requests** lists the drivers who registered on the invite
-link and wait for approval. Compare each with the car in the GT7 lobby, correct the
+link and wait for approval, one line each. A second line shows up only when a request was
+edited, is a duplicate or lost its connection. Compare each with the car in the GT7 lobby, correct the
 name, team or stint if needed and press **Approve**, or **Reject** it. **Approve all
 waiting** approves the waiting requests on screen exactly as **Approve** on each would,
 including your edits, and names the ones that stay waiting, for example one whose team
