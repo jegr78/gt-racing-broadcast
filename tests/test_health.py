@@ -1386,6 +1386,27 @@ def t_a_race_timer_start_waiting_for_the_sheet_is_a_quiet_yellow():
         assert h["notify_level"] == without, "a waiting timer start never pages Discord on its own"
 
 
+def t_a_sheet_that_cannot_be_read_is_a_quiet_yellow():
+    with tempfile.TemporaryDirectory() as td:
+        r = _mk_relay(td, ["https://www.twitch.tv/a"])
+        now = time.time()
+        r.source.csv_url = "https://sheet.test/csv"
+        for ok, error, want in ((now - 300, None, None), (now - 60, "HTTPError: 503", None),
+                                (now - 300, "HTTPError: 503", "Sheet not readable for 5 min"),
+                                (None, "HTTPError: 503", "Sheet not read since the relay start")):
+            r.source.last_ok, r.source.last_error = ok, error
+            got = r._health_facts(now)["sheet_unread"]
+            assert (got is None) if want is None else got.startswith(want), (ok, error, got)
+        h = r._refresh_health(now)
+        assert any(x.startswith("Sheet not read since") and "do not arrive" in x for x in h["reasons"]), h
+        facts = r._health_facts(now)
+        r.source.last_error = None
+        assert h["notify_level"] == r._refresh_health(now)["notify_level"], "a failed read never pages Discord"
+        assert facts["sheet_unread"] and "503" not in facts["sheet_unread"], "the reason names the effect, not the error"
+        r.source.csv_url, r.source.last_error = None, "HTTPError: 503"
+        assert r._health_facts(now)["sheet_unread"] is None, "no Sheet, no reason"
+
+
 def t_aggregate_health_backlog_is_a_yellow_reason_with_the_next_step():
     # Named after the measurement, not a guessed cause, and the line carries the
     # operator's next step: the RESET that drops the backlog, with its cost. Not

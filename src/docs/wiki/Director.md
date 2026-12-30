@@ -529,6 +529,10 @@ while the condition holds and disappear on their own when it is resolved:
 | **OBS NOT REACHABLE** (amber) | the relay cannot reach OBS, so NEXT cannot cut by itself | cut with the Companion buttons (see the break-glass fallback below); tell the producer |
 | **COOKIES N H OLD** (amber) | the producer's YouTube cookies are stale while a Schedule, Qualifying or POV source is on YouTube, so the **next handover may fail** (no banner when no feed uses YouTube) | tell the producer: `racecast cookies firefox` on the producer machine |
 
+A Sheet the relay cannot read raises no banner, because everything already read stays in
+use. After 2 minutes the health pill turns yellow with `Sheet not readable for 3 min:
+changes made there do not arrive`. Changes made in the panel still take effect.
+
 One-off action failures (a button press that didn't take) show as short
 toasts in the top-right corner and are also logged in the log box below the
 workspace area.
