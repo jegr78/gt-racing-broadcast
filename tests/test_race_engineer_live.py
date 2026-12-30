@@ -214,10 +214,12 @@ def t_a_race_start_is_told_from_a_pit_exit_while_the_lap_counter_reads_zero():
     seen = _before_line(real["race_standing_start"])
     assert seen[-1] == "race" and "pit_exit" not in seen, "a car held on the grid starts a race"
     assert real["race_standing_start"][seen.index("race")][0] - real["race_standing_start"][0][0] < 12, "told while still on the grid"
-    for name in ("race_rolling_start_a", "race_rolling_start_b"):
+    for name in ("race_rolling_start_a", "race_rolling_start_b", "race_rolling_start_timed"):
         seen = _before_line(real[name])
         assert seen[-1] == "race", (name, "GT7 drives the car to the line", seen[-1])
         assert real[name][seen.index("race")][0] - real[name][0][0] < 3, name
+    lifted = [row[:3] + [0] + row[4:] if row[2] < 255 else row for row in real["race_rolling_start_timed"]]
+    assert _before_line(lifted)[-1] == "race", "GT7 rolls the car without the driver's foot on the pedal as well"
     assert _before_line(real["race_standing_start"], pedals=False)[-1] == "race", "standing needs no pedal inputs"
     assert _before_line(real["race_rolling_start_a"], pedals=False)[-1] is None, "a roll without pedal inputs stays open"
     watch = live.BeforeLine()
