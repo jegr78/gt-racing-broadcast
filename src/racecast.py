@@ -2207,8 +2207,11 @@ def _build_report_file(frm=None, to=None, gap=None, out=None):
             frm = live_start
         if auto_end:
             to = live_end
-        events = [event for event in events if frm <= event['ts'] <= to]
         samples = hsmod.query_range(conn, frm, to)
+        if not samples and auto_start and auto_end:   # on air for less than one sample interval
+            frm, to = min(frm, s), max(to, e)
+            samples = hsmod.query_range(conn, frm, to)
+        events = [event for event in events if frm <= event['ts'] <= to]
     finally:
         conn.close()
     if not samples:
