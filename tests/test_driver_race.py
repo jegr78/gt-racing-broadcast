@@ -577,7 +577,7 @@ def t_each_audience_reads_the_dashboard_with_its_own_delay():
     live, tower, public = svc.dashboard("live"), svc.dashboard(), svc.dashboard("public")
     assert live["stint"] == "Stint 2" and live["delay_s"] == 0, f"the cockpit reads the race live: {live}"
     assert tower["stint"] == "Stint 2" and tower["delay_s"] == 5, f"the tower 5 s back: {tower}"
-    assert public["stint"] == "Stint 1" and public["delay_s"] == 20, f"the public timing 20 s back: {public}"
+    assert public["entries"] == [] and public["delay_s"] == 20, f"the public timing has nothing 20 s old yet: {public}"
     assert dr.public_view(public)["delay_s"] == 20, "the public page names its own delay"
     clock[0] = 22.5
     svc.tick()
@@ -590,6 +590,26 @@ def t_each_audience_reads_the_dashboard_with_its_own_delay():
     except ValueError:
         return
     raise AssertionError("an unknown audience is refused")
+
+
+def t_the_public_timing_waits_until_its_first_snapshot_is_old_enough():
+    ctx = {"roster": ROSTER, "stint": "Stint 1", "remaining": None, "mode": "race"}
+    svc, clock, _path = _dash_service(ctx)
+    svc.set_settings({"delay_s": 5, "public_delay_s": 20})
+    _feed(svc, clock, "A", "a", -20.0, 1.0)
+    clock[0] = 100.0
+    svc.tick()
+    first = clock[0]
+    assert svc.dashboard("live") and svc.dashboard(), "the cockpit and the tower show the race at once"
+    clock[0] = first + 19.0
+    svc.tick()
+    assert dr.public_view(svc.dashboard("public")) == {"v": 1, "mode": "race", "entries": [], "delay_s": 20}, \
+        "a relay started during the race has nothing 20 s old yet"
+    clock[0] = first + 20.0
+    svc.tick()
+    assert svc.dashboard("public")["stint"] == "Stint 1", "its first snapshot shows once it is 20 s old"
+    svc.set_settings({"delay_s": 5, "public_delay_s": 0})
+    assert svc.dashboard("public")["stint"] == "Stint 1", "no delay, no wait"
 
 
 def t_the_tower_delay_glides_at_a_quarter_second_per_second():

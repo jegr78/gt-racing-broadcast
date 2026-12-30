@@ -1943,8 +1943,8 @@ class Service:
     def dashboard(self, audience="tower"):
         """The newest snapshot at least the audience's delay old: none for the cockpit
         (`live`), `delay_s` for the tower and the on-air pages, `public_delay_s` for the
-        public timing; the oldest one while the delay has not passed yet. The display
-        settings are the current ones."""
+        public timing. While the delay has not passed yet the public timing is empty and the
+        others get the oldest one. The display settings are the current ones."""
         if audience not in AUDIENCE_DELAY:
             raise ValueError("audience is live, tower or public")
         settings = self._settings()
@@ -1956,6 +1956,8 @@ class Service:
             if not self._snapshots:
                 return None
             cutoff = self._clock() - delay
+            if audience == "public" and self._snapshots[0][0] > cutoff:
+                return {"v": 1, "mode": self._snapshots[0][1].get("mode"), "entries": [], "delay_s": delay}
             chosen = self._snapshots[0][1]
             for t, snap in self._snapshots:
                 if t <= cutoff:
