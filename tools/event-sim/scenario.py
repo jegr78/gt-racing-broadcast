@@ -32,7 +32,7 @@ _STATE = re.compile(r"^state:([a-z_]{1,32})$")
 DEFAULT_CHECK_TIMEOUT = 5.0
 DEFAULT_MAX_MINUTES = 12
 MAX_MAX_MINUTES = 120              # the spec's CI timeout for the longest scenario, `full`
-STEP_KEYS = {"id", "at", "role", "do", "args", "expect", "soft", "timeout", "wait", "shot",
+STEP_KEYS = {"id", "at", "role", "do", "args", "expect", "soft", "timeout", "usual", "wait", "shot",
              "caption", "chapter", "focus", "card", "named_only"}
 PROGRAM_VIEW = "program"           # OBS's own recording, a view in every run
 FOCUS_SIZES = (1, 2, 4)            # four views are the quarters of a driver swap
@@ -134,6 +134,7 @@ class Step:
     chapter: str = None
     focus: list = None
     card: dict = None                  # a title card shown before the chapter this step opens
+    usual: float = None                # seconds the checks normally take; None: the tolerance
     named_only: bool = False           # from this caption on, the film's stage holds only the views each caption names
 
     @property
@@ -604,6 +605,9 @@ def _step(i, raw, registry, roots, default_wait=None, commentators=None):
     if not isinstance(args, dict):
         raise ScenarioError(f"{where}: args must be a table")
     timeout = parse_duration(raw["timeout"]) if "timeout" in raw else DEFAULT_CHECK_TIMEOUT
+    usual = parse_duration(raw["usual"]) if "usual" in raw else None
+    if usual is not None and usual > timeout:
+        raise ScenarioError(f"{where}: usual {usual:g}s is longer than the step's timeout {timeout:g}s")
     wait = parse_duration(raw["wait"]) if "wait" in raw else default_wait
     shot = _shot(raw.get("shot"), where)
     if shot and shot.role and not ROLE_RE.fullmatch(shot.role):
@@ -626,7 +630,7 @@ def _step(i, raw, registry, roots, default_wait=None, commentators=None):
         raise ScenarioError(f"{where}: named_only needs a caption")
     return Step(i, sid, role, do, at, args, _checks(raw.get("expect"), where, "expect", roots),
                 _checks(raw.get("soft"), where, "soft", roots), timeout, wait, shot,
-                _text(raw, "caption", where), chapter, _focus(raw, where), card, named_only)
+                _text(raw, "caption", where), chapter, _focus(raw, where), card, usual, named_only)
 
 
 def from_dict(data, registry, name="scenario", path="", roots=expect.ROOTS):
@@ -702,6 +706,9 @@ def from_dict(data, registry, name="scenario", path="", roots=expect.ROOTS):
     slow = tolerances.get("state_s", 2.0)
     if not isinstance(slow, (int, float)) or slow < 0:
         raise ScenarioError("tolerances.state_s must be a non-negative number")
+    for step in steps:
+        if step.usual is not None and step.usual <= slow:
+            raise ScenarioError(f"step {step.id}: usual {step.usual:g}s is not above tolerances.state_s {slow:g}s")
     return Scenario(name, str(data.get("description") or ""), max_minutes, event,
                     comms, tabs, {"state_s": float(slow)},
                     steps, path, _card(data, "intro", ""), _card(data, "outro", ""), ctc, cut_waits)

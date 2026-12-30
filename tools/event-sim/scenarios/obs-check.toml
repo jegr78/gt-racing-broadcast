@@ -68,6 +68,7 @@ do = "scene"
 args = { scene = "Stint" }
 expect = ["obs.scene == 'Stint'", "'comms1' in obs.program_channels"]
 timeout = "90s"
+usual = "30s"
 shot = { name = "program-stint", role = "obs" }
 
 [[step]]
@@ -226,6 +227,7 @@ role = "drivers"
 do = "start"
 expect = ["race.state == 'racing'"]
 timeout = "60s"
+usual = "5s"
 
 [[step]]
 id = "final_lap"
@@ -234,6 +236,7 @@ role = "race_control"
 do = "final_lap"
 expect = ["race.state == 'finished'"]
 timeout = "2m"
+usual = "10s"
 
 [[step]]
 id = "finish_on"

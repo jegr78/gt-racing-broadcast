@@ -169,6 +169,7 @@ id = "race_grid"
 at = "after:hud"
 role = "console"
 do = "session"
+usual = "4s"
 args = { slot = 8, loading = 5 }
 
 # The radio speaks once the car has stood on the grid for ten seconds.
@@ -246,6 +247,7 @@ id = "radio"
 at = "after:race_laps"
 role = "radio:Sim Driver"
 do = "read"
+usual = "5s"
 args = { count = 10, timeout = 30 }
 expect = ["result('radio').presets == ['lap', 'lap', 'lap', 'interview', 'interview', 'interview', 'pit_status', 'lap', 'lap', 'lap']",
           "result('radio').kinds == ['lap', 'lap', 'lap', 'question', 'question', 'question', 'lap', 'lap', 'lap', 'lap']",

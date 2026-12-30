@@ -55,6 +55,7 @@ do = "scene"
 args = { scene = "Stint" }
 expect = ["'comms1' in obs.program_channels"]
 timeout = "90s"
+usual = "30s"
 
 [[step]]
 id = "lost"
@@ -73,6 +74,7 @@ expect = ["relay.status.auto_cover_active",
           "obs.shown('Stint', 'Standby Cover')",
           "'comms1' not in obs.program_channels"]
 timeout = "2m"
+usual = "40s"
 
 [[step]]
 id = "back"
@@ -92,6 +94,7 @@ expect = ["not relay.status.auto_cover_active",
           "'comms1' in obs.program_channels",
           "relay.status.live.stint == 1"]
 timeout = "3m"
+usual = "25s"
 
 [[step]]
 id = "lost_again"
@@ -110,6 +113,7 @@ expect = ["relay.status.auto_cover_active",
           "obs.shown('Stint', 'Standby Cover')",
           "'comms1' not in obs.program_channels"]
 timeout = "2m"
+usual = "40s"
 
 # Comms 1 starts a new stream and submits its link for the running stint in the cockpit.
 [[step]]
@@ -168,6 +172,7 @@ expect = ["relay.status.auto_cover_active",
           "obs.shown('Stint', 'Standby Cover')",
           "'comms1b' not in obs.program_channels"]
 timeout = "2m"
+usual = "40s"
 
 # Another commentator streams instead: the director types that link into the Schedule row.
 [[step]]

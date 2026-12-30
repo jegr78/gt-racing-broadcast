@@ -772,7 +772,8 @@ from the start); an unknown key or a value the stack would refuse fails the load
 `[sheet.tabs]` (replaces tabs built from the event), `[tolerances] state_s` (default 2) and
 `[[step]]`: `id` (default `do`, unique, letters, digits, `_` and `-`, no dot), `at`, `role`
 (`kind` or `kind:instance`, the instance letters, digits, space, `.`, `_`, `-`), `do`, `args`,
-`expect`, `soft`, `timeout` (per check, default 5 s), `wait`, `shot` (a name, or
+`expect`, `soft`, `timeout` (per check, default 5 s), `usual` (the time the checks normally take,
+above `state_s` and up to `timeout`), `wait`, `shot` (a name, or
 `{name, role, element}`) and the walkthrough film's `caption` (the line shown while the step
 runs), `chapter` (a chapter title starting here), `focus` (the views to enlarge: 1, 2 or 4
 of the run's page roles and `program`; four are the quarters of a driver swap) and `card`
@@ -846,8 +847,10 @@ Runs without `[ctc]` load pages as before, external fonts included.
 Findings (the report's legend says the same): hard is an action error, an `expect` still
 false at its timeout, a trigger that never fires, a script error on a page, a traceback in a
 service log (the captured output and the relay's own `runtime/demo/logs`). Soft is a `soft`
-check, a check slower than `state_s`, a failed resource load on a page, an ERROR line in a
-service log (each distinct line once, with its count), a missing screenshot.
+check, a check slower than `state_s` or its step's `usual`, a failed resource load on a page, an ERROR line in a
+service log (each distinct line once, with its count), a missing screenshot. A wait over
+`state_s` that stays within `usual` is no finding, the report lists it under "Waits within their
+usual time". Set `usual` from passing runs, CI included, with half as much again on top.
 
 Writing scenarios against the relay:
 - A cockpit submission names the stint by its Schedule label: `stint = "Stint 2"`, not `2`.

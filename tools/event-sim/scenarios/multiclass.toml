@@ -77,6 +77,7 @@ do = "scene"
 args = { scene = "Stint" }
 expect = ["'comms1' in obs.program_channels"]
 timeout = "90s"
+usual = "25s"
 
 [[step]]
 id = "cockpit2"
@@ -110,6 +111,7 @@ role = "drivers"
 do = "start"
 expect = ["race.state == 'racing'"]
 timeout = "60s"
+usual = "5s"
 
 [[step]]
 id = "lap2"
@@ -119,6 +121,7 @@ do = "get"
 args = { path = "/drivers/race" }
 expect = ["race.lap.leader >= 2"]
 timeout = "3m"
+usual = "40s"
 
 # The GT3 leader: second on the road, first in its class.
 [[step]]
@@ -243,6 +246,7 @@ do = "get"
 args = { path = "/drivers/race" }
 expect = ["page('drivers').next_standing == 6"]
 timeout = "2m"
+usual = "50s"
 
 [[step]]
 id = "box1"
@@ -251,6 +255,7 @@ role = "drivers"
 do = "box"
 expect = ["page('drivers').boxed == 6"]
 timeout = "90s"
+usual = "20s"
 
 [[step]]
 id = "warm_b"
@@ -285,6 +290,7 @@ do = "get"
 args = { path = "/drivers/race" }
 expect = ["page('drivers').driving == 6", "page('drivers').next_waiting == 0"]
 timeout = "3m"
+usual = "60s"
 
 [[step]]
 id = "stint2_lap"
@@ -312,6 +318,7 @@ do = "get"
 args = { path = "/drivers/race" }
 expect = ["page('drivers').next_standing == 6"]
 timeout = "2m"
+usual = "50s"
 
 [[step]]
 id = "box2"
@@ -320,6 +327,7 @@ role = "drivers"
 do = "box"
 expect = ["page('drivers').boxed == 6"]
 timeout = "90s"
+usual = "40s"
 
 [[step]]
 id = "warm3"
@@ -353,6 +361,7 @@ do = "get"
 args = { path = "/drivers/race" }
 expect = ["page('drivers').driving == 6", "page('drivers').next_waiting == 0"]
 timeout = "3m"
+usual = "60s"
 
 [[step]]
 id = "gt3_laps"
@@ -393,6 +402,7 @@ expect = ["race.state == 'finished'", "row(race.entries, 'entry', 'Apex Works #1
           "row(race.entries, 'entry', 'Blue Harbor Racing #22').class_pos == 1",
           "row(race.entries, 'entry', 'Apex Works #11').class_pos == 1"]
 timeout = "3m"
+usual = "30s"
 
 # The public timing shows it after its 30 s delay, so the read and the step wait 45 s.
 [[step]]

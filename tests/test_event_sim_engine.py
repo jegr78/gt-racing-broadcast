@@ -1417,6 +1417,36 @@ def t_a_trigger_that_never_fires_fails_at_its_own_timeout():
     assert sorted(hard) == ["default", "lap"], data["findings"]
 
 
+def t_a_wait_within_its_usual_time_is_listed_and_no_finding():
+    def run(usual):
+        box, clock = Box(0), Clock()
+        steps = [{"id": "late", "role": "rec", "do": "go", "expect": ["box.value == 1"], "timeout": "10s", **usual}]
+        ctx = engine.RunContext()
+        ctx.box = box
+        real_sleep = clock.sleep
+
+        def sleep(s):
+            real_sleep(s)
+            if clock.t > 1003:
+                box.value = 1
+        return engine.Engine(_scn(steps), ctx, {"box": box}, registry=_reg(), clock=clock, sleep=sleep).run()
+    took = [[f["message"] for f in run(u)["findings"] if "took" in f["message"]]
+            for u in ({}, {"usual": "8s"}, {"usual": "2500ms"})]
+    assert len(took[0]) == 1 and "more than 2s" in took[0][0], took
+    assert took[1] == [], f"a wait the scenario expects is no finding: {took[1]}"
+    assert len(took[2]) == 1 and "usually up to 2.5s" in took[2][0], f"longer than usual is one: {took[2]}"
+    page = report.render_html(run({"usual": "8s"}))
+    waits = page[page.index("Waits within their usual time"):page.index("Failure snapshots")]
+    assert "late" in waits and "box.value == 1" in waits and "8s" in waits, "the report still lists the wait"
+    for bad, why in (("11s", "timeout"), ("1s", "state_s")):
+        try:
+            _scn([{"id": "late", "role": "rec", "do": "go", "expect": ["box.value == 1"], "timeout": "10s", "usual": bad}])
+        except scenario.ScenarioError as exc:
+            assert "usual" in str(exc) and why in str(exc), exc
+        else:
+            raise AssertionError(f"usual {bad} is refused")
+
+
 def t_expect_is_retried_until_true_and_slowness_is_soft():
     box = Box(0)
     steps = [{"id": "bump", "role": "rec", "do": "bump", "args": {"to": 0}, "expect": ["box.value == 0"]},

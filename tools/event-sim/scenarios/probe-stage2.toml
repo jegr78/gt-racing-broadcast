@@ -100,6 +100,7 @@ role = "drivers"
 do = "start"
 expect = ["race.state == 'racing'"]
 timeout = "60s"
+usual = "5s"
 
 [[step]]
 id = "spectator"
@@ -125,6 +126,7 @@ do = "get"
 args = { path = "/drivers/race" }
 expect = ["race.lap.leader >= 2"]
 timeout = "3m"
+usual = "25s"
 
 [[step]]
 id = "race_reset"
@@ -164,6 +166,7 @@ do = "get"
 args = { path = "/drivers/race" }
 expect = ["page('drivers').next_standing == 3"]
 timeout = "2m"
+usual = "50s"
 
 [[step]]
 id = "box1"
@@ -172,6 +175,7 @@ role = "drivers"
 do = "box"
 expect = ["page('drivers').boxed == 3"]
 timeout = "90s"
+usual = "25s"
 
 [[step]]
 id = "next2"
@@ -195,6 +199,7 @@ do = "get"
 args = { path = "/drivers/race" }
 expect = ["page('drivers').driving == 3", "page('drivers').next_waiting == 0"]
 timeout = "3m"
+usual = "70s"
 
 [[step]]
 id = "stint2_lap"
@@ -250,6 +255,7 @@ do = "get"
 args = { path = "/drivers/race" }
 expect = ["page('drivers').standing == 3"]
 timeout = "2m"
+usual = "50s"
 
 [[step]]
 id = "restart_released"
@@ -267,6 +273,7 @@ do = "release"
 args = { gaps = "${before_red.entries}" }
 expect = ["page('drivers').driving == 3"]
 timeout = "90s"
+usual = "25s"
 
 [[step]]
 id = "mark_d3"
@@ -291,6 +298,7 @@ do = "get"
 args = { path = "/drivers/race" }
 expect = ["page('drivers').next_standing == 3"]
 timeout = "2m"
+usual = "50s"
 
 [[step]]
 id = "box2"
@@ -299,6 +307,7 @@ role = "drivers"
 do = "box"
 expect = ["page('drivers').boxed == 3"]
 timeout = "90s"
+usual = "30s"
 
 [[step]]
 id = "next3"
@@ -322,6 +331,7 @@ do = "get"
 args = { path = "/drivers/race" }
 expect = ["page('drivers').driving == 3", "page('drivers').next_waiting == 0"]
 timeout = "3m"
+usual = "65s"
 
 [[step]]
 id = "finished"
@@ -331,6 +341,7 @@ do = "get"
 args = { path = "/drivers/race" }
 expect = ["race.state == 'finished'", "row(race.entries, 'entry', 'Apex Works #11').driver == 'Driver 11-3'"]
 timeout = "3m"
+usual = "35s"
 
 [[step]]
 id = "chequered"

@@ -60,6 +60,7 @@ do = "scene"
 args = { scene = "Stint" }
 expect = ["'comms1' in obs.program_channels", "relay.status.live.stint == 1"]
 timeout = "90s"
+usual = "30s"
 
 [[step]]
 id = "timer"

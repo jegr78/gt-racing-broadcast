@@ -21,7 +21,8 @@ LEGEND = (
     "<li class='hard'>Hard (the run fails): an action error such as an HTTP error or a missing "
     "control, a check still false at its timeout, a trigger that never fires, a script error "
     "on a page, a traceback in a service log.</li>"
-    "<li class='soft'>Soft (reported only): a soft check, a check slower than the tolerance, "
+    "<li class='soft'>Soft (reported only): a soft check, a check slower than the tolerance or its step's "
+    "usual time, "
     "a page action or screenshot over its time budget, "
     "a failed resource load on a page (an idle feed's preview answers 503), an ERROR line "
     "in a service log (each distinct line once, with its count), a missing screenshot.</li>"
@@ -140,6 +141,11 @@ def render_html(data):
             f"{' / ' + _e(f['step']) if f.get('step') else ''}: {_e(f['message'])}</li>"
             for f in items) + "</ul>"
 
+    waits = sorted(((c, s["id"]) for s in data["steps"] for c in s["checks"] if c.get("usual")),
+                   key=lambda pair: -pair[0]["elapsed"])
+    wait_list = "<ul>" + "".join(f"<li>{c['elapsed']:.1f}s of {c['usual']:g}s {_e(step)}: <code>{_e(c['expr'])}</code></li>"
+                                 for c, step in waits) + "</ul>" if waits else "<p>None.</p>"
+
     return (f"<!doctype html><html lang='en'><head><meta charset='utf-8'>"
             f"<meta name='viewport' content='width=device-width,initial-scale=1'>"
             f"<title>Event simulation {_e(data['scenario'])}</title><style>{STYLE}</style></head><body>"
@@ -147,6 +153,7 @@ def render_html(data):
             f"<p>{_e(data.get('description'))} Duration {data['duration']:.1f}s.</p>"
             f"<h2>Hard failures</h2>{finding_list(hard)}"
             f"<h2>Soft findings</h2>{finding_list(soft)}"
+            f"<h2>Waits within their usual time</h2>{wait_list}"
             f"<h2>Failure snapshots</h2>{snaps or '<p>None.</p>'}"
             f"<h2>Slowest page actions</h2>{slow_list}"
             f"<h2>Page memory at the end</h2>{memory_list}"
