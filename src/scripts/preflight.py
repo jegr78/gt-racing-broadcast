@@ -665,7 +665,8 @@ def bandwidth_advisory(solo=False):
     """The standing INFO line of the Network section. Pure."""
     pulls = "at most the optional POV feed" if solo else "up to 3 live feeds"
     return Result(INFO, "bandwidth",
-                  f"OBS pushes the program to YouTube WHILE the relay pulls {pulls}. "
+                  f"OBS pushes the program to {'its platform' if solo else 'YouTube'} "
+                  f"WHILE the relay pulls {pulls}. "
                   "Use a wired connection with stable upload headroom "
                   "above your OBS bitrate.")
 
