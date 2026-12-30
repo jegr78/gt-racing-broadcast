@@ -59,8 +59,53 @@ jobs:
           fi
           { cat "$summary"; printf '\n---\n\n%s\n' "$body"; } > "$RUNNER_TEMP/notes.md"
           gh release edit "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
+  # A tag pushed by hand must not ship a commit main never tested.
+  ci-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    permissions:
+      contents: read
+      checks: read
+    steps:
+      - name: Refuse a ref that is not a v* tag
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        run: |
+          echo "::error::release.yml publishes v* tags only (got $GITHUB_REF)"
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: CI passed on main for the commit this tag ships
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          sha=$(git rev-parse "$TAG^{commit}")
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$sha" FETCH_HEAD; then
+            echo "::error::$TAG ($sha) is not on main"
+            exit 1
+          fi
+          check=$sha
+          changed=$(git diff --name-only "$sha^" "$sha")
+          # A release commit changes no code: its parent is the commit CI tested.
+          if [ -n "$changed" ] && ! grep -qvxE 'CHANGELOG\.md|version\.txt|\.release-please-manifest\.json' <<<"$changed"; then
+            check=$(git rev-parse "$sha^")
+          fi
+          while :; do
+            state=$(gh api "repos/$REPO/commits/$check/check-runs?check_name=ci-ok&filter=latest" \
+              --jq '.check_runs | map(.conclusion // "pending") | if length == 0 then "pending" else .[0] end') || state=pending
+            echo "ci-ok on $check: $state"
+            case "$state" in
+              success) exit 0 ;;
+              pending) sleep 60 ;;
+              *) echo "::error::CI did not pass on main ($check): $TAG is not released"; exit 1 ;;
+            esac
+          done
   build:
-    needs: create-release
+    needs: [create-release, ci-gate]
     timeout-minutes: 90
     strategy:
       fail-fast: false
