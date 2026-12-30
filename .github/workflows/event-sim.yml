@@ -18,7 +18,6 @@ on:
           - desk-fit
           - multiclass
           - late-link
-          - dc-rejoin
           - hand-dc
           - change-hiccup
           - relay-crash

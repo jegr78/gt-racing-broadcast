@@ -3524,7 +3524,7 @@ def t_the_takeover_scenario_plays_the_approved_flow():
     assert all(s.expect for s in loaded.steps if s.role == "api"), "every probe step asserts something"
 
 
-EVENT_SCENARIOS = ("quick", "full", "multiclass", "late-link", "dc-rejoin", "hand-dc", "relay-crash", "red-flag")
+EVENT_SCENARIOS = ("quick", "full", "multiclass", "late-link", "hand-dc", "relay-crash", "red-flag")
 
 
 def t_the_bundled_events_run_three_lobbies_and_check_each_commentator_on_program():

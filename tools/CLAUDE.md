@@ -1118,8 +1118,8 @@ teardown included:
 - `quick` (4.5 min): Start event, qualifying mode, two Add lap times ranked on the public
   timing, race mode, approval of 12 drivers, a DC confirmed on the desk and rejoined late,
   final lap in the third lobby; asserts the ranking, `no_data` then `dc` (the recording's
-  event suspected, then confirmed, and DC on the public timing), the swaps (driver and pit
-  stop count) and the finish.
+  event suspected, then confirmed, the pit stop the DC counts, and DC on the public timing),
+  the rejoin mark, the swaps (driver and pit stop count) and the finish.
 - `full` (about 36 min on GitHub's runner plus about 19 min of qualifying, real time): the
   deck's race day with 14 cars on a Suzuka-length lap, after a knockout qualifying event the day
   before (Start event with the Qualifying option, a Qualifying tab of `Q1` for every team and
@@ -1195,8 +1195,6 @@ teardown included:
 - `late-link` (4 min): Comms 2 submits the stream link during stint 1; asserts it stays
   pending (empty Schedule row, no handover link), the approval writes the row and the
   webhook, and at the change Comms 2 is on program and Comms 1 is not.
-- `dc-rejoin` (4.5 min): a sender stops in stint 1; asserts `no_data`, `dc` after Confirm
-  DC, the rejoin mark, and in stint 2 the team's new driver racing again behind the field.
 - `hand-dc` (#1444): a sender stops in stint 1 while its car drives on, Race Control
   estimates it, then the car leaves the lobby and Race Control records the DC by hand 5 s
   ago (`hand_dc`); asserts `dc`, the estimate stopped and its distance unchanged 10 s later,
