@@ -228,7 +228,7 @@ timeout = "15s"
 
 [[step]]
 id = "tyre_stop"
-at = "after:compound2"
+at = "lap:leader=6"     # the stop counts once the car left its box
 role = "race_control"
 do = "tyre_stop"
 args = { entry = "ALF 1", change = true }
