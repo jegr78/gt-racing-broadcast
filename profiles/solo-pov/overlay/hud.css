@@ -5,7 +5,7 @@
  * layout (issue #324): GT3-dash telemetry panel bottom-right, 16:9 webcam frame
  * bottom-left, delta top-centre. The locked slot POSITIONS stay as designed;
  * this only re-tints the chrome (telemetry panel + webcam frame) to the demo
- * palette and adds the top-right league logo and a left-edge stream chat.
+ * palette and adds the top-right league logo and the stream chat.
  *
  * Functional telemetry colours stay as designed and are NOT overridden here:
  * tyre-band gradients, the green/red delta sign, and the amber GT3-dash labels.
@@ -21,15 +21,11 @@
 /* Webcam frame: demo teal accent (keeps the 3px frame + 16:9 locked size). */
 #webcam { border-color: #63a6b2; }
 
-/* Stream chat: POV: docked to the TOP edge and grows DOWN to the delta.
- * Left edge sits just right of the delta slot (delta: left 840 + width 240 =
- * right edge 1080, +12px margin); the box runs from the top edge (y14) down to
- * the delta's bottom line (delta: top 206 + height 32 = y238), and right up to
- * the track map. Never covers the race positions (leaderboard is left of it). */
-#chat { left: 1092px; top: 14px; width: 344px; height: 224px;
+/* Stream chat: below the race timer, right of the flag chip, left of the track map. */
+#chat { left: 1152px; top: 98px; width: 284px; height: 180px;
   background: rgba(18,22,28,.72); border-radius: 8px; padding: 6px 12px;
   align-items: stretch; }
 #chat #chat-log .msg { font-size: 16px; margin-top: 4px; line-height: 1.3; }
 
-/* POV has no session banner. Hide the stray "Race" label. */
-#session { display: none; }
+/* A solo broadcast has no session banner and no stints. */
+#session, #stint { display: none !important; }
