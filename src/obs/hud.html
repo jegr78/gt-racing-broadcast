@@ -481,12 +481,15 @@
     const ctx = document.getElementById("tele-trace").getContext("2d");
     let alive = false;
     let twMissing = false;
+    let quietUntil = 0;
     async function pollData() {
+      if (performance.now() < quietUntil) return;
       try {
         const r = await fetch("/telemetry/data", { cache: "no-store" });
         if (r.status === 404) {
           tele.style.display = "none"; alive = false;
           trace = []; traceOffset = null;      // never redraw a stale trace on return
+          quietUntil = performance.now() + 3000;
           return;
         }
         if (!r.ok) return;

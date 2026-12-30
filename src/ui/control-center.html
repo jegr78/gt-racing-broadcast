@@ -1176,6 +1176,7 @@ let currentView = 'home', lastStatus = null;
 let seenScheduleMode = null;
 
 function showView(name) {
+  if (name !== currentView) document.querySelector('main').scrollTop = 0;
   currentView = name;
   if (name === 'telemetry') {window.RacecastEngineer?.settings();window.radioAdmin?.destroy();window.radioAdmin=window.DriverRadio?.mountAdmin(document.getElementById('driver-radio-admin'));}
   document.querySelectorAll('[data-view]').forEach(v => {
