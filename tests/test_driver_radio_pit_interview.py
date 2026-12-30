@@ -258,6 +258,16 @@ def t_the_final_lap_question_of_a_race_on_time_waits_for_the_pit_interview():
     r.step(1);assert r.texts[-1]=='Final lap?',r.texts
 
 
+def t_an_open_final_lap_question_makes_the_pit_interview_wait():
+    r=race(setup={'duration_min':8,'mandatory_stops':1});r.f.service._start_span=('s',0.0,20.0)
+    r.f.service._signature=None;r.cross();r.step(6)
+    assert r.texts[-1]=='Final lap?',r.texts
+    r.stop(line=None,stands=3);r.step(2)
+    assert r.question['text']=='Final lap?' and 'Confirm pit stop?' not in r.texts,r.texts
+    r.tap('no');assert r.texts[-1]=='Copy, not the final lap.' and r.question is None,r.texts
+    r.step(8);assert r.texts[-1]=='Confirm pit stop?' and r.question['text']=='Confirm pit stop?',r.texts
+
+
 def t_a_stop_from_before_the_start_and_a_new_session_ask_nothing():
     with tempfile.TemporaryDirectory() as d:
         snap=snapshot((90,90,90));snap['pit']={'visiting':False,'stop':dict(id='old',lap=2,entry=1,exit=2,stand_s=2,tyres=True,fuel_l=0,line=None)}
