@@ -1215,7 +1215,7 @@ teardown included:
   with one driver on Grand Valley Highway 1 among five synthetic cars; asserts the status bar
   from Waiting through Approved to Live, the saved mph and degrees C, Phone or tablet with
   the QR code, the forwarded packets, the Log, the driver's laps in the race and the driver
-  in the public timing. Before the first start the driver runs the sender's `--check`
+  in the public timing. Between the PC and the iPhone the driver runs the sender's `--check`
   (`RESULT: OK`). One event sender uploads at a time; the practice sender runs beside
   the Termux one.
 - `relay-crash` (5 min): the relay is killed in stint 2 while Part 1 streams; a plain

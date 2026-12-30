@@ -286,11 +286,18 @@ expect = ["row(result('flag_event').events, 'kind', 'red_flag').crash == result(
           "row(result('flag_event').events, 'entry', result('stint2_gaps').entries[3].entry).state == 'confirmed'"]
 timeout = "10s"
 
+# The GO countdowns window opened with the staggered restart and covers the Events rows.
+[[step]]
+id = "go_aside"
+at = "after:flag_event"
+role = "race_control"
+do = "go_minimize"
+
 # Race Control picks the restart point on the frozen standings of 5 s before the lobby went
 # silent: every held car goes back to that moment.
 [[step]]
 id = "pick"
-at = "after:flag_event"
+at = "after:go_aside"
 role = "race_control"
 do = "restart_point"
 args = { seconds = 5 }

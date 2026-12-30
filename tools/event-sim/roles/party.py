@@ -1450,6 +1450,7 @@ class RaceControlRole(LiveColumn, Surface):
         Use for restart and Confirm on the frozen standings. Returns the relay's red flag state."""
         seconds = args.get("seconds", 10)
         self.area("race")
+        before = self.text(self.sel("restart_point"))
         self.choose(self.sel("event_offset", entry=DESK["flag_event"]), "Seconds before the last packet", value=seconds)
         with self._standings(DESK["flag_event"]) as (tab, rows):
             self._tab_click(tab, "snapshot_use", "Use for restart")
@@ -1460,7 +1461,10 @@ class RaceControlRole(LiveColumn, Surface):
             text = self.until(lambda: self._receipt(note), "the restart point's receipt")
             if "err" in (note.get_attribute("class") or "").split():
                 raise StepError(f"restart_point: {text}")
-            return {"rows": rows, "note": text, "race": _restart_state(resp)}
+        # The desk holds the order's old revision until its next poll, a swap before that answers 409.
+        self.until(lambda: self.text(self.sel("restart_point")) not in ("", before, DESK["restart_at_flag"]),
+                   "the new restart point on the desk")
+        return {"rows": rows, "note": text, "race": _restart_state(resp)}
 
     def act_restart_swap(self, args):
         """Swap two held cars (`a`, `b`) in the Race area's restart order under the red flag."""

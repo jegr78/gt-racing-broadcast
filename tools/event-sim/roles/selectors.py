@@ -113,6 +113,7 @@ RACE_CONTROL = {
     "status": '.dd .msg.cur[role="status"]',
     "go_window": ".ddgo:not([hidden]):not(.min)",   # the GO countdowns window, open
     "go_button": '.ddgo button[data-label="{label}"]',   # the Qualifying area has a Set time too
+    "restart_point": ".dd .restart .lapline",
     "lap_line": ".dd .lapline", "links": ".dd .mono.grow",
     "note_target": "#rcTarget", "note_text": "#rcText", "note_send": "#rcSend", "note_message": "#rcMsg",
 }
@@ -166,6 +167,7 @@ DESK = {
     "swap": "Swap",
     "crash_new": "New crash",
     "crash_repeat": "Same restart again",
+    "restart_at_flag": "Restart point: state at RED FLAG",
     "restart_stint": "Restart stint",
     "restart_tyres": "Tyres at the restart",
     "retire_entry": "Entry to retire",

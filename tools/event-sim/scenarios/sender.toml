@@ -118,20 +118,10 @@ at = "after:command"
 role = "driver"
 do = "close"
 
-# The driver tests the connection first: heartbeat, receive and upload, no telemetry sent.
-[[step]]
-id = "check"
-at = "after:driver_away"
-role = "sender"
-do = "check"
-args = { name = "Check" }
-expect = ["result('check').ok", "'RESULT: OK' in result('check').result"]
-timeout = "10s"
-
 # 2. Run it
 [[step]]
 id = "pc_start"
-at = "after:check"
+at = "after:driver_away"
 role = "sender"
 do = "start"
 args = { name = "PC", title = "Terminal", cols = 90, rows = 16 }
@@ -537,10 +527,20 @@ role = "sender"
 do = "stop"
 args = { name = "PC" }
 
+# With no sender running the driver tests the connection: heartbeat, receive and upload.
+[[step]]
+id = "check"
+at = "after:pc_stop"
+role = "sender"
+do = "check"
+args = { name = "Check" }
+expect = ["result('check').ok", "'RESULT: OK' in result('check').result"]
+timeout = "10s"
+
 # 9. Only an iPhone: the --tui fallback (the simulation has no a-Shell browser)
 [[step]]
 id = "iphone_start"
-at = "after:pc_stop"
+at = "after:check"
 role = "sender"
 do = "start"
 args = { name = "iPhone", tui = true, cols = 84, rows = 22, title = "a-Shell", chrome = "phone" }

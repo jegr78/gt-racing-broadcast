@@ -2360,19 +2360,23 @@ def t_restart_point_is_picked_on_the_frozen_standings_of_the_red_flag_row():
     note = popup.add("#note", text="Nearest sample to 20:15:02.", attrs={"class": "note muted"})
     popup.add("#use", on_click=lambda: setattr(popup.els["#ask"], "visible", True))
     restart = {"crash": 1, "point_wall": 1790000000.0, "rev": 2}
+    line = page.add(".dd .restart .lapline", text="Restart point: state at RED FLAG")
 
     def confirm():
         popup.respond("/console/race-control/drivers/race/restart-point", method="POST",
                       body={"ok": True, "race": {"red_flag": {"mode": "keep"}, "restart": restart, "lap": 9}})
         page.after(0.3, lambda: setattr(note, "text", "Restart point set: 20:15:02."))
+        page.after(1.9, lambda: setattr(line, "text", "Restart point: 20:15:02 by race_control:rc"))
     popup.add("#yes", on_click=confirm)
     page.add(key, on_click=lambda: role.context.opened.append(popup))
+    began = page.clock()
     out = role.do("restart_point", {"seconds": 5})
     assert out == {"rows": 4, "note": "Restart point set: 20:15:02.",
                    "race": {"red_flag": {"mode": "keep"}, "crash_question": None, "restart": restart}}, out
     assert offset.value == "5" and popup.clicks == ["#use", "#yes"] and popup.closed, \
         f"the row's offset, Use for restart, Confirm, then the tab closes: {popup.clicks}"
     assert not popup.listening, "the tab's response listener is removed"
+    assert page.clock() - began >= 1.9, "the role goes on once the desk shows the new point, its next poll"
     note.text, note.attrs["class"] = "The restart point is fixed: the restart has begun.", "note err"
     popup.els["#yes"].on_click = lambda: popup.respond("/console/race-control/drivers/race/restart-point",
                                                        method="POST", body={"ok": False})
