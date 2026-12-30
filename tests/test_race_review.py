@@ -135,6 +135,12 @@ def t_an_event_without_a_recording_gets_its_audit_lines_and_the_drivers_laps():
         assert rv.event_start(records) == START + 4100, "the last new_event starts the current event"
         assert rv.event_start(records[:2]) == EVENT and rv.event_start(records[:1], 5.0) == 5.0
         assert rv.event_start([], None) is None, "no mark and no fallback: no event"
+        assert rv.event_start(records[:2], EVENT + 3) == EVENT, "the mark is written a moment before the start"
+        assert rv.event_start(records[:2], EVENT + 3600) == EVENT + 3600, \
+            "an event that wrote no mark of its own never takes the last event's"
+        late = rv.event_payload(d, EVENT + 660)
+        assert [r["ts"] for r in late["audit"]] == [x["ts"] for x in lines[3:6]], \
+            f"such an event has only the lines from its own start: {late['audit']}"
         data = rv.event_payload(d, EVENT, sessions=SESSIONS, title="Solo night", league="Demo", made=START)
         assert [r["ts"] for r in data["audit"]] == [x["ts"] for x in lines[1:6]], \
             f"from the event's new_event up to the next one: {data['audit']}"

@@ -30,6 +30,7 @@ AUDIT = "driver-race-audit.jsonl"
 RECORDING_RE = re.compile(r"race-recording-(\d{8}-\d{6})(-\d+)?\.sqlite\Z")
 REVIEW_RE = re.compile(r"race-review-(\d{8}-\d{6})(-\d+|-event)?\.html\Z")
 FORMAT = 1
+MARK_SLACK_S = 60     # an event start writes its `new_event` line this close before its own record
 T_SCALE = 1_000_000   # sample times go as microsecond steps
 _LITERAL, _DELTA, _ABSENT, _STEP = 0, 1, 2, 3   # a column change: index * 4 + kind
 
@@ -192,15 +193,17 @@ def audit_records(runtime):
     return _audit_records(os.path.join(runtime, AUDIT))
 
 
-def event_start(records, fallback=None):
-    """When the current event began: its `new_event` line, without one `fallback`."""
-    return max((r["ts"] for r in records if r.get("action") == "new_event"), default=fallback)
+def event_start(records, known=None):
+    """When the current event began: its `new_event` line, or `known` (the start this
+    machine has on record) when the last line is older and so another event's."""
+    mark = max((r["ts"] for r in records if r.get("action") == "new_event"), default=None)
+    return mark if mark is not None and (known is None or known - mark < MARK_SLACK_S) else known
 
 
 def _event_audit(records, start):
     """The lines of the event that began at `start`, up to the next `new_event`."""
     marks = [r["ts"] for r in records if r.get("action") == "new_event"]
-    lo = max((t for t in marks if t <= start), default=start)
+    lo = max((t for t in marks if start - MARK_SLACK_S < t <= start), default=start)
     hi = min((t for t in marks if t > start), default=math.inf)
     return [r for r in records if lo <= r["ts"] < hi]
 

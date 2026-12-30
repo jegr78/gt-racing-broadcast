@@ -84,7 +84,7 @@ PAGE = r"""<!doctype html>
     <p class="muted" id="norace" hidden>This event has no race recording, so this file has no standings, moments or lap times of a field.</p>
     <section aria-labelledby="h-own" id="own" hidden>
       <h2 id="h-own">The driver's laps</h2>
-      <p class="muted">The laps of the driver's own car from the relay's telemetry recordings, per GT7 session. The position is GT7's at the line.</p>
+      <p class="muted">The laps of the driver's own car from the relay's telemetry recordings, per GT7 session. The position is GT7's at the line. A note says why a lap is left out of the best lap and the other pace figures.</p>
       <div id="own-laps"></div>
     </section>
     <section class="race" aria-labelledby="h-standings">
@@ -641,7 +641,7 @@ var ReviewCore = (function () {
         var pos = typeof l.position !== "number" ? "" : l.position + (typeof l.cars === "number" ? " / " + l.cars : "");
         tr.append(el("td", "num", text(l.lap)), el("td", "num", typeof l.time_ms === "number" ? lapTime(l.time_ms) : ""),
                   el("td", "num", pos), el("td", "", l.pit ? "Pit stop" : ""),
-                  el("td", "", l.counted ? "" : "not counted" + (l.reason ? ": " + l.reason : "")));
+                  el("td", "", l.counted ? "" : l.reason || "left out of the pace figures"));
         body.append(tr);
       });
       var thead = el("thead");

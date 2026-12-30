@@ -1827,6 +1827,25 @@ def _write_session_stop(now=None):
         pass  # no event start on record, so no stop either
 
 
+def _write_session_joined(runtime, now=None):
+    """Record when this machine began hosting an event it did not start (a takeover):
+    the race review of an event without a recording begins there."""
+    path = os.path.join(runtime, "session.json")
+    try:
+        with open(path, encoding="utf-8") as fh:
+            doc = json.load(fh)
+    except (OSError, ValueError):
+        doc = {}
+    doc = doc if isinstance(doc, dict) else {}
+    doc["joined"] = time.time() if now is None else now
+    try:
+        os.makedirs(runtime, exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(doc, fh)
+    except OSError:
+        pass  # the review then falls back to the event start on record
+
+
 def _reset_telemetry_record():
     """Drop the live recording switch so a new broadcast starts from TELEMETRY_RECORD."""
     try:
@@ -7072,6 +7091,8 @@ def _start_driver_invite(fresh, path=None, race_data=True, links=True):
         race_recording.rotate(runtime)
         driver_race.append_audit(runtime, "producer", "new_event")   # the race review's audit window starts here
     if fresh or driver_invite.current(path) is None:
+        if not fresh:
+            _write_session_joined(runtime)
         driver_invite.create(path)
     timing = timing_link.path_in(runtime)
     if fresh:
@@ -7802,8 +7823,10 @@ def _event_review_window(runtime):
     try:
         with open(os.path.join(runtime, "session.json"), encoding="utf-8") as fh:
             session = json.load(fh)
-        started, stopped = float(session["start"]), session.get("stop")
-    except (OSError, ValueError, TypeError, KeyError):
+        stopped = session.get("stop")
+        started = max((float(session[k]) for k in ("start", "joined") if session.get(k) is not None),
+                      default=None)
+    except (OSError, ValueError, TypeError, AttributeError):
         started = stopped = None
     start = race_review.event_start(race_review.audit_records(runtime), started)
     if start is None:

@@ -1146,12 +1146,13 @@ is a solo profile. Its review says so and holds what the event has: every line o
 `driver-race-audit.jsonl` from the event's start, and on a solo profile with telemetry
 **The driver's laps**, the laps of the driver's own car from the relay's telemetry
 recordings, one table per GT7 session with the lap number, the lap time, GT7's position
-at the line where GT7 gave one, each pit stop and why a lap does not count. The review
+at the line where GT7 gave one, each pit stop and why a lap is left out of the best lap. The review
 names no session as practice, qualifying or race, and it leaves the laps out when the event recorded
 none. The file is `race-review-<UTC stamp of the event's start>-event.html` in the same
 folder, and the copy folder gets it like any other review. `racecast event review make`
 without a recording and **Make for this event** in the Report view write it again until
-the next event starts; the laps end at Stop event. A 3 h race of 30 cars is about
+the next event starts; the laps end at Stop event. On a machine that took the event
+over, this review begins at the takeover. A 3 h race of 30 cars is about
 2.4 MB. Nothing is sent or uploaded. The producer hands the file to the stewards, or sets a
 **Race review folder** in the Control Center's Profile view, for example in the sync
 folder of Google Drive for desktop, and every review is also copied there. `racecast event

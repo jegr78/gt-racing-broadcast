@@ -8140,6 +8140,19 @@ def t_an_event_without_a_race_recording_gets_its_review_from_the_audit_and_the_d
                 f"laps driven after Stop event never reach its review: {windows[-1]}"
             listed = m.race_review_list_data()
             assert listed["items"][0]["event"] and listed["items"][0]["review"] == os.path.basename(path), listed
+            with open(path, encoding="utf-8") as fh:
+                before = fh.read()
+            m._start_driver_invite(False, path=os.path.join(d, "driver-invite.json"), race_data=False)
+            m.time.time = lambda: 1796590200.0
+            r = m.race_review_make_data()
+            late = os.path.join(d, "reviews", "race-review-20261206-185000-event.html")
+            assert r["ok"] and r["path"] == late, f"an event taken over gets its own file from its start here: {r}"
+            assert windows[-1] == (1796583000.0, 1796590200.0), windows[-1]
+            with open(path, encoding="utf-8") as fh:
+                assert fh.read() == before, "the last event's review is never rewritten"
+            with open(late, encoding="utf-8") as fh:
+                data = race_review.unpack(fh.read().split('type="application/octet-stream">')[1].split("<")[0])
+            assert data["audit"] == [], f"none of the last event's lines: {data['audit']}"
             bad = m.race_review_make_data("race-recording-20261205-180000.sqlite")
             assert not bad["ok"] and "no such recording" in bad["error"], "a named recording never falls back"
         finally:
