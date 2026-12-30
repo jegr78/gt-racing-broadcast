@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Stdlib unit checks for the profile management commands
 (src/scripts/profile_admin.py). Run: python3 tests/test_profile.py"""
-import importlib.util, os, sys, tempfile
+import importlib.util, os, re, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -190,6 +190,17 @@ def t_solo_profile_prefills_discord_webhook():
     # too; the Control Center's profile.env editor only shows keys that exist.
     for template in m.cfg.SOLO_TEMPLATES:
         assert "\nDISCORD_WEBHOOK_URL=\n" in m._solo_profile_env_text("Solo", template)
+
+
+def t_solo_profile_carries_every_key_of_the_example_profile():
+    endurance_only = set()
+    with open(os.path.join(ROOT, "profiles", "example", "profile.env"), encoding="utf-8") as fh:
+        keys = set(re.findall(r"^(?:# )?([A-Z][A-Z0-9_]*)=", fh.read(), re.M)) - endurance_only
+    assert {"SHEET_ID", "INTRO_URL", "DISCORD_CLIENT_ID"} <= keys, keys
+    for template in m.cfg.SOLO_TEMPLATES:
+        text = m._solo_profile_env_text("Solo", template)
+        missing = sorted(k for k in keys if not re.search(rf"^(?:# )?{k}=", text, re.M))
+        assert not missing, f"solo {template} profile lacks {missing}"
 
 
 def t_create_profile_accepts_spaces_via_slug_and_sets_display_name():
