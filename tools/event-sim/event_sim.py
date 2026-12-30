@@ -427,6 +427,7 @@ def _run(scn, out, work, headed=False, no_skips=False, trace="off", load=None, r
         ctx = engine.RunContext(urls=st.urls, token=st.token, stub=st.stub, obs=st.obs,
                                 browser=br, out_dir=out, event=scn.event, event_link=st.event_link,
                                 secrets=st.run_secrets(), kill_relay=st.kill_relay, trace=trace, recorder=rec,
+                                event_state=st.event_state,
                                 second_producer=st.run_second if scn.event.get("second_producer") else None,
                                 track_trace=st.track_trace, gt7_port=st.gt7_port,
                                 discord_members=ctc_session.members if ctc_session else None,

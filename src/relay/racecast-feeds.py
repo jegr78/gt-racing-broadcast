@@ -5079,6 +5079,8 @@ class BroadcastFloor:
         known, or None when none is live."""
         for platform, channel in self.channel_source.get():
             if platform == "youtube" and self.tracker is not None:
+                if simulation.is_channel(channel):
+                    continue     # the stand-in's broadcast has no playlist
                 ids = self.tracker.lookup(channel)
                 if ids is None:
                     return False

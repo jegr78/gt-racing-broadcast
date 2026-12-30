@@ -221,8 +221,17 @@ expect = ["row(race.entries, 'entry', 'Cedar Motorsport #33').distance_m > row(r
           "row(race.entries, 'entry', 'Cedar Motorsport #33').status == 'racing'"]
 
 [[step]]
-id = "chequered"
+id = "correction"
 at = "after:counts_on"
+role = "race_control"
+do = "correction"
+args = { entry = "Blue Harbor Racing #22", metres = 50, reason = "Simulation check" }
+expect = ["row(race.entries, 'entry', 'Blue Harbor Racing #22').correction_m == 50"]
+timeout = "15s"
+
+[[step]]
+id = "chequered"
+at = "after:correction"
 role = "drivers"
 do = "stop"
 
@@ -231,5 +240,9 @@ id = "stop_event"
 at = "after:chequered"
 role = "producer"
 do = "stop_event"
-expect = ["not relay.up"]
+expect = ["not relay.up", "result('stop_event').report", "result('stop_event').report_sent",
+          "result('stop_event').review", "not result('stop_event').relay_pid",
+          "not result('stop_event').invite", "not result('stop_event').timing",
+          "result('stop_event').feeds_released == ['Feed A', 'Feed B', 'Feed POV']",
+          "result('stop_event').scene_kept"]
 timeout = "30s"

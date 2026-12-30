@@ -43,6 +43,23 @@ RADIO_SWITCHES = {"engineer": "Enable AI Race Engineer", "lap_updates": "Short s
                   "race_reports": "Start and finish report", "pit_interview": "Interview after a pit stop",
                   "voice": "Enable native voice", "speech": "Speak answers"}
 ANSWER_S = 60.0          # how long the driver desk may take to ask its next question
+FLAG_SIGNALS, FLAG_ROUTE = ("chip", "graphic", "both", "off"), "/api/flag-signals"
+
+
+def _feed_inputs(snapshot):
+    """The media inputs of an OBS snapshot that read a relay feed: a network source on loopback."""
+    return {name for name, inp in (snapshot.get("inputs") or {}).items()
+            if inp.get("kind") == "ffmpeg_source" and not inp["settings"].get("is_local_file")
+            and urlsplit(str(inp["settings"].get("input") or "")).hostname in ("127.0.0.1", "localhost")}
+
+
+def _restart_state(resp):
+    """The red flag part of the race a restart route answered: red_flag, crash_question, restart."""
+    try:
+        race = (resp.json() or {}).get("race") or {}
+    except Exception:  # noqa: BLE001  an answer without JSON has no race
+        race = {}
+    return {key: race.get(key) for key in ("red_flag", "crash_question", "restart")}
 
 
 def stint_label(value):
@@ -201,22 +218,22 @@ class Surface(builtin.PageRole):
                 raise StepError(f"{what}: not shown within {timeout:g}s" + (f" ({detail})" if detail else ""))
             self.pg.wait_for_timeout(POLL_MS)
 
-    def answered(self, act, path, what, method=None):
+    def answered(self, act, path, what, method=None, page=None):
         """Run `act` and return the page's own request to a route ending in `path` once
         it is answered (a console page sends it below `/console`). The answer may come
         during `act` or up to CONTROL_MS after it; `act` keeps its own timeouts. `method`
-        tells a write from the page's poll of the same route."""
+        tells a write from the page's poll of the same route, `page` names a tab the role opened."""
         with self.timed("request", what):
-            return self._answered(act, path, what, method)
+            return self._answered(act, path, what, method, page)
 
-    def _answered(self, act, path, what, method=None):
-        got = []
+    def _answered(self, act, path, what, method=None, page=None):
+        got, page = [], page or self.pg
 
         def seen(resp):
             if not got and urlsplit(resp.url).path.endswith(path) \
                     and (method is None or resp.request.method == method):
                 got.append(resp)
-        self.pg.on("response", seen)
+        page.on("response", seen)
         try:
             act()
             begin = self.clock()
@@ -228,7 +245,7 @@ class Surface(builtin.PageRole):
             detail = builtin.redact(str(exc).splitlines()[0] if str(exc) else type(exc).__name__, self.ctx.secrets)
             raise StepError(f"{what}: the page sent no request to {path} ({detail})") from None
         finally:
-            self.pg.remove_listener("response", seen)
+            page.remove_listener("response", seen)
         if not got:
             raise StepError(f"{what}: the page sent no request to {path} within {CONTROL_MS / 1000:g}s "
                             "of the action")
@@ -406,7 +423,7 @@ class CrewChat:
 @register
 class ProducerRole(Surface):
     """The producer in the Control Center: `pick_track` (track), `race_settings`
-    (formation, finish_mode, laps), `start_event` (qualifying, stint), `stop_event`,
+    (formation, finish_mode, laps), `flag_signals` (on_air), `start_event` (qualifying, stint), `stop_event`,
     `relay_restart`, `league` (ref, timing_page), `graphics_labels`, `report` (seconds,
     scroll), `race_review` (seconds), `review_moment` (kind, n, seconds), `review_close`."""
     kind = "producer"
@@ -552,6 +569,21 @@ class ProducerRole(Surface):
             out["timing_page"] = True
         return out
 
+    def act_flag_signals(self, args):
+        """Event Profile, Flag signals: what Race Control's flags put on air (`on_air`: chip,
+        graphic, both or off). A choice the select already shows is kept, since it would send nothing."""
+        on_air, what = args.get("on_air"), "Flag signals"
+        if on_air not in FLAG_SIGNALS:
+            raise StepError(f"flag_signals: on_air is one of {', '.join(FLAG_SIGNALS)}, not {on_air!r}")
+        field = self.sel("flag_signals")
+        self.answered(lambda: self.view("profile"), FLAG_ROUTE, f"{what}: the stored choice", "GET")
+        if self.control(field, what).input_value() == on_air:
+            return {"on_air": on_air, "kept": True}
+        resp = self.answered(lambda: self.choose(field, what, value=on_air), FLAG_ROUTE, what, "POST")
+        self._no_error("flag_error", what)
+        self.until(lambda: self.pg.locator(field).first.input_value() == on_air, f"{what}: the stored choice shown")
+        return {"on_air": (resp.json() or {}).get("on_air"), "kept": False}
+
     def act_start_event(self, args):
         self.view("home")
         if args.get("stint"):
@@ -562,8 +594,36 @@ class ProducerRole(Surface):
         return self._job("start", "event-start", "Start event")
 
     def act_stop_event(self, args):
+        """Stop event on the Home view. The result also names what the stop left behind:
+        `report` and `review` (a file written), `report_sent` (to Discord), `relay_pid`,
+        `invite` and `timing` (still there), `feeds_released` (the feed inputs OBS was told
+        to rebuild) and `scene_kept`. A run without an app home has only `job`, a real OBS
+        no `feeds_released`."""
+        before, obs = self.ctx.event_state(), self._obs_mark()
         self.view("home")
-        return self._job("stop", "event-stop", "Stop event")
+        out = self._job("stop", "event-stop", "Stop event")
+        after = self.ctx.event_state()
+        if before is not None and after is not None:
+            out.update({kind: any(before[key].get(name) != stamp for name, stamp in after[key].items())
+                        for kind, key in (("report", "reports"), ("review", "reviews"))})
+            out["report_sent"] = after["report_messages"] > before["report_messages"]
+            out.update({key: after[key] for key in ("relay_pid", "invite", "timing")})
+        if obs is not None:
+            state = self.ctx.obs.state
+            snap = state.snapshot()
+            out["scene_kept"] = snap["scene"] == obs["scene"]
+            if obs["seq"] is not None:
+                rebuilt = {r["requestData"].get("inputName") for r in state.requests_since(obs["seq"])
+                           if r["requestType"] == "SetInputSettings"}
+                out["feeds_released"] = sorted(rebuilt & _feed_inputs(snap))
+        return out
+
+    def _obs_mark(self):
+        """The program scene and the request log's position before an action, None without an OBS."""
+        state = getattr(self.ctx.obs, "state", None)
+        if state is None:
+            return None
+        return {"scene": state.snapshot()["scene"], "seq": getattr(state, "request_seq", None)}
 
     def _no_problem(self, name, what):
         """Fail on the text of a status line that is always there and empty while all is well."""
@@ -704,18 +764,18 @@ class ProducerRole(Surface):
         return {"kind": kind, "n": n}
 
     def act_review_close(self, args):
-        """Close the race review's tab."""
-        self.review_close()
-        return {}
+        """Close the race review's tab; `closed` is false when none was open."""
+        return {"closed": self.review_close()}
 
     def review_close(self):
         tab, self.review = getattr(self, "review", None), None
         if tab is None:
-            return
+            return False
         tab.close()
         rec = getattr(self.ctx, "recorder", None)
         if rec:
             rec.page_closed(f"{self.name}:{self.tabs[0]}")
+        return True
 
     @contextlib.contextmanager
     def on_review(self):
@@ -733,7 +793,7 @@ class ProducerRole(Surface):
 
 @register
 class DirectorRole(LiveColumn, CrewChat, Surface):
-    """The director on the Director Panel: `approve_link` (stint, area), `next`, `scene`
+    """The director on the Director Panel: `approve_link` (stint, area), `schedule_link` (stint, url), `next`, `scene`
     (scene: a program key such as Stint, Split, Standby, Intermission), `graphic` (name, scene, on), `pov` (on), `hud` (field, value), `mode`
     (mode), `start_part`, `end_part`, `red_flag` (on), `show_dashboard` (on), `cue` (text,
     target, level), `chat` (text, name), `play` (media: intro, trailer or outro), `timer`
@@ -775,6 +835,24 @@ class DirectorRole(LiveColumn, CrewChat, Surface):
                       "/submissions/approve", f"APPROVE {stint}")
         self.until(lambda: not self.count(row), f"{stint}: the submission approved")
         return {"stint": stint}
+
+    def act_schedule_link(self, args):
+        """Type a stream link (`url`) into the Schedule area's row of `stint` and press SAVE;
+        the row keeps its streamer and stint. `in_sheet` is false while the link lives only in the relay."""
+        stint, url = stint_label(args.get("stint", "")), str(args.get("url", ""))
+        self.area("schedule")
+        field, save = self.sel("schedule_url", stint=stint), self.sel("schedule_save", stint=stint)
+        try:
+            self.control(field, f"{stint}: stream link")
+        except StepError:
+            raise StepError(f"no Schedule row of {stint!r}") from None
+        self.fill(field, url, f"{stint}: stream link")
+        resp = self.answered(lambda: self.click(save, f"SAVE {stint}"), "/schedule/set", f"SAVE {stint}", "POST")
+        error = (resp.json() or {}).get("error")
+        if error:
+            raise StepError(f"schedule_link: {error}")
+        self.until(lambda: "syncing" not in self._classes(save), f"{stint}: the link saved")
+        return {"stint": stint, "url": url, "in_sheet": "on" not in self._classes(self.sel("schedule_local", stint=stint))}
 
     def act_next(self, args):
         try:
@@ -1080,7 +1158,8 @@ class RaceControlRole(LiveColumn, Surface):
     one), `approve_all` (Approve all waiting), `reject_driver` (name), `correct_driver`
     (name, entry, stint), `compound` (entry, code), `compounds` (code, skip), `race_start`,
     `show_standings` (entry), `final_lap`, `finish`, `red_flag`, `release`,
-    `safety_car` (kind, on), `restart_stint` (next), `restart_tyres` (new), `tyre_stop` (entry, change),
+    `safety_car` (kind, on), `restart_point` (seconds), `restart_swap` (a, b), `crash_answer` (choice),
+    `restart_stint` (next), `restart_tyres` (new), `tyre_stop` (entry, change),
     `end_race` (the frozen standings under the red flag are the result),
     `retire` (entry), `undo_retire` (entry), `rejoin` (entry), `set_name` (entry, name, driver),
     `display` (compound, fuel: the dashboard's Show compound and Show fuel),
@@ -1121,15 +1200,17 @@ class RaceControlRole(LiveColumn, Surface):
             raise StepError(f"{what}: the desk says {text!r}, not {expect!r}")
         return text
 
-    def _press(self, label, route, done, armed=False, key="button"):
-        """Click the desk button `label`; an armed one asks for a second click."""
+    def _press(self, label, route, done, armed=False, key="button", restart=False):
+        """Click the desk button `label`; an armed one asks for a second click. With `restart`
+        the result carries the red flag state the relay answered."""
         button = self.sel(key, label=label)
         before = self._line()
         if armed:
             self.click(button, label)
             self.until(lambda: self.text(button) == DESK["confirm_prefix"] + label, f"{label}: the confirm state")
-        self.answered(lambda: self.click(button, label), self.base + route, label)
-        return {"status": self._status(label, done, before)}
+        resp = self.answered(lambda: self.click(button, label), self.base + route, label)
+        out = {"status": self._status(label, done, before)}
+        return dict(out, race=_restart_state(resp)) if restart else out
 
     def _waiting(self, name):
         """The waiting request of `name` and how many of that name wait."""
@@ -1312,6 +1393,15 @@ class RaceControlRole(LiveColumn, Surface):
         entry, seconds = str(args.get("entry", "")), args.get("seconds", STANDINGS_HOLD_S)
         if type(seconds) not in (int, float) or not 0 < seconds <= HOLD_MAX_S:
             raise StepError(f"show_standings: seconds is a number above 0 and up to {HOLD_MAX_S}, not {seconds!r}")
+        with self._standings(entry) as (tab, rows):
+            with self.timed("wait", f"hold {seconds:g}s", budget=None):
+                self.pg.wait_for_timeout(seconds * 1000)
+        return {"entry": entry, "rows": rows}
+
+    @contextlib.contextmanager
+    def _standings(self, entry):
+        """The tab Show standings opens from the event row of `entry` and its row count,
+        once it lists its rows; closed at the end."""
         self.area("race")
         key, what = self.sel("dc_standings", entry=entry), f"Show standings of {entry}"
         try:
@@ -1331,14 +1421,69 @@ class RaceControlRole(LiveColumn, Surface):
             rec.page_opened(f"{self.name}:{self.tabs[0]}", tab, self.viewport)
         try:
             tab.wait_for_load_state(timeout=CONTROL_MS)
-            rows = self.until(lambda: tab.locator(self.sel("snapshot_rows")).count(), "the frozen standings")
-            with self.timed("wait", f"hold {seconds:g}s", budget=None):
-                self.pg.wait_for_timeout(seconds * 1000)
+            yield tab, self.until(lambda: tab.locator(self.sel("snapshot_rows")).count(), "the frozen standings")
         finally:
             tab.close()
             if rec:
                 rec.page_closed(f"{self.name}:{self.tabs[0]}")
-        return {"entry": entry, "rows": rows}
+
+    def _tab_click(self, tab, key, what):
+        """Click a control of a tab the desk opened: missing, hidden or disabled fails."""
+        loc = tab.locator(self.sel(key)).first
+        try:
+            loc.wait_for(state="visible", timeout=CONTROL_MS)
+        except Exception:
+            raise StepError(f"{what}: the control is missing or hidden ({self.sel(key)})") from None
+        if not loc.is_enabled():
+            raise StepError(f"{what}: the control is disabled ({self.sel(key)})")
+        loc.click(timeout=CONTROL_MS)
+
+    @staticmethod
+    def _receipt(note):
+        """The snapshot page's note once it answers a pick: its receipt or an error, not an older hint."""
+        text = " ".join(note.inner_text().split())
+        return text if text.startswith("Restart point set") or "err" in (note.get_attribute("class") or "").split() else ""
+
+    def act_restart_point(self, args):
+        """Set the red flag's restart point: Show standings on the RED FLAG event row,
+        `seconds` before the lobby went silent (one of the row's choices, default 10), then
+        Use for restart and Confirm on the frozen standings. Returns the relay's red flag state."""
+        seconds = args.get("seconds", 10)
+        self.area("race")
+        before = self.text(self.sel("restart_point"))
+        self.choose(self.sel("event_offset", entry=DESK["flag_event"]), "Seconds before the last packet", value=seconds)
+        with self._standings(DESK["flag_event"]) as (tab, rows):
+            self._tab_click(tab, "snapshot_use", "Use for restart")
+            self.until(tab.locator(self.sel("snapshot_ask")).first.is_visible, "the restart point's confirm question")
+            resp = self.answered(lambda: self._tab_click(tab, "snapshot_yes", "Confirm"),
+                                 self.base + "/drivers/race/restart-point", "Use for restart", "POST", page=tab)
+            note = tab.locator(self.sel("snapshot_note")).first
+            text = self.until(lambda: self._receipt(note), "the restart point's receipt")
+            if "err" in (note.get_attribute("class") or "").split():
+                raise StepError(f"restart_point: {text}")
+            race = _restart_state(resp)     # a closed tab's answer has no body left
+        # The desk holds the order's old revision until its next poll, a swap before that answers 409.
+        self.until(lambda: self.text(self.sel("restart_point")) not in ("", before, DESK["restart_at_flag"]),
+                   "the new restart point on the desk")
+        return {"rows": rows, "note": text, "race": race}
+
+    def act_restart_swap(self, args):
+        """Swap two held cars (`a`, `b`) in the Race area's restart order under the red flag."""
+        a, b = str(args.get("a", "")), str(args.get("b", ""))
+        self.area("race")
+        self.choose(self.sel("select", label=DESK["swap_first"]), "First car to swap", value=a)
+        self.choose(self.sel("select", label=DESK["swap_second"]), "Second car to swap", value=b)
+        return self._press(DESK["swap"], "/drivers/race/restart-order", f"{a} and {b} swapped", armed=True, restart=True)
+
+    def act_crash_answer(self, args):
+        """Answer the question a RED FLAG after the restart began asks: `choice` new (a new
+        crash) or repeat (the same restart again)."""
+        choice = args.get("choice")
+        if choice not in ("new", "repeat"):
+            raise StepError(f"crash_answer: choice is new or repeat, not {choice!r}")
+        label, done = (DESK["crash_new"], "New crash: the race is held") if choice == "new" else \
+            (DESK["crash_repeat"], "Same restart again: every car back on its restart place")
+        return self._press(label, "/drivers/race/red-flag-answer", done, armed=True, restart=True)
 
     def act_final_lap(self, args):
         return self._press(DESK["final_lap"], "/drivers/race/final-lap", "Final lap")
@@ -1721,7 +1866,7 @@ class CommentatorRole(LiveColumn, CrewChat, Surface):
     def act_submit_link(self, args):
         url, stint = str(args.get("url", "")), stint_label(args.get("stint", ""))
         self.area("stint")
-        self.choose(self.sel("stint"), "Your stint", label=stint)
+        self.choose(self.sel("stint"), "Your stint", value=stint)   # the label gains "(replace)" on a row with a link
         self.fill(self.sel("url"), url, "stream link")
         resp = self.answered(lambda: self.click(self.sel("submit"), "Submit for approval"),
                              "/cockpit/submit", "Submit for approval")

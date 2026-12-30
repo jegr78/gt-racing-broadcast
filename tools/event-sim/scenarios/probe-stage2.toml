@@ -357,5 +357,9 @@ id = "stop_event"
 at = "after:report"
 role = "producer"
 do = "stop_event"
-expect = ["not relay.up"]
+expect = ["not relay.up", "result('stop_event').report", "result('stop_event').report_sent",
+          "result('stop_event').review", "not result('stop_event').relay_pid",
+          "not result('stop_event').invite", "not result('stop_event').timing",
+          "result('stop_event').feeds_released == ['Feed A', 'Feed B', 'Feed POV']",
+          "result('stop_event').scene_kept"]
 timeout = "30s"

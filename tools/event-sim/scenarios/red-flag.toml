@@ -218,7 +218,7 @@ args = { entry = "${stint2_gaps.entries.3.entry}" }
 expect = ["row(race.entries, 'entry', result('stint2_gaps').entries[3].entry).status == 'dc'"]
 timeout = "15s"
 
-# A recorded moment before the crash, the restart point Race Control picks below.
+# A recorded moment before the crash: the restart point picked below lies near it.
 [[step]]
 id = "pick_moment"
 at = "after:dc_confirm+2s"
@@ -286,35 +286,49 @@ expect = ["row(result('flag_event').events, 'kind', 'red_flag').crash == result(
           "row(result('flag_event').events, 'entry', result('stint2_gaps').entries[3].entry).state == 'confirmed'"]
 timeout = "10s"
 
-# Race Control picks the restart point: every held car goes back to that moment.
+# Race Control picks the restart point on the frozen standings of 5 s before the lobby went
+# silent: every held car goes back to that moment.
 [[step]]
 id = "pick"
 at = "after:flag_event"
-role = "api"
-do = "post"
-args = { path = "/console/race-control/drivers/race/restart-point", as = "Sim Race Control", json = { time = "${pick_moment.span.1}", crash = "${frozen.restart.crash}" } }
-expect = ["result('pick').race.restart.point_wall - result('pick_moment').span[1] < 0.5",
-          "result('pick').race.restart.point_wall - result('pick_moment').span[1] > -0.5",
+role = "race_control"
+do = "restart_point"
+args = { seconds = 5 }
+expect = ["row(result('flag_event').events, 'kind', 'red_flag').last_packet - result('pick').race.restart.point_wall > 3",
+          "row(result('flag_event').events, 'kind', 'red_flag').last_packet - result('pick').race.restart.point_wall < 7",
+          "result('pick').race.restart.point_wall > result('pick_moment').span[1] - 5",
           "result('pick').race.restart.point_by != None",
+          "result('pick').race.restart.crash == result('frozen').restart.crash",
           "result('pick').race.restart.places[3].dc"]
+timeout = "10s"
 
 # Race Control swaps the DC car with the car ahead; the table follows the hand order.
 [[step]]
 id = "swap"
 at = "after:pick"
-role = "api"
-do = "post"
-args = { path = "/console/race-control/drivers/race/restart-order", as = "Sim Race Control", json = { order = ["${pick.race.restart.places.0.entry}", "${pick.race.restart.places.1.entry}", "${pick.race.restart.places.3.entry}", "${pick.race.restart.places.2.entry}"], rev = "${pick.race.restart.rev}", crash = "${pick.race.restart.crash}" } }
+role = "race_control"
+do = "restart_swap"
+args = { a = "${pick.race.restart.places.3.entry}", b = "${pick.race.restart.places.2.entry}" }
 expect = ["result('swap').race.restart.places[2].entry == result('pick').race.restart.places[3].entry",
           "result('swap').race.restart.places[2].dc",
           "pluck(race.entries, 'entry')[2] == result('pick').race.restart.places[3].entry"]
 timeout = "10s"
 shot = { name = "restart-order", role = "race_control" }
 
+# Race Control keeps the tyre sets for this restart, where a new set is the default.
+[[step]]
+id = "same_tyres"
+at = "after:swap"
+role = "race_control"
+do = "restart_tyres"
+args = { new = false }
+expect = ["not race.tyre_restart.new", "race.tyre_restart.crash == result('frozen').restart.crash"]
+timeout = "10s"
+
 # The producer restarts the relay under the red flag: the crash comes back as it was.
 [[step]]
 id = "relay_restart"
-at = "after:swap"
+at = "after:same_tyres"
 role = "producer"
 do = "relay_restart"
 expect = ["relay.up"]
@@ -327,6 +341,7 @@ role = "api"
 do = "get"
 args = { path = "/drivers/race" }
 expect = ["race.red_flag",
+          "not race.tyre_restart.new",
           "race.restart.crash == result('swap').race.restart.crash",
           "race.restart.rev == result('swap').race.restart.rev",
           "race.restart.point_by == result('swap').race.restart.point_by",
@@ -431,9 +446,9 @@ shot = { name = "crash-question", role = "race_control" }
 [[step]]
 id = "answer_new"
 at = "after:red_flag_2+2s"
-role = "api"
-do = "post"
-args = { path = "/console/race-control/drivers/race/red-flag-answer", as = "Sim Race Control", json = { choice = "new", crash = "${frozen.restart.crash}" } }
+role = "race_control"
+do = "crash_answer"
+args = { choice = "new" }
 expect = ["result('answer_new').race.red_flag",
           "result('answer_new').race.crash_question == None",
           "result('answer_new').race.restart.crash == result('frozen').restart.crash + 1"]
@@ -541,9 +556,9 @@ timeout = "20s"
 [[step]]
 id = "answer_repeat"
 at = "after:red_flag_3+2s"
-role = "api"
-do = "post"
-args = { path = "/console/race-control/drivers/race/red-flag-answer", as = "Sim Race Control", json = { choice = "repeat", crash = "${answer_new.race.restart.crash}" } }
+role = "race_control"
+do = "crash_answer"
+args = { choice = "repeat" }
 expect = ["result('answer_repeat').race.red_flag",
           "result('answer_repeat').race.restart.crash == result('answer_new').race.restart.crash"]
 
@@ -699,5 +714,9 @@ id = "stop_event"
 at = "after:chequered"
 role = "producer"
 do = "stop_event"
-expect = ["not relay.up"]
+expect = ["not relay.up", "result('stop_event').report", "result('stop_event').report_sent",
+          "result('stop_event').review", "not result('stop_event').relay_pid",
+          "not result('stop_event').invite", "not result('stop_event').timing",
+          "result('stop_event').feeds_released == ['Feed A', 'Feed B', 'Feed POV']",
+          "result('stop_event').scene_kept"]
 timeout = "30s"

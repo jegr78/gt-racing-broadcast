@@ -1,8 +1,10 @@
-# The on-air stream fails twice, which is a test of the mechanics and no crew procedure.
+# The on-air stream fails three times, which is a test of the mechanics and no crew procedure.
 # Comms 1's stream goes offline: the relay raises the Standby Cover by itself, and lowers it
-# once the same stream is back. Then it ends for good and the running stint gets another
-# commentator's link: Feed A plays it after a reload, still on stint 1. NEXT goes on to stint 2.
-description = "The on-air stream fails and comes back, then fails for good and a new link takes over the running stint."
+# once the same stream is back. Then it ends and Comms 1 submits the link of a new stream in
+# the cockpit, which the director approves. That one ends too and the director types another
+# commentator's link into the Schedule row. Feed A plays each new link after a reload, still
+# on stint 1. NEXT goes on to stint 2.
+description = "The on-air stream fails and comes back, then twice for good: a link from the cockpit, then one the director types."
 max_minutes = 12
 
 [event]
@@ -109,9 +111,68 @@ expect = ["relay.status.auto_cover_active",
           "'comms1' not in obs.program_channels"]
 timeout = "2m"
 
+# Comms 1 starts a new stream and submits its link for the running stint in the cockpit.
+[[step]]
+id = "new_stream"
+at = "after:covered_again"
+role = "stream"
+do = "channel"
+args = { name = "comms1b", stint = 1, commentator = "Comms 1" }
+
+[[step]]
+id = "submit"
+at = "after:new_stream"
+role = "commentator:Comms 1"
+do = "submit_link"
+args = { url = "sim://comms1b", stint = 1 }
+expect = ["webhook.count('submission') == 1",
+          "page('commentator:Comms 1').pending != ''",
+          "sheet.schedule[0].url == 'sim://comms1'"]
+
+[[step]]
+id = "approve"
+at = "after:submit"
+role = "director"
+do = "approve_link"
+args = { stint = 1, area = "schedule" }
+expect = ["sheet.schedule[0].url == 'sim://comms1b'",
+          "webhook.count('stream link approved') == 1"]
+timeout = "30s"
+
+[[step]]
+id = "reload"
+at = "after:approve"
+role = "api"
+do = "get"
+args = { path = "/reload/A" }
+expect = ["'comms1b' in obs.program_channels",
+          "relay.status.live.stint == 1",
+          "not relay.status.auto_cover_active",
+          "not obs.shown('Stint', 'Standby Cover')"]
+timeout = "2m"
+
+[[step]]
+id = "lost_third"
+at = "after:reload+10s"
+role = "stream"
+do = "channel"
+args = { name = "comms1b", status = "ended" }
+
+[[step]]
+id = "covered_third"
+at = "after:lost_third"
+role = "api"
+do = "get"
+args = { path = "/status" }
+expect = ["relay.status.auto_cover_active",
+          "obs.shown('Stint', 'Standby Cover')",
+          "'comms1b' not in obs.program_channels"]
+timeout = "2m"
+
+# Another commentator streams instead: the director types that link into the Schedule row.
 [[step]]
 id = "new_channel"
-at = "after:covered_again"
+at = "after:covered_third"
 role = "stream"
 do = "channel"
 args = { name = "standin", stint = 1, commentator = "Stand-in" }
@@ -119,14 +180,16 @@ args = { name = "standin", stint = 1, commentator = "Stand-in" }
 [[step]]
 id = "new_link"
 at = "after:new_channel"
-role = "api"
-do = "post"
-args = { path = "/schedule/set", json = { row = 2, url = "sim://standin" } }
-expect = ["sheet.schedule[0].url == 'sim://standin'"]
+role = "director"
+do = "schedule_link"
+args = { stint = 1, url = "sim://standin" }
+expect = ["sheet.schedule[0].url == 'sim://standin'",
+          "sheet.schedule[0].streamer == 'Comms 1'",
+          "result('new_link').in_sheet"]
 timeout = "30s"
 
 [[step]]
-id = "reload"
+id = "reload_typed"
 at = "after:new_link"
 role = "api"
 do = "get"
@@ -139,7 +202,7 @@ timeout = "2m"
 
 [[step]]
 id = "warm_b"
-at = "after:reload"
+at = "after:reload_typed"
 role = "director"
 do = "view"
 args = { area = "handover" }
@@ -161,5 +224,9 @@ id = "stop_event"
 at = "after:next2"
 role = "producer"
 do = "stop_event"
-expect = ["not relay.up"]
+expect = ["not relay.up", "result('stop_event').report", "result('stop_event').report_sent",
+          "not result('stop_event').review", "not result('stop_event').relay_pid",
+          "not result('stop_event').invite", "not result('stop_event').timing",
+          "result('stop_event').feeds_released == ['Feed A', 'Feed B', 'Feed POV']",
+          "result('stop_event').scene_kept"]
 timeout = "30s"

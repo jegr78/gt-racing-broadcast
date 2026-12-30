@@ -431,6 +431,36 @@ def t_auto_report_window_uses_part_boundaries_and_honors_explicit_limits():
             assert all(event['ts'] <= base+200 for event in explicit['report']['broadcast_timeline'])
 
 
+def t_a_broadcast_between_two_health_samples_still_gets_its_report():
+    from unittest import mock
+    for stamps in ((100, 130), (130,)):
+        with tempfile.TemporaryDirectory() as directory:
+            db = os.path.join(directory, 'health-history.db')
+            conn = hs.open_db(db)
+            hs.migrate(conn)
+            for stamp in stamps:
+                hs.record(conn, {'ts': stamp, 'health_level': 'green', 'health_reasons': [],
+                                 'feed_a_down': 0, 'feed_b_down': 0, 'live_stint': 1}, 'periodic')
+            hs.record_event(conn, 110, 'part_start')
+            hs.record_event(conn, 119, 'part_end')
+            conn.close()
+            with mock.patch.object(rc, '_health_db_path', return_value=db), \
+                 mock.patch.object(rc, '_runtime_dir', return_value=directory), \
+                 mock.patch.object(rc, '_read_session_start', return_value=95), \
+                 mock.patch.object(rc, '_report_name_map', return_value={1: 'Alice'}), \
+                 mock.patch.object(rc, '_report_event_title', return_value='Q'), \
+                 mock.patch.object(rc, '_profile_has_telemetry', return_value=False):
+                result = rc._build_report_file()
+                assert result['window'] == (min(110, *stamps), max(119, *stamps)), (stamps, result['window'])
+                assert result['report']['header']['on_air_s'] == 9, (stamps, result['report']['header'])
+                try:
+                    rc._build_report_file(frm=105, to=125)
+                except ValueError:
+                    pass  # refused as asked
+                else:
+                    raise AssertionError("an asked window without a sample is still refused")
+
+
 def t_report_finds_the_start_just_before_the_first_health_sample():
     from unittest import mock
     with tempfile.TemporaryDirectory() as directory:

@@ -1,6 +1,6 @@
 # Quick: a short event of three stints in three lobbies, one commentator each, in well
 # under 20 minutes. Start event, then qualifying mode: Comms 1 is on air on the Qualifying row and
-# Race Control enters two laps with Add lap; the public timing ranks them. The director
+# Race Control enters two laps with Add lap and a time with Set time; the public timing ranks them. The director
 # switches to race mode, the drivers of all three stints register and Race Control
 # approves them. Stint 1: a car disconnects, Race Control confirms the DC and marks the
 # rejoin. Both stint changes swap every driver in a new lobby, the DC car rejoins late in
@@ -103,15 +103,24 @@ role = "race_control"
 do = "add_lap"
 args = { entry = "Apex Works #11", time = "1:44.208" }
 
+[[step]]
+id = "quali_time"
+at = "after:quali_lap2"
+role = "race_control"
+do = "set_time"
+args = { entry = "Cedar Motorsport #33", time = "1:46.000" }
+expect = ["row(race.qualifying, 'entry', 'Cedar Motorsport #33').best_ms == 106000"]
+timeout = "15s"
+
 # The public timing shows it after its 30 s delay, so the read and the step wait 45 s.
 [[step]]
 id = "quali_timing"
-at = "after:quali_lap2"
+at = "after:quali_time"
 role = "viewer"
 do = "read"
-args = { cars = 2, timeout = 45 }
-expect = ["page('viewer').cars >= 2", "'Apex Works' in page('viewer').rows[0]",
-          "'Blue Harbor' in page('viewer').rows[1]"]
+args = { cars = 3, timeout = 45 }
+expect = ["page('viewer').cars >= 3", "'Apex Works' in page('viewer').rows[0]",
+          "'Blue Harbor' in page('viewer').rows[1]", "'Cedar' in page('viewer').rows[2]"]
 timeout = "45s"
 shot = "quick-quali-timing"
 
@@ -174,13 +183,24 @@ expect = ["row(race.entries, 'entry', 'Cedar Motorsport #33').status == 'no_data
           "row(relay.get('/drivers/race/recording').events, 'entry', 'Cedar Motorsport #33').state == 'suspected'"]
 timeout = "20s"
 
+# The public timing runs 30 s behind, so the read waits up to 45 s.
+[[step]]
+id = "viewer_open"
+at = "after:drop"
+role = "viewer"
+do = "read"
+args = { cars = 4, timeout = 45 }
+expect = ["result('viewer_open').cars == 4"]
+timeout = "45s"
+
 [[step]]
 id = "confirm_dc"
-at = "after:drop"
+at = "after:viewer_open"
 role = "race_control"
 do = "confirm_dc"
 args = { entry = "Cedar Motorsport #33" }
 expect = ["row(race.entries, 'entry', 'Cedar Motorsport #33').status == 'dc'",
+          "row(race.entries, 'entry', 'Cedar Motorsport #33').pit_stops == 1",
           "row(relay.get('/drivers/race/recording').events, 'entry', 'Cedar Motorsport #33').state == 'confirmed'"]
 timeout = "15s"
 shot = "dc-confirmed-desk"
@@ -372,5 +392,9 @@ id = "stop_event"
 at = "after:chequered"
 role = "producer"
 do = "stop_event"
-expect = ["not relay.up"]
+expect = ["not relay.up", "result('stop_event').report", "result('stop_event').report_sent",
+          "result('stop_event').review", "not result('stop_event').relay_pid",
+          "not result('stop_event').invite", "not result('stop_event').timing",
+          "result('stop_event').feeds_released == ['Feed A', 'Feed B', 'Feed POV']",
+          "result('stop_event').scene_kept"]
 timeout = "30s"

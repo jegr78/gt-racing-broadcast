@@ -36,8 +36,8 @@ tools/event-sim/
   engine.py             clock, step runner, checks, report
   roles/                one driver per role (Playwright pages or API)
   fakes/                sheet simulator, webhook sink, stream stub, stateful obs-sim
-  scenarios/quick.toml, full.toml, multiclass.toml, late-link.toml, dc-rejoin.toml,
-            relay-crash.toml, red-flag.toml
+  scenarios/quick.toml, full.toml, multiclass.toml, late-link.toml, relay-crash.toml,
+            red-flag.toml
 .github/workflows/event-sim.yml
 ```
 
@@ -155,14 +155,14 @@ do = "final_lap"
   back a later one. A trigger that never fires within the step's `wait` fails it.
 - Steps may name a screenshot (`shot = "dc-tower-1"`, with a role and an optional element),
   which lands in `shots/` under that name.
-- Every bundled scenario runs three stints, each in its own GT7 lobby, with one
-  commentator per stint (Comms 1, 2, 3). The commentator changes only at a stint change,
-  never within a stint.
+- Each scenario sets its stint count and its commentators in `[event]`; every stint runs
+  in its own GT7 lobby. The commentator changes only at a stint change, never within a
+  stint.
 - The bundled scenarios: `quick` (under 20 minutes: approval, a short qualifying with Add
   lap, three short stints with driver swaps at both stint changes, one DC, final lap in
   the third lobby, finish, stop), `full` (the run 10 event in real time, extended to
   three stints), `multiclass` (Hypercar and GT3), and the failure scenarios
-  `late-link`, `dc-rejoin`, `relay-crash` (kill the relay, plain Start event, codes and
+  `late-link`, `relay-crash` (kill the relay, plain Start event, codes and
   stint resumed) and `red-flag` (keep restart). v2 adds `feed-drop` and `takeover`.
   `gt7-cases` plays GT7 behaviours the race events do not show: a race loading from the grid
   on a sender's dashboard and a start line past the finish line.
@@ -223,5 +223,5 @@ One epic with a sub-issue per pull request:
 4. Stream stub.
 5. Scenario engine and report.
 6. Role drivers.
-7. Bundled scenarios (quick, full, multiclass, late-link, dc-rejoin, relay-crash, red-flag).
+7. Bundled scenarios (quick, full, multiclass, late-link, relay-crash, red-flag).
 8. `event-sim.yml` workflow.

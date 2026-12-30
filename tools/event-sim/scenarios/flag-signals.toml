@@ -99,10 +99,10 @@ timeout = "3m"
 [[step]]
 id = "chip"
 at = "after:lap2"
-role = "api"
-do = "post"
-args = { service = "ui", path = "/api/flag-signals", json = { expectedProfile = "demo", on_air = "chip" } }
-expect = ["result('chip').ok"]
+role = "producer"
+do = "flag_signals"
+args = { on_air = "chip" }
+expect = ["result('chip').on_air == 'chip'"]
 
 [[step]]
 id = "sc_chip"
@@ -129,10 +129,10 @@ timeout = "20s"
 [[step]]
 id = "graphic"
 at = "after:sc_chip_in"
-role = "api"
-do = "post"
-args = { service = "ui", path = "/api/flag-signals", json = { expectedProfile = "demo", on_air = "graphic" } }
-expect = ["result('graphic').ok"]
+role = "producer"
+do = "flag_signals"
+args = { on_air = "graphic" }
+expect = ["result('graphic').on_air == 'graphic'"]
 
 [[step]]
 id = "vsc_graphic"
@@ -160,10 +160,10 @@ timeout = "20s"
 [[step]]
 id = "both"
 at = "after:vsc_graphic_in"
-role = "api"
-do = "post"
-args = { service = "ui", path = "/api/flag-signals", json = { expectedProfile = "demo", on_air = "both" } }
-expect = ["result('both').ok"]
+role = "producer"
+do = "flag_signals"
+args = { on_air = "both" }
+expect = ["result('both').on_air == 'both'"]
 
 [[step]]
 id = "sc_both"
@@ -191,10 +191,10 @@ timeout = "20s"
 [[step]]
 id = "off"
 at = "after:sc_both_in"
-role = "api"
-do = "post"
-args = { service = "ui", path = "/api/flag-signals", json = { expectedProfile = "demo", on_air = "off" } }
-expect = ["result('off').ok"]
+role = "producer"
+do = "flag_signals"
+args = { on_air = "off" }
+expect = ["result('off').on_air == 'off'"]
 
 [[step]]
 id = "vsc_off"
@@ -220,10 +220,10 @@ timeout = "20s"
 [[step]]
 id = "both_again"
 at = "after:vsc_off_in"
-role = "api"
-do = "post"
-args = { service = "ui", path = "/api/flag-signals", json = { expectedProfile = "demo", on_air = "both" } }
-expect = ["result('both_again').ok"]
+role = "producer"
+do = "flag_signals"
+args = { on_air = "both" }
+expect = ["result('both_again').on_air == 'both'"]
 
 [[step]]
 id = "still_racing"
@@ -256,5 +256,9 @@ id = "stop_event"
 at = "after:chequered"
 role = "producer"
 do = "stop_event"
-expect = ["not relay.up"]
+expect = ["not relay.up", "result('stop_event').report", "result('stop_event').report_sent",
+          "result('stop_event').review", "not result('stop_event').relay_pid",
+          "not result('stop_event').invite", "not result('stop_event').timing",
+          "result('stop_event').feeds_released == ['Feed A', 'Feed B', 'Feed POV']",
+          "result('stop_event').scene_kept"]
 timeout = "30s"

@@ -811,7 +811,7 @@ class _StopStack:
     def __init__(self, scn, work, **_):
         self.urls, self.token, self.stub, self.event_link = {}, None, None, None
         self.obs = _StopStack.obs_of() if _StopStack.obs_of else None
-        self.kill_relay, self.log_checks, self.stopped = None, None, []
+        self.kill_relay, self.log_checks, self.event_state, self.stopped = None, None, None, []
         self.work = work
         self.track_line, self.track_trace, self.gt7_port = "simulated lap", None, None
         _StopStack.last = self

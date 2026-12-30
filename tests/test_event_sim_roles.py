@@ -384,9 +384,9 @@ def fails(fn, *needles):
 
 # -- every role, every selector ---------------------------------------------------
 def t_the_registry_has_every_party_and_its_actions():
-    want = {"producer": {"open", "close", "hold", "pick_track", "race_settings", "start_event", "stop_event", "relay_restart", "league", "graphics_labels",
+    want = {"producer": {"open", "close", "hold", "pick_track", "race_settings", "flag_signals", "start_event", "stop_event", "relay_restart", "league", "graphics_labels",
                          "report", "race_review", "review_moment", "review_close", "race_setup", "radio_settings", "recordings"},
-            "director": {"open", "close", "hold", "approve_link", "next", "scene", "red_flag",
+            "director": {"open", "close", "hold", "approve_link", "schedule_link", "next", "scene", "red_flag",
                          "show_dashboard", "cue", "chat", "graphic", "pov", "hud", "mode", "start_part",
                          "end_part", "fit", "view", "play", "timer", "timer_key", "live_timing", "league_take",
                          "league_widget", "quali_result", "display", "telemetry", "rec"},
@@ -395,7 +395,7 @@ def t_the_registry_has_every_party_and_its_actions():
                              "release", "retire", "rejoin", "go_time", "go_open", "go_minimize", "estimate", "add_lap", "set_time", "correction",
                              "note", "fit", "confirm_dc", "hand_dc", "withdraw_dc", "early_change", "early_keep", "class_laps", "stint_laps", "view", "reject_driver",
                              "correct_driver", "compound", "compounds", "change_compounds", "race_start", "approve_all",
-                             "show_standings", "restart_stint", "restart_tyres", "tyre_stop", "end_race", "undo_retire", "set_name", "display",
+                             "show_standings", "restart_point", "restart_swap", "crash_answer", "restart_stint", "restart_tyres", "tyre_stop", "end_race", "undo_retire", "set_name", "display",
                              "confirm_advance"},
             "commentator": {"open", "close", "hold", "submit_link", "chat", "fit", "view"},
             "viewer": {"open", "close", "hold", "read", "class_filter"},
@@ -1236,6 +1236,144 @@ def t_start_event_confirms_and_waits_for_the_job():
     assert page.clicks[-3] == '.navitem[data-nav="services"]', "Restart lives in the Relay view"
 
 
+class StopObs:
+    """An OBS stand-in's state for Stop event: a scene, three inputs and a request log."""
+
+    def __init__(self, log=True):
+        self.scene, self.requests = "Stint", [self._set("Feed A")]
+        if log:
+            self.request_seq = 1
+
+    def _set(self, name):
+        return {"seq": len(getattr(self, "requests", ())) + 1, "requestType": "SetInputSettings",
+                "requestData": {"inputName": name}}
+
+    def rebuild(self, *names):
+        self.requests += [self._set(n) for n in names]
+
+    def snapshot(self):
+        feed = {"kind": "ffmpeg_source", "settings": {"input": "http://127.0.0.1:1/feed", "is_local_file": False}}
+        clip = {"kind": "ffmpeg_source", "settings": {"local_file": "/intro.mp4", "is_local_file": True}}
+        return {"scene": self.scene, "inputs": {"Feed A": feed, "Feed B": feed, "Intro Video": clip}}
+
+    def requests_since(self, seq):
+        return [r for r in self.requests if r["seq"] > seq]
+
+
+def stopping(home, obs, stop):
+    """A Control Center whose Stop event runs `stop` before its job answers."""
+    role, page, ctx = producer()
+    ctx._event_state = lambda: json.loads(json.dumps(home))
+    ctx.obs = type("Obs", (), {"state": obs})() if obs is not None else None
+    confirm = page.els["#cmodal-ok"].on_click
+
+    def stopped():
+        stop()
+        confirm()
+    page.els["#cmodal-ok"].on_click = stopped
+    return role
+
+
+def t_stop_event_names_what_the_stop_left_behind():
+    home = {"reports": {"old.html": 1}, "reviews": {}, "relay_pid": True, "invite": True, "timing": True,
+            "report_messages": 1}
+    obs = StopObs()
+
+    def stop():
+        home.update(reports={"old.html": 1, "event.html": 5}, reviews={"race.html": 6}, relay_pid=False,
+                    invite=False, timing=False, report_messages=2)
+        obs.rebuild("Feed B", "Intro Video", "Feed A")
+    assert stopping(home, obs, stop).do("stop_event", {}) == {
+        "job": "done", "report": True, "review": True, "report_sent": True, "relay_pid": False, "invite": False,
+        "timing": False, "scene_kept": True, "feeds_released": ["Feed A", "Feed B"]}, \
+        "a file written, the message sent, the pid and links gone, only the feed inputs rebuilt after the click"
+
+
+def t_stop_event_tells_a_stop_that_left_everything_as_it_was():
+    home = {"reports": {"old.html": 1}, "reviews": {"race.html": 2}, "relay_pid": True, "invite": True,
+            "timing": True, "report_messages": 1}
+    obs = StopObs()
+
+    def stop():
+        obs.scene = "Standby"
+    assert stopping(home, obs, stop).do("stop_event", {}) == {
+        "job": "done", "report": False, "review": False, "report_sent": False, "relay_pid": True, "invite": True,
+        "timing": True, "scene_kept": False, "feeds_released": []}, \
+        "an old file is no new report, an earlier rebuild no release, a changed scene is named"
+    home["reports"] = {"event.html": 1}
+    out = stopping(home, obs, lambda: home.update(reports={"event.html": 2})).do("stop_event", {})
+    assert out["report"], "a report written over one of the same name is a new report"
+
+
+def t_stop_event_at_an_obs_without_a_request_log_names_no_release():
+    home = {"reports": {}, "reviews": {}, "relay_pid": False, "invite": False, "timing": False,
+            "report_messages": 0}
+    out = stopping(home, StopObs(log=False), lambda: None).do("stop_event", {})
+    assert out["scene_kept"] and "feeds_released" not in out, f"a real OBS keeps no request log: {out}"
+    out = stopping(home, None, lambda: None).do("stop_event", {})
+    assert "scene_kept" not in out and out["relay_pid"] is False, f"no OBS, no OBS facts: {out}"
+
+
+def t_the_stack_reads_what_an_event_left_in_the_app_home():
+    with tempfile.TemporaryDirectory() as work:
+        st = stack.Stack.__new__(stack.Stack)
+        st.work, st.profile = work, "demo"
+        st.sink = type("Sink", (), {"count": lambda self, needle: {stack.REPORT_MESSAGE: 2}[needle]})()
+        empty = st.event_state()
+        assert empty == {"reports": {}, "reviews": {}, "relay_pid": False, "invite": False, "timing": False,
+                         "report_messages": 2}, empty
+        runtime = os.path.join(work, "app", "runtime")
+        for folder, name in (("reports", "event.html"), ("reports", "notes.txt"), ("reviews", "race.html")):
+            os.makedirs(os.path.join(runtime, "demo", folder), exist_ok=True)
+            open(os.path.join(runtime, "demo", folder, name), "w").close()
+        open(os.path.join(runtime, "relay.pid"), "w").close()
+        with open(os.path.join(runtime, "demo", stack.EVENT_FILES["invite"]), "w") as fh:
+            json.dump({"id": "abc"}, fh)
+        full = st.event_state()
+        assert sorted(full["reports"]) == ["event.html"] and sorted(full["reviews"]) == ["race.html"], full
+        assert full["relay_pid"] and full["invite"] and not full["timing"], full
+        assert "abc" not in json.dumps(full), "the link id is a credential: only whether it exists"
+
+
+def t_flag_signals_picks_the_choice_on_the_event_profile_view():
+    role, page, _ = producer()
+    stored = {"on_air": "chip"}
+    field = page.add("#prof-flags", options=["chip", "graphic", "both", "off"], value="")
+    page.add("#prof-flags-err", visible=False)
+
+    def view():
+        page.respond("/api/flag-signals", body={"ok": True, **stored})
+        field.value = stored["on_air"]
+    page.add('.navitem[data-nav="profile"]', on_click=view)
+
+    def change():
+        page.respond("/api/flag-signals", body={"ok": True, "on_air": field.value}, method="POST")
+        stored["on_air"] = field.value
+    field.on_change = change
+    assert role.do("flag_signals", {"on_air": "chip"}) == {"on_air": "chip", "kept": True}, \
+        "the choice the profile already holds sends nothing"
+    assert [r.request.method for r in page.responses] == ["GET"], "only the view's own read"
+    assert role.do("flag_signals", {"on_air": "both"}) == {"on_air": "both", "kept": False}
+    assert stored == {"on_air": "both"} and page.responses[-1].request.method == "POST"
+    fails(lambda: role.do("flag_signals", {"on_air": "banner"}), "on_air is one of chip, graphic, both, off")
+
+    def refused():
+        page.respond("/api/flag-signals", body={"ok": False, "error": "another profile is active"}, method="POST")
+        page.add("#prof-flags-err", text="another profile is active")
+    field.on_change = refused
+    fails(lambda: role.do("flag_signals", {"on_air": "off"}), "another profile is active")
+    field.on_change = lambda: None
+    stored["on_air"] = "both"
+    fails(lambda: role.do("flag_signals", {"on_air": "off"}), "sent no request to /api/flag-signals")
+
+
+def t_review_close_closes_the_race_reviews_tab_and_says_whether_one_was_open():
+    role, page, _ = producer()
+    assert role.do("review_close", {}) == {"closed": False}, "no tab open: nothing closed"
+    tab = role.review = Page(page.clock)
+    assert role.do("review_close", {}) == {"closed": True} and tab.closed and role.review is None
+
+
 def t_graphics_labels_refreshes_the_sheet_aliases_without_a_confirmation():
     role, page, ctx = producer()
     page.add('.navitem[data-nav="profile"]')
@@ -1415,6 +1553,31 @@ def t_approve_link_in_the_schedule_area_takes_a_link_the_handover_does_not_list(
     assert row.count == 0, "the action returns once the submission left the pending list"
     assert page.clicks[0] == '.navbtn[data-area="schedule"]', "the director opens the Schedule area first"
     fails(lambda: role.do("approve_link", {"stint": 2, "area": "setup"}), "area is handover or schedule")
+
+
+def t_schedule_link_types_the_link_into_the_stints_row_and_saves_it():
+    role, page, _ = make(party.DirectorRole)
+    page.add('.navbtn[data-area="schedule"]')
+    row = '#schedBody tr:has(select.st option:checked[value="Stint 1"]) '
+    field = page.add(row + "input.u", value="sim://comms1")
+    badge = page.add(row + ".syncbadge", attrs={"class": "syncbadge"})
+    answer = {"ok": True}
+
+    def save():
+        page.respond("/schedule/set", body=answer, method="POST")
+        button.attrs["class"] = "save syncing"
+        page.after(0.6, lambda: button.attrs.update({"class": "save ok"}))
+    button = page.add(row + "button.save", attrs={"class": "save"}, on_click=save)
+    out = role.do("schedule_link", {"stint": 1, "url": "sim://standin"})
+    assert out == {"stint": "Stint 1", "url": "sim://standin", "in_sheet": True}, out
+    assert field.value == "sim://standin" and button.attrs["class"] == "save ok", "typed, saved and synced"
+    assert page.clicks == ['.navbtn[data-area="schedule"]', row + "button.save"], page.clicks
+    badge.attrs["class"] = "syncbadge on"
+    assert role.do("schedule_link", {"stint": 1, "url": "sim://standin"})["in_sheet"] is False, \
+        "IN RELAY: the Sheet write is still open"
+    answer["error"] = "not a stream link"
+    fails(lambda: role.do("schedule_link", {"stint": 1, "url": "nope"}), "not a stream link")
+    fails(lambda: role.do("schedule_link", {"stint": 4, "url": "sim://x"}), "no Schedule row of 'Stint 4'")
 
 
 def t_next_needs_a_serving_feed_and_shows_the_new_stint():
@@ -2168,6 +2331,85 @@ def t_show_standings_opens_the_frozen_standings_of_the_entry_in_a_new_tab():
     assert popup.closed, "a tab that shows nothing is closed too"
 
 
+def restart_button(page, label, route, says, race):
+    """An armed desk button whose route answers the race's red flag state."""
+    key = f'.dd button[data-label="{label}"]'
+    el = page.add(key, text=label)
+
+    def click():
+        if el.text == label:
+            el.text = "Confirm " + label
+            return
+        el.text = label
+        page.respond("/console/race-control" + route, body={"ok": True, "race": dict(race, entries=["hidden"])},
+                     method="POST")
+        status = page.els['.dd .msg.cur[role="status"]']
+        status.text, status.attrs["class"] = says, "msg"
+    el.on_click = click
+    return key
+
+
+def t_restart_point_is_picked_on_the_frozen_standings_of_the_red_flag_row():
+    role, page, _ = desk()
+    offset = page.add('.dd tr:has(div:text-is("RED FLAG")) select[aria-label="Seconds before the last packet"]',
+                      options=["5", "10", "15", "20", "30"])
+    key = '.dd tr:has(div:text-is("RED FLAG")) button[data-label="Show standings"]'
+    popup = Page(page.clock)
+    popup.add("#rows tr", count=4)
+    popup.add("#ask", visible=False)
+    note = popup.add("#note", text="Nearest sample to 20:15:02.", attrs={"class": "note muted"})
+    popup.add("#use", on_click=lambda: setattr(popup.els["#ask"], "visible", True))
+    restart = {"crash": 1, "point_wall": 1790000000.0, "rev": 2}
+    line = page.add(".dd .restart .lapline", text="Restart point: state at RED FLAG")
+
+    def confirm():
+        popup.respond("/console/race-control/drivers/race/restart-point", method="POST",
+                      body={"ok": True, "race": {"red_flag": {"mode": "keep"}, "restart": restart, "lap": 9}})
+        page.after(0.3, lambda: setattr(note, "text", "Restart point set: 20:15:02."))
+        page.after(1.9, lambda: setattr(line, "text", "Restart point: 20:15:02 by race_control:rc"))
+    popup.add("#yes", on_click=confirm)
+    page.add(key, on_click=lambda: role.context.opened.append(popup))
+    began = page.clock()
+    out = role.do("restart_point", {"seconds": 5})
+    assert out == {"rows": 4, "note": "Restart point set: 20:15:02.",
+                   "race": {"red_flag": {"mode": "keep"}, "crash_question": None, "restart": restart}}, out
+    assert offset.value == "5" and popup.clicks == ["#use", "#yes"] and popup.closed, \
+        f"the row's offset, Use for restart, Confirm, then the tab closes: {popup.clicks}"
+    assert not popup.listening, "the tab's response listener is removed"
+    assert page.clock() - began >= 1.9, "the role goes on once the desk shows the new point, its next poll"
+    note.text, note.attrs["class"] = "The restart point is fixed: the restart has begun.", "note err"
+    popup.els["#yes"].on_click = lambda: popup.respond("/console/race-control/drivers/race/restart-point",
+                                                       method="POST", body={"ok": False})
+    fails(lambda: role.do("restart_point", {}), "The restart point is fixed")
+    assert offset.value == "10", "without seconds the row's own choice, 10 s before"
+    popup.els["#use"].enabled = False
+    fails(lambda: role.do("restart_point", {}), "Use for restart", "disabled")
+    fails(lambda: role.do("restart_point", {"seconds": 7}), "no option")
+
+
+def t_restart_swap_and_crash_answer_press_the_desks_armed_buttons():
+    role, page, _ = desk()
+    first = page.add('.dd select[aria-label="First car to swap"]', options=["", "A #1", "B #2"])
+    second = page.add('.dd select[aria-label="Second car to swap"]', options=["", "A #1", "B #2"])
+    race = {"red_flag": {"mode": "keep"}, "crash_question": None, "restart": {"rev": 3, "places": []}}
+    key = restart_button(page, "Swap", "/drivers/race/restart-order", "B #2 and A #1 swapped", race)
+    out = role.do("restart_swap", {"a": "B #2", "b": "A #1"})
+    assert out == {"status": "B #2 and A #1 swapped", "race": race}, f"only the red flag state of the answer: {out}"
+    assert (first.value, second.value) == ("B #2", "A #1") and page.clicks[-2:] == [key, key], \
+        "both cars picked, Swap armed and confirmed"
+    assert page.clicks[0] == '.navbtn[data-area="race"]', "the restart order is in the Race area"
+    fails(lambda: role.do("restart_swap", {"a": "C #3", "b": "A #1"}), "First car to swap", "no option")
+    new = restart_button(page, "New crash", "/drivers/race/red-flag-answer", "New crash: the race is held", race)
+    again = restart_button(page, "Same restart again", "/drivers/race/red-flag-answer",
+                           "Same restart again: every car back on its restart place", race)
+    assert role.do("crash_answer", {"choice": "new"})["race"] == race and page.clicks[-2:] == [new, new]
+    assert role.do("crash_answer", {"choice": "repeat"})["status"].startswith("Same restart again")
+    assert page.clicks[-2:] == [again, again], "each answer is its own armed button"
+    fails(lambda: role.do("crash_answer", {"choice": "both"}), "choice is new or repeat")
+    del page.els[new]
+    fails(lambda: role.do("crash_answer", {"choice": "new"}), "New crash", "missing or hidden")
+
+
 def t_compounds_enters_every_entrys_compound_and_keeps_one_already_set():
     role, page, _ = desk()
     entries = ["A #1", "B #2", "C #3", "D #4"]
@@ -2398,6 +2640,9 @@ def t_a_commentator_submits_a_link_and_gets_the_submission_id():
     assert facts["tally"] == "UP NEXT · Stint 2" and facts["on_air"] is False and "awaiting" in facts["pending"]
     assert facts["timing_rows"] == 3, facts
     fails(lambda: role.do("submit_link", {"url": "sim://x", "stint": "Stint 9"}), "Your stint", "no option")
+    form[0].options = [("Stint 2", "Stint 2 (replace)")]
+    assert role.do("submit_link", {"url": "sim://new", "stint": 2})["stint"] == "Stint 2", \
+        "a row that has a link reads (replace): the stint is picked by its value"
     page.els["#tally"].attrs = {"class": "tally onair"}
     assert role.page()["on_air"] is True
 
@@ -2934,13 +3179,18 @@ def t_race_session_puts_the_cars_on_the_grid_of_the_relays_qualifying_ranking():
         {"entry": "Gone #9", "pos": 3, "best_ms": 62000}, {"entry": teams[1], "pos": 4, "best_ms": None}]}
     saved = drivers.probes.http_json
     drivers.probes.http_json = lambda base, path: (200, race) if path == "/drivers/race" else (404, {})
+    for entry, best in ((teams[0], 61500), (teams[1], 60900), (teams[2], -1)):
+        role.field.car(entry).sender.best_ms = best
     try:
         out = role.do("race_session", {"order": "qualifying"})
         race["mode"] = None
         fails(lambda: role.do("race_session", {"order": "qualifying"}), "not in qualifying mode")
     finally:
         drivers.probes.http_json = saved
-    assert out == {"order": [teams[2], teams[0], teams[1]]}, out
+    assert out["order"] == [teams[2], teams[0], teams[1]], out
+    assert out["best_order"] == [teams[1], teams[0], teams[2]], \
+        f"the cars' own best laps rank them, whatever the relay says, the untimed car last: {out}"
+    assert all(c.sender.best_ms == -1 for c in role.field.cars), "GT7 clears the lap times in the new session"
     assert [c.entry for c in role.field.cars] == out["order"] and all(c.mode == "grid" for c in role.field.cars)
     assert not role.field.flying, "GT7's race session starts standing"
     assert role.do("race_session", {"order": [teams[0], teams[1], teams[2]]})["order"] == [teams[0], teams[1], teams[2]]
@@ -2956,7 +3206,7 @@ def t_race_session_lines_the_cars_up_on_the_relays_starting_grid():
     drivers.probes.http_json = lambda base, path: (200, race) if path == "/drivers/race" else (404, {})
     try:
         out = role.do("race_session", {"order": "grid"})
-        assert out == {"order": [c, a, b]}, f"the grid first, a car it lacks behind: {out}"
+        assert out["order"] == [c, a, b], f"the grid first, a car it lacks behind: {out}"
         assert [car.entry for car in role.field.cars] == out["order"] and all(car.mode == "grid" for car in role.field.cars)
         race["grid"] = {"source": "none", "order": [a, b, c]}
         fails(lambda: role.do("race_session", {"order": "grid"}), "no starting grid from qualifying", "'none'")
@@ -3524,7 +3774,7 @@ def t_the_takeover_scenario_plays_the_approved_flow():
     assert all(s.expect for s in loaded.steps if s.role == "api"), "every probe step asserts something"
 
 
-EVENT_SCENARIOS = ("quick", "full", "multiclass", "late-link", "dc-rejoin", "hand-dc", "relay-crash", "red-flag")
+EVENT_SCENARIOS = ("quick", "full", "multiclass", "late-link", "hand-dc", "relay-crash", "red-flag")
 
 
 def t_the_bundled_events_run_three_lobbies_and_check_each_commentator_on_program():
@@ -3925,7 +4175,7 @@ def t_the_full_scenario_plays_the_sixteen_chapters_of_the_storyboard():
     at = {s.id: s.index for s in steps}
     assert [s.chapter for s in steps if s.chapter] == FULL_CHAPTERS, [s.chapter for s in steps if s.chapter]
     quiet = [s.id for s in steps if (REG[scenario.role_kind(s.role)].recorded or scenario.role_kind(s.role) == "drivers")
-             and s.do not in ("open", "close", "view") and not s.caption]
+             and s.do not in ("open", "close", "view", "review_close") and not s.caption]
     assert quiet == [], f"every party step the film shows has a caption: {quiet}"
     assert all(s.caption for s in steps if s.chapter), "each chapter opens on a captioned step"
 
@@ -3954,13 +4204,15 @@ def t_the_full_scenario_plays_the_sixteen_chapters_of_the_storyboard():
     assert steps[off].do == "end_part" and "not relay.up" in steps[off].expect, \
         "the director's end of the last Part ends the race event"
     ending = steps[off + 1:]
-    assert [s.do for s in ending] == ["hold", "report", "race_review"] + ["review_moment"] * 5 \
-        and all(s.role == "producer" and s.caption for s in ending), \
+    assert [s.do for s in ending] == ["hold", "report", "race_review"] + ["review_moment"] * 5 + ["review_close"] \
+        and all(s.role == "producer" and s.caption for s in ending[:-1]), \
         "after the event the producer shows the report Stop event wrote and opens the race review's moments"
+    assert ending[-1].expect == ["result('review_close').closed"] and not ending[-1].caption, \
+        "the review's tab closes last, with no caption of its own"
     back = steps[off - 1]
     assert (back.role, back.do, back.caption) == ("producer", "open", None) and steps[off - 2].id == "outro", \
         "the Control Center loads while the outro plays, so After the race opens on it"
-    assert [s.args.get("kind") for s in ending[3:]] == ["start", "pit", "dc", "red_flag", "final_lap"], \
+    assert [s.args.get("kind") for s in ending[3:-1]] == ["start", "pit", "dc", "red_flag", "final_lap"], \
         "the review shows the start, a pit stop, a DC, the red flag and the final lap"
     race_on_air = [s for s in steps if s.do == "scene" and s.args.get("scene") == "Stint"][1]
     assert plays[1][1] < race_on_air.index and plays[2][1] > at["final_lap"] and plays[2][1] < at["off_air"], \

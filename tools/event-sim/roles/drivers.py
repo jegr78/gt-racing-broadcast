@@ -326,7 +326,8 @@ class DriversRole(Role):
         on a new grid in `order`, 'qualifying' (the relay's qualifying ranking, which GT7 keeps
         as its own result; the relay must still be in qualifying mode, else the moving cars
         would start its race), 'grid' (the relay's starting grid from the qualifying result)
-        or a list of entries, and waits for `start`, which is standing."""
+        or a list of entries, and waits for `start`, which is standing. `best_order` is the
+        ranking by the laps the cars drove themselves, read before GT7 clears them."""
         order = args.get("order", "qualifying")
         if order == "qualifying":
             try:
@@ -346,8 +347,9 @@ class DriversRole(Role):
             entries = [self._entry(e) for e in order]
         else:
             raise StepError("race_session order is 'qualifying', 'grid' or a list of entries")
+        best = self._do(self._field().best_order, "rank the best laps")
         self._do(lambda: self._field().race_session(entries), "the race session")
-        return {"order": [c.entry for c in self._field().cars]}
+        return {"order": [c.entry for c in self._field().cars], "best_order": best}
 
     def _grid_order(self):
         """The relay's starting grid from the qualifying result, each of its cars in this field."""

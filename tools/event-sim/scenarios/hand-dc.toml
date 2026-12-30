@@ -145,13 +145,36 @@ role = "race_control"
 do = "hand_dc"
 args = { entry = "Cedar Motorsport #33", seconds = 5 }
 expect = ["row(race.entries, 'entry', 'Cedar Motorsport #33').status == 'dc'",
-          "row(race.entries, 'entry', 'Cedar Motorsport #33').estimate.frozen"]
+          "row(race.entries, 'entry', 'Cedar Motorsport #33').estimate.frozen",
+          "row(race.entries, 'entry', 'Cedar Motorsport #33').pit_stops == 1"]
 timeout = "15s"
 shot = "hand-dc-desk"
 
+# Race Control takes the DC back: its pit stop goes with it. Then it records the DC again.
+[[step]]
+id = "withdraw"
+at = "after:hand_dc+3s"
+role = "race_control"
+do = "withdraw_dc"
+args = { entry = "Cedar Motorsport #33" }
+expect = ["row(race.entries, 'entry', 'Cedar Motorsport #33').status != 'dc'",
+          "row(race.entries, 'entry', 'Cedar Motorsport #33').pit_stops == 0"]
+timeout = "15s"
+
+[[step]]
+id = "hand_dc_again"
+at = "after:withdraw+3s"
+role = "race_control"
+do = "hand_dc"
+args = { entry = "Cedar Motorsport #33", seconds = 5 }
+expect = ["row(race.entries, 'entry', 'Cedar Motorsport #33').status == 'dc'",
+          "row(race.entries, 'entry', 'Cedar Motorsport #33').estimate.frozen",
+          "row(race.entries, 'entry', 'Cedar Motorsport #33').pit_stops == 1"]
+timeout = "15s"
+
 [[step]]
 id = "dc_held"
-at = "after:hand_dc"
+at = "after:hand_dc_again"
 role = "api"
 do = "get"
 args = { path = "/drivers/race" }
@@ -342,5 +365,9 @@ id = "stop_event"
 at = "after:chequered"
 role = "producer"
 do = "stop_event"
-expect = ["not relay.up"]
+expect = ["not relay.up", "result('stop_event').report", "result('stop_event').report_sent",
+          "result('stop_event').review", "not result('stop_event').relay_pid",
+          "not result('stop_event').invite", "not result('stop_event').timing",
+          "result('stop_event').feeds_released == ['Feed A', 'Feed B', 'Feed POV']",
+          "result('stop_event').scene_kept"]
 timeout = "30s"
