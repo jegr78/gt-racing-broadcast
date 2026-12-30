@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<title>League service · Onboarding · GT Racing Broadcast</title>
+<link rel="stylesheet" href="vendor/reveal/dist/reveal.css">
+<link rel="stylesheet" href="vendor/reveal/plugin/highlight/monokai.css">
+<link rel="stylesheet" href="assets/deck.css">
+</head>
+<body data-role="producer">
+<div class="reveal"><div class="slides">
+
+<section data-markdown><script type="text/template">
+<span class="role-tag">League service · Onboarding</span>
+# League service and widgets
+The league's own management service gets the live race and the result, and gives back **widgets** for the broadcast.
+
+Optional. Without its two keys nothing changes.
+
+Note: Welcome to the league service onboarding. A league can run its own management service. Racecast sends it the live race state and each race's result, and the service answers with widgets, for example a team score or a championship table. All of this is optional. Without the two keys in the league profile nothing changes.
+</script></section>
+
+<section data-markdown><script type="text/template">
+## What goes out, what comes back
+- `LEAGUE_SERVICE_URL` and `LEAGUE_SERVICE_KEY` in the league profile. Treat the key like a password.
+- While an event is loaded, the relay sends the live race state every two seconds and at once when a position changes.
+- It sends positions, drivers, teams, laps, gaps, pit stops and lap times. Never fuel, tyres or stream links.
+- The service answers with the widget values. It never calls the relay.
+- When a race finishes, the relay sends its result.
+
+[Configuration](https://github.com/jegr78/gt-racing-broadcast/wiki/Configuration)
+
+Note: Two keys in the league profile switch it on, the service U R L and the key the service issued. Treat the key like a password. It is never shown in a status or a log, and it travels with a profile export. While an event is loaded, the relay sends the live race state every two seconds, and at once when a position changes, in race and in qualifying mode. That is positions, drivers and teams as the Sheet roster names them, laps, gaps, pit stops and lap times. Fuel, tyres and stream links never leave the machine. The service answers with the widget values, and it never calls the relay. When a race finishes, the relay sends its result, with the classification, the fastest lap, and the red flags, corrections and confirmed disconnects.
+</script></section>
+
+<section data-markdown><script type="text/template">
+## Load the event
+<div style="display:flex;gap:36px;align-items:flex-start">
+<img src="assets/img/cc-profile-league-service.png" alt="League service section in the Profile view" style="flex:none;width:560px;border-radius:8px">
+<div>
+
+- Control Center → **Profile** → **League service**.
+- Pick the event under **Upcoming**, or enter the reference the service shows.
+- **Load** fetches the event's races and widgets.
+- **Stop event** clears the loaded event.
+
+</div></div>
+
+CLI: `racecast event league REF`, and `racecast event league` alone lists the events.
+
+[Control Center](https://github.com/jegr78/gt-racing-broadcast/wiki/Control-Center)
+
+Note: The producer loads the event in the Control Center's Profile view, in the League service section. When the service lists its events, pick one under Upcoming. Otherwise enter the reference the service shows on its match or event page. Load then fetches the event's races and widgets. On the command line, racecast event league with the reference does the same, and without a reference it lists the events. Stop event clears the loaded event.
+</script></section>
+
+<section data-markdown><script type="text/template">
+## Place the widgets
+<div style="display:flex;gap:36px;align-items:flex-start">
+<img src="assets/img/cc-league-widgets.png" alt="Overlay builder with two league widgets placed" style="flex:none;width:560px;border-radius:8px">
+<div>
+
+- A widget is a **score** with up to eight values or a **table** of ranked rows.
+- **Profile → Overlay Builder → League widgets**, then **Place in this scene**.
+- The canvas shows the service's sample values.
+- Each scene keeps its own placement. **Save**, then **Apply in OBS**.
+
+</div></div>
+
+[League service widgets](https://github.com/jegr78/gt-racing-broadcast/wiki/HUD-Overlays#league-service-widgets)
+
+Note: Loading the event also loads its widgets. A widget is either a score, with up to eight labelled values, or a table of ranked rows with a name and a value. Racecast draws both itself in the scene's look. To put a widget into a scene, open the Overlay Builder in the Profile view, choose League widgets and click Place in this scene. The canvas shows the widget with the sample values the service sent with the event, so the layout works without a running race. Move, resize and restyle it like any other slot, then save and apply in O B S. The H U D, Intermission and the Split H U D each keep their own placement. The driver dashboard has no league widgets.
+</script></section>
+
+<section data-markdown><script type="text/template">
+## Widgets on air
+<div style="display:flex;gap:36px;align-items:flex-start">
+<img src="assets/img/director-panel-league.png" alt="League service card in the Director Panel" style="flex:none;width:520px;border-radius:8px">
+<div>
+
+- The Director Panel's **Race** area shows a **League service** card.
+- Every widget starts hidden. **SHOW** puts it on air, **HIDE** takes it off.
+- 30 seconds without a good answer hide a widget. The card says why.
+- A relay restart or loading the event again hides every widget.
+
+</div></div>
+
+Companion page 3: **LEAGUE WIDGET 1** and **LEAGUE WIDGET 2**.
+
+[Director: League service](https://github.com/jegr78/gt-racing-broadcast/wiki/Director#league-service)
+
+Note: A placed widget stays hidden until the Director shows it. With a league event loaded, the Race area of the Director Panel shows a League service card with the event's widgets. Show puts a widget on air and Hide takes it off. A widget appears only in the scenes where the producer placed it, and only while the service answers. Thirty seconds after the last good answer it hides by itself, and the card says why. A relay restart or loading the event again hides every widget. On the Companion board, League widget one and League widget two on page three switch the first and the second widget of the event's list.
+</script></section>
+
+<section data-markdown><script type="text/template">
+## The result
+- The relay sends the race's result when it finishes. The card shows what the service answered.
+- **SEND AGAIN** sends it once more after a correction.
+- The select is the current race. Only the Director changes it.
+- A second finish on a race with a result waits for a choice: **SEND AGAIN FOR**, **SEND AS** the next race or **DISCARD**.
+- **USE AS RACE RESULTS** copies the service's result graphic over the Race Results graphic. It never goes on air by itself.
+
+[Director: League service](https://github.com/jegr78/gt-racing-broadcast/wiki/Director#league-service)
+
+Note: The same card handles the result. The relay sends the race's result when it finishes, and the card shows what the service answered. Send again sends it once more after a correction and replaces the draft. The select is the current race, and only the Director changes it. Picking a race puts that race's league graphics in their slots and names the next race to send. When the lobby finishes again on a race that already has a result, nothing is sent until the Director chooses. Send again for the current race replaces its draft, Send as the next race sends the finish there, and Discard sends nothing. When the service returns a result graphic, Use as race results copies it over the Race Results graphic, and the Race Results key then puts it on air. The graphic never goes on air by itself.
+</script></section>
+
+<section data-markdown><script type="text/template">
+## Widgets on the timing page
+<div style="display:flex;gap:36px;align-items:flex-start">
+<img src="assets/img/public-timing-league.png" alt="Public live timing with league widgets above the table" style="flex:none;width:300px;max-height:440px;object-fit:cover;object-position:top;border-radius:8px">
+<div>
+
+- **Timing page** in the League service section, or `LEAGUE_WIDGETS_TIMING=1`. Off by default.
+- The public live timing page then shows every widget of the loaded event above the table.
+- It does not follow the Director's on-air switch.
+- Each value has the timing's delay.
+
+</div></div>
+
+[Public live timing](https://github.com/jegr78/gt-racing-broadcast/wiki/Race-Timing#public-live-timing)
+
+Note: The widgets can also appear on the public live timing page. Switch it on with Timing page in the Control Center's League service section, or with the league widgets timing key in the profile. It is off by default. The page then shows every widget of the loaded event above the table, whatever the Director has on air. Each value appears with the same delay as the timing, so the score never shows an overtake before the table does. A timing host deployed before this needs a redeploy to show the widgets.
+</script></section>
+
+<section data-markdown><script type="text/template">
+## Recap
+- Two keys in the profile, then **Load** the event in the Profile view.
+- Place each widget per scene in the Overlay Builder.
+- The Director shows and hides widgets and decides about results.
+- **Timing page** puts the widgets above the public timing table.
+
+Go deeper:
+[Configuration](https://github.com/jegr78/gt-racing-broadcast/wiki/Configuration) ·
+[League service widgets](https://github.com/jegr78/gt-racing-broadcast/wiki/HUD-Overlays#league-service-widgets) ·
+[Director: League service](https://github.com/jegr78/gt-racing-broadcast/wiki/Director#league-service) ·
+[Public live timing](https://github.com/jegr78/gt-racing-broadcast/wiki/Race-Timing#public-live-timing)
+
+Note: To recap. Two keys in the league profile connect the service, and the producer loads the event in the Profile view. The producer places each widget per scene in the Overlay Builder. The Director shows and hides the widgets and decides about results. And Timing page puts the widgets above the public timing table.
+</script></section>
+
+</div></div>
+<script src="vendor/reveal/dist/reveal.js"></script>
+<script src="vendor/reveal/plugin/markdown/markdown.js"></script>
+<script src="vendor/reveal/plugin/highlight/highlight.js"></script>
+<script src="vendor/reveal/plugin/notes/notes.js"></script>
+<script src="assets/deck.js"></script>
+</body>
+</html>

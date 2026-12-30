@@ -85,7 +85,7 @@ exposes these ids:
 | `#chat` | the stream chat |
 | `#race-engineer` | the AI Race Engineer message ([Driver radio](Driver-Radio#hud-slots)) |
 | `#coach` | the AI Coach review |
-| `#tele-panel` and the `#tele-…` slots | the telemetry block of a solo POV profile: `-tyres`, `-delta`, `-pred`, `-fuel`, `-top`, `-clock`, `-avg`, `-dist`, `-car`, `-steer`, with a `-lbl` label slot for pred, fuel, top, avg and dist |
+| `#tele-panel` and the `#tele-…` slots | the telemetry block of a solo POV profile: `-tyres`, `-delta`, `-pred`, `-fuel`, `-top`, `-clock`, `-avg`, `-dist`, `-car`, `-steer`, `-trace`, with a `-lbl` label slot for pred, fuel, top, avg and dist |
 | `#clock` | the race-timer digits (merged into the HUD) |
 | `#pov` | the POV picture-in-picture frame (position + background/border) |
 | `#pov-name` | the POV on-screen name label (free text from the POV tab's `name` column) |
