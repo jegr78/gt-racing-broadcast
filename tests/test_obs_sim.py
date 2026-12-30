@@ -1038,6 +1038,33 @@ def t_relay_helpers_drive_the_sim_over_the_wire():
         sim.stop()
 
 
+def t_an_obs_that_went_away_refuses_clients_and_keeps_its_state():
+    sim = _sim()
+    conn = obs_ws._ObsConn(host="127.0.0.1", port=sim.port, password="")
+    client = RawClient(sim.port)
+    try:
+        assert obs_ws.set_stream(True)[0]
+        assert conn.run(obs_ws.get_current_program_scene)[0], "the persistent session works"
+        sim.set_reachable(False)
+        try:
+            while client.sock.recv(65536):
+                pass  # events from before the cut
+        except ConnectionError:
+            pass  # cut as well; a session left open ends in a timeout, which fails here
+        assert conn.run(obs_ws.get_current_program_scene)[0] is None, "the persistent session cannot come back"
+        ok, note = obs_ws.probe()
+        assert not ok and "not reachable" in note, note
+        snap = obs_sim.fetch(sim.http_url)
+        assert snap["stream"]["active"], "OBS goes on streaming, and the check endpoint answers"
+        sim.set_reachable(True)
+        assert obs_ws.probe()[0] and conn.run(obs_ws.get_current_program_scene)[0] == snap["scene"], \
+            "the same port answers again with the state of before"
+        assert _wait(lambda: not sim.ws_conns - sim.conns), "a closed session is forgotten"
+    finally:
+        client.close()
+        sim.stop()
+
+
 def t_events_reach_subscribers_only():
     sim = _sim()
     quiet = RawClient(sim.port, subs=0)

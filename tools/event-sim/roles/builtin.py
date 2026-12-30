@@ -97,12 +97,64 @@ OPAQUE_WAIT_S = 3.0       # the two pictures are not taken at the same instant: 
 OPAQUE_POLL_S = 0.5
 
 
+def _outage_args(do, args):
+    """The problem with an outage step's args, or None: `down` and `up` take none."""
+    return f"{do} takes no args, not {', '.join(sorted(args))}" if do in ("down", "up") and args else None
+
+
+@register
+class SheetRole(Role):
+    """The Google Sheet's service: `down` makes every tab read and every script call fail
+    with HTTP 503, `up` ends that. The tabs keep their content."""
+    kind = "sheet"
+    DOWN = {"status": 503, "error": "Service Unavailable"}
+
+    @staticmethod
+    def check_args(do, args, ctc):
+        return _outage_args(do, args)
+
+    def _faults(self, rules):
+        try:
+            status, data = probes.http_json(self.ctx.url("sheet"), "/_sim/fail", "POST", rules,
+                                            headers={"Content-Type": "application/json"})
+        except (OSError, http.client.HTTPException) as exc:
+            raise StepError(f"the simulated Sheet: {exc}") from None
+        if status != 200:
+            raise StepError(f"the simulated Sheet: HTTP {status} {expect.short(data)}")
+        return {"failing": [rule["target"] for rule in data["faults"]]}
+
+    def act_down(self, args):
+        return self._faults([{"target": target, **self.DOWN} for target in ("read", "push")])
+
+    def act_up(self, args):
+        return self._faults(None)
+
+
 @register
 class ObsRole(Role):
     """An operator at OBS, the simulated one or the real one of `--obs real`. `request`
     sends any request (`type`, `data`); `scene` switches the program scene; `opaque` checks
-    that a source hides what lies below it on program. Its screenshot is the program."""
+    that a source hides what lies below it on program; `down` and `up` take the simulated
+    OBS's WebSocket away and bring it back while its scenes and outputs go on. Its
+    screenshot is the program."""
     kind = "obs"
+
+    @staticmethod
+    def check_args(do, args, ctc):
+        return _outage_args(do, args)
+
+    def _reachable(self, on):
+        switch = getattr(self._sim(), "set_reachable", None)
+        if switch is None:
+            raise StepError("only the simulated OBS can go away and come back")
+        switch(on)
+        return {"reachable": on}
+
+    def act_down(self, args):
+        return self._reachable(False)
+
+    def act_up(self, args):
+        return self._reachable(True)
 
     def _sim(self):
         if self.ctx.obs is None:

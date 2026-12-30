@@ -798,7 +798,7 @@ class DirectorRole(LiveColumn, CrewChat, Surface):
     (mode), `start_part`, `end_part`, `red_flag` (on), `show_dashboard` (on), `cue` (text,
     target, level), `chat` (text, name), `play` (media: intro, trailer or outro), `timer`
     (duration as H:MM:SS), `timer_key` (key: START, RESET, HIDE or SHOW), `live_timing` (on), `quali_result`
-    (on), `view` (area), `fit`."""
+    (on), `arm` (on, feed), `pov_link` (url, name), `pov_feed` (key: RELOAD or STOP), `view` (area), `fit`."""
     kind = "director"
     vocab_stint_actions = ("approve_link",)   # their `stint` is a label of the Configuration Stints column
     path, ready = "/panel", selectors.READY["DIRECTOR"]
@@ -853,6 +853,72 @@ class DirectorRole(LiveColumn, CrewChat, Surface):
             raise StepError(f"schedule_link: {error}")
         self.until(lambda: "syncing" not in self._classes(save), f"{stint}: the link saved")
         return {"stint": stint, "url": url, "in_sheet": "on" not in self._classes(self.sel("schedule_local", stint=stint))}
+
+    @staticmethod
+    def check_args(do, args, ctc):
+        """The problem with a step's args that the scenario can show before the run, or None."""
+        if do == "arm":
+            if set(args) - {"on", "feed"} or type(args.get("on", True)) is not bool \
+                    or args.get("feed", "A") not in ("A", "B"):
+                return f"arm takes on (true or false) and feed (A or B), not {args!r}"
+        if do == "pov_link" and not (set(args) == {"url", "name"}
+                                     and all(isinstance(v, str) and v.strip() for v in args.values())):
+            return f"pov_link needs url and name, both non-empty, not {args!r}"
+        if do == "pov_feed" and not (set(args) == {"key"} and args["key"] in ("RELOAD", "STOP")):
+            return f"pov_feed: key is RELOAD or STOP, not {args!r}"
+        return None
+
+    def _relay_answer(self, act, route, what, method=None):
+        """Run `act` and return the relay's JSON answer; its `error` fails the step, since the
+        relay refuses these with HTTP 200."""
+        body = self.answered(act, route, what, method).json() or {}
+        if body.get("error"):
+            raise StepError(f"{what}: {body['error']}")
+        return body
+
+    def act_arm(self, args):
+        """Manual arm: ARM (`on`, default true) or STOP of the live column's key, which always
+        works the off-air feed, or with `feed` of that feed's row in the Troubleshoot area.
+        A key that offers the other press fails the step."""
+        on = args.get("on", True)
+        word, offer = ("ARM", "1") if on else ("STOP", "0")
+        if args.get("feed"):
+            feed = args["feed"]
+            self.area("fault")
+            key, lit = self.sel("arm_feed", feed=feed, on=offer), self.sel("arm_feed", feed=feed, on="1")
+            shows = lambda: ("armed" in self._classes(lit)) == on  # noqa: E731
+        else:
+            key = self.sel("arm")
+            self.control(key, "the ARM key")
+            try:
+                self.until(lambda: self.attr(key, "data-on") == offer, f"the ARM key offering {word}", slow=None)
+            except StepError:
+                raise StepError(f"the ARM key reads {self.text(key)!r}, not {word}") from None
+            feed = self.attr(key, "data-feed")
+            shows = lambda: self.attr(key, "data-on") != offer  # noqa: E731
+        what = f"{word} feed {feed}"
+        self._relay_answer(lambda: self.click(key, what), f"/feed/{feed}/{'activate' if on else 'deactivate'}", what)
+        self.until(shows, f"{what} shown")
+        return {"feed": feed, "on": on}
+
+    def act_pov_link(self, args):
+        """Type the driver's stream link and name into the Schedule area's POV row and press
+        SAVE; `in_sheet` is false while they live only in the relay."""
+        self.area("schedule")
+        self.fill(self.sel("pov_name"), args["name"], "POV name")
+        self.fill(self.sel("pov_url"), args["url"], "POV link")
+        save = self.sel("pov_save")
+        self._relay_answer(lambda: self.click(save, "SAVE POV"), "/pov/set", "SAVE POV", "POST")
+        self.until(lambda: "syncing" not in self._classes(save), "the POV row saved")
+        return {"url": args["url"], "name": args["name"], "in_sheet": "on" not in self._classes(self.sel("pov_local"))}
+
+    def act_pov_feed(self, args):
+        """POV RELOAD or POV STOP in the Troubleshoot area's feed keys (`key`)."""
+        self.area("fault")
+        what = f"POV {args['key']}"
+        self._relay_answer(lambda: self.click(self.sel("pov_feed", word=args["key"]), what),
+                           f"/pov/{args['key'].lower()}", what)
+        return {"key": args["key"]}
 
     def act_next(self, args):
         try:
@@ -1111,6 +1177,7 @@ class DirectorRole(LiveColumn, CrewChat, Surface):
                 "up_next": self.text(self.sel("up_next")), "next": self.text(self.sel("next_sub")),
                 "next_ready": bool(self.count(self.sel("next_ready"))),
                 "next_step": self.text(self.sel("next_step")),
+                "banners": self.texts(self.sel("banner")), "health": self.attr(self.sel("health"), "title"),
                 "red_flag": "on" in self._classes(self.sel("red_flag"))}
 
 

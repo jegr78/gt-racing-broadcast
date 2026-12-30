@@ -523,11 +523,15 @@ while the condition holds and disappear on their own when it is resolved:
 |---|---|---|
 | **RELAY UNREACHABLE** (red) | the panel cannot reach the producer's relay: buttons in FEEDS/TIMER will not work | tell the producer (`racecast status` on their side names the problem) |
 | **SHEET SYNC FAILED** (red) | the sheet webhook's Apps Script is outdated, or a HUD field / team write did not reach the sheet (that value falls back to the sheet after 60 s). A Schedule, Qualifying or POV save never raises it: such a save is held in the relay instead (see [Schedule section](#director-panel-schedule-section)). The relay checks the webhook every 30 s and clears the banner as soon as it answers again. | re-try the HUD change once the banner is gone; if it stays, tell the producer (the relay log names each failed `sheet push` and logs `sheet sync recovered` when it clears) |
-| **TIMER SHEET SYNC FAILED** (red) | the race timer's state is not reaching the sheet, a producer handover would not pick up the correct remaining time | tell the producer; details in [Race Timer](Race-Timer) |
+| **TIMER SHEET SYNC FAILED** (red) | the race timer's state is not reaching the sheet, a producer handover would not pick up the correct remaining time. The relay checks the webhook every 30 s and writes the timer again as soon as it answers | tell the producer; details in [Race Timer](Race-Timer) |
 | **FEED A / B / POV DOWN** (red) | that feed lost its live stream | press **RELOAD** for it, or cut to the other feed or Standby |
 | **PING-PONG DESYNC** (red) | the on-air feed is not delivering while the other feed serves stint N | press **Resync to stint N** in the banner |
 | **OBS NOT REACHABLE** (amber) | the relay cannot reach OBS, so NEXT cannot cut by itself | cut with the Companion buttons (see the break-glass fallback below); tell the producer |
 | **COOKIES N H OLD** (amber) | the producer's YouTube cookies are stale while a Schedule, Qualifying or POV source is on YouTube, so the **next handover may fail** (no banner when no feed uses YouTube) | tell the producer: `racecast cookies firefox` on the producer machine |
+
+A Sheet the relay cannot read raises no banner, because everything already read stays in
+use. After 2 minutes the health pill turns yellow with `Sheet not readable for 3 min:
+changes made there do not arrive`. Changes made in the panel still take effect.
 
 One-off action failures (a button press that didn't take) show as short
 toasts in the top-right corner and are also logged in the log box below the

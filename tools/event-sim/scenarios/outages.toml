@@ -1,0 +1,305 @@
+# Three outages while the event streams, a test of the mechanics and no crew procedure. The
+# Google Sheet stops answering: program and HUD keep their last state, the panel names the
+# missing writes, and a link saved meanwhile plays from the relay and reaches the Sheet later.
+# The on-air stream fails for good with auto-failover on: the relay cuts to Intermission and
+# leaves the way back to the director. OBS's WebSocket goes away: the panel says so, the
+# relay's own controls go on, and NEXT cuts again once it is back.
+description = "Sheet, on-air stream (with auto-failover) and OBS fail one after the other while Part 1 streams, and come back."
+max_minutes = 12
+
+[event]
+stints = 2
+cars = 4
+parts = 2
+seed = 7
+driver_telemetry = false
+auto_failover = true
+
+[[event.commentators]]
+name = "Comms 1"
+channel = "comms1"
+scheduled = true
+
+[[event.commentators]]
+name = "Comms 2"
+channel = "comms2"
+
+[[step]]
+id = "relay_up"
+role = "api"
+do = "get"
+args = { path = "/status" }
+expect = ["relay.up"]
+
+[[step]]
+id = "start_event"
+at = "after:relay_up"
+role = "producer"
+do = "start_event"
+expect = ["obs.scene == 'Standby'", "relay.up"]
+
+[[step]]
+id = "warm_a"
+at = "after:start_event"
+role = "director"
+do = "view"
+args = { area = "handover" }
+expect = ["relay.status.feeds.A.state == 'serving'"]
+timeout = "90s"
+
+[[step]]
+id = "stint1_on_air"
+at = "after:warm_a"
+role = "director"
+do = "scene"
+args = { scene = "Stint" }
+expect = ["'comms1' in obs.program_channels"]
+timeout = "90s"
+
+[[step]]
+id = "go_live"
+at = "after:stint1_on_air"
+role = "director"
+do = "start_part"
+expect = ["obs.streaming"]
+
+[[step]]
+id = "timer"
+at = "after:go_live"
+role = "director"
+do = "timer"
+args = { duration = "0:30:00" }
+expect = ["relay.get('/timer/data').duration_s == 1800", "sheet.write_count('timer') == 1"]
+timeout = "15s"
+
+# -- the Google Sheet -------------------------------------------------------------
+[[step]]
+id = "hud_before"
+at = "after:timer"
+role = "api"
+do = "get"
+args = { path = "/hud/data" }
+expect = ["result('hud_before').streamer == 'Comms 1'", "result('hud_before').stint == 'Stint 1'"]
+
+[[step]]
+id = "sheet_down"
+at = "after:hud_before"
+role = "sheet"
+do = "down"
+
+[[step]]
+id = "timer_start"
+at = "after:sheet_down"
+role = "director"
+do = "timer_key"
+args = { key = "START" }
+expect = ["relay.status.timer.mode == 'running'",
+          "len(having(page('director').banners, 'TIMER SHEET SYNC FAILED')) == 1",
+          "'Sheet webhook failing' in page('director').health"]
+timeout = "30s"
+
+# Comms 2's link never reaches the Sheet, and Feed B plays it from the relay.
+[[step]]
+id = "link2"
+at = "after:sheet_down"
+role = "director"
+do = "schedule_link"
+args = { stint = 2, url = "sim://comms2" }
+expect = ["not result('link2').in_sheet", "sheet.schedule[1].url == ''",
+          "relay.status.feeds.B.state == 'serving'"]
+timeout = "60s"
+shot = { name = "panel-sheet-down", role = "director" }
+
+[[step]]
+id = "sheet_reads_fail"
+at = "after:link2"
+role = "api"
+do = "get"
+args = { path = "/status" }
+expect = ["'503' in relay.status.source.last_error", "relay.status.source.count == 2"]
+timeout = "40s"
+
+[[step]]
+id = "last_state_kept"
+at = "after:sheet_reads_fail"
+role = "api"
+do = "get"
+args = { path = "/hud/data" }
+expect = ["result('last_state_kept').streamer == result('hud_before').streamer",
+          "result('last_state_kept').stint == result('hud_before').stint",
+          "result('last_state_kept').teams == result('hud_before').teams",
+          "relay.status.feeds.A.state == 'serving'", "'comms1' in obs.program_channels",
+          "obs.scene == 'Stint'"]
+
+[[step]]
+id = "sheet_up"
+at = "after:last_state_kept"
+role = "sheet"
+do = "up"
+
+[[step]]
+id = "link_in_sheet"
+at = "after:sheet_up"
+role = "api"
+do = "get"
+args = { path = "/status" }
+expect = ["sheet.schedule[1].url == 'sim://comms2'", "sheet.schedule[1].streamer == 'Comms 2'",
+          "relay.status.source.last_error == None"]
+timeout = "70s"
+
+[[step]]
+id = "banner_gone"
+at = "after:sheet_up"
+role = "director"
+do = "view"
+args = { area = "schedule" }
+expect = ["having(page('director').banners, 'SHEET SYNC FAILED') == []",
+          "'Sheet webhook failing' not in page('director').health"]
+timeout = "45s"
+
+# A producer who takes over reads the timer from the Sheet.
+[[step]]
+id = "timer_in_sheet"
+at = "after:banner_gone"
+role = "api"
+do = "get"
+args = { path = "/timer/data" }
+expect = ["sheet.write_count('timer') == 2", "relay.get('/timer/data').mode == 'running'"]
+timeout = "20s"
+
+# -- the on-air stream, with auto-failover ----------------------------------------
+[[step]]
+id = "stream_lost"
+at = "after:link_in_sheet+2s"
+role = "stream"
+do = "channel"
+args = { name = "comms1", status = "offline" }
+
+[[step]]
+id = "failed_over"
+at = "after:stream_lost"
+role = "api"
+do = "get"
+args = { path = "/status" }
+expect = ["obs.scene == 'Intermission'", "webhook.count('Auto-failover') == 1",
+          "len(having(page('director').banners, 'FEED A DOWN')) == 1", "obs.streaming"]
+timeout = "2m"
+shot = { name = "program-failover", role = "obs" }
+
+[[step]]
+id = "stream_back"
+at = "after:failed_over"
+role = "stream"
+do = "channel"
+args = { name = "comms1", status = "live" }
+
+[[step]]
+id = "feed_back"
+at = "after:stream_back"
+role = "api"
+do = "get"
+args = { path = "/status" }
+expect = ["relay.status.feeds.A.state == 'serving'", "not relay.status.auto_cover_active",
+          "not obs.shown('Stint', 'Standby Cover')"]
+timeout = "90s"
+
+# The return is the director's: Intermission is still on air after another health tick (30 s).
+[[step]]
+id = "still_intermission"
+at = "after:feed_back+32s"
+role = "obs"
+do = "request"
+args = { type = "GetCurrentProgramScene" }
+expect = ["result('still_intermission').currentProgramSceneName == 'Intermission'"]
+
+[[step]]
+id = "stint_again"
+at = "after:still_intermission"
+role = "director"
+do = "scene"
+args = { scene = "Stint" }
+expect = ["obs.scene == 'Stint'", "'comms1' in obs.program_channels", "webhook.count('Auto-failover') == 1"]
+timeout = "30s"
+
+# -- OBS --------------------------------------------------------------------------
+[[step]]
+id = "obs_down"
+at = "after:stint_again+5s"
+role = "obs"
+do = "down"
+
+[[step]]
+id = "obs_reported"
+at = "after:obs_down"
+role = "director"
+do = "view"
+args = { area = "hud" }
+expect = ["relay.status.obs.reachable == False",
+          "len(having(page('director').banners, 'OBS NOT REACHABLE')) == 1",
+          "'OBS WebSocket unreachable' in page('director').health"]
+timeout = "30s"
+shot = { name = "panel-obs-down", role = "director" }
+
+[[step]]
+id = "hud_without_obs"
+at = "after:obs_reported"
+role = "director"
+do = "hud"
+args = { field = "racecontrol", value = "GREEN" }
+expect = ["relay.get('/hud/data').raceControl == 'GREEN'", "sheet.setup[0].race_control == 'GREEN'"]
+timeout = "15s"
+
+[[step]]
+id = "timer_hidden_without_obs"
+at = "after:hud_without_obs"
+role = "director"
+do = "timer_key"
+args = { key = "HIDE" }
+expect = ["not relay.get('/timer/data').visible", "relay.status.obs.reachable == False",
+          "relay.status.feeds.A.state == 'serving'"]
+timeout = "15s"
+
+[[step]]
+id = "obs_up"
+at = "after:timer_hidden_without_obs"
+role = "obs"
+do = "up"
+
+[[step]]
+id = "obs_back"
+at = "after:obs_up"
+role = "director"
+do = "view"
+args = { area = "handover" }
+expect = ["relay.status.obs.reachable", "having(page('director').banners, 'OBS NOT REACHABLE') == []",
+          "'OBS WebSocket unreachable' not in page('director').health",
+          "webhook.count('OBS stream stopped') == 0"]
+timeout = "30s"
+
+[[step]]
+id = "next2"
+at = "after:obs_back"
+role = "director"
+do = "next"
+expect = ["'comms2' in obs.program_channels", "'comms1' not in obs.program_channels",
+          "relay.status.live.stint == 2"]
+timeout = "90s"
+
+[[step]]
+id = "off_air"
+at = "after:next2"
+role = "director"
+do = "end_part"
+expect = ["not obs.streaming"]
+
+[[step]]
+id = "stop_event"
+at = "after:off_air"
+role = "producer"
+do = "stop_event"
+expect = ["not relay.up", "result('stop_event').report", "result('stop_event').report_sent",
+          "result('stop_event').review", "not result('stop_event').relay_pid",
+          "not result('stop_event').invite", "not result('stop_event').timing",
+          "result('stop_event').feeds_released == ['Feed A', 'Feed B', 'Feed POV']",
+          "result('stop_event').scene_kept", "not obs.streaming"]
+timeout = "30s"

@@ -1918,7 +1918,34 @@ def t_failed_push_marks_the_status_for_recovery():
 def _timer_store():
     import tempfile
     d = tempfile.mkdtemp()
-    return m.TimerStore(None, "http://push", os.path.join(d, "timer.json"))
+    ts = m.TimerStore(None, "http://push", os.path.join(d, "timer.json"))
+    ts.pushed = []
+    ts._spawn_push = ts.pushed.append
+    return ts
+
+
+def t_timer_recover_push_writes_the_state_the_failed_push_left_out():
+    ts = _timer_store()
+    ts.start(now=1000.0)
+    ts.pushed.clear()
+    ts._mark_push_failed("OSError: down")
+    assert ts.recover_push(lambda: False) is False and ts.pushed == [], "the script is still down"
+    assert ts.recover_push(lambda: True) is True
+    assert ts.pushed == [ts._payload(ts.state)] and ts.pushed[0]["end"], \
+        "the Sheet gets the running timer, or a takeover would read the state of before the outage"
+    assert ts.recover_push(lambda: True) is False and len(ts.pushed) == 1, "one write per recovery"
+
+
+def t_timer_recover_push_keeps_a_newer_state_of_the_sheet():
+    ts = _timer_store()
+    ts.csv_url = "http://sheet"
+    ts.start(now=1000.0)
+    ts.pushed.clear()
+    ts._mark_push_failed("OSError: down")
+    ts._fetch = lambda url, timeout=10: ('"Race End (UTC)",""\n"Duration","1:00:00"\n"Visible","TRUE"\n'
+                                         '"Updated (UTC)","2030-01-01T00:00:00Z"\n"Remaining","0:20:00"\n')
+    assert ts.recover_push(lambda: True) is True
+    assert ts.state["remaining"] == 1200 and ts.pushed == [], "another producer's newer timer is not overwritten"
 
 
 def t_timer_recover_push_clears_a_push_failure():

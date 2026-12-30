@@ -62,6 +62,10 @@ DIRECTOR = {
     "scene": '#pgmBus button.k:text-matches("(^|[a-z]){scene}$")',
     "media": '#pgmBus button.k[title="{source}"]',   # the caption is the asset's label, the title its source
     "red_flag": "#pgmBus button.redflag", "live": "#liveCol",
+    "arm": "#armBtn", "arm_feed": '#feedQuality button.armbtn[data-feed="{feed}"][data-on="{on}"]',
+    "banner": "#banners .banner", "health": "#stHealth",
+    "pov_name": "#povName", "pov_url": "#povUrl", "pov_save": "#povSave", "pov_local": "#povSync",
+    "pov_feed": '#feedsBus button.k:has-text("POV {word}")',
     "live_timing": '#scnVisBus button.k:has-text("LIVE TIMING")',
     "quali_result": '#scnVisBus button.k:has-text("QUALI RESULT")',
     "desk_tab": '#deskTabs button[data-sub="{sub}"]', "links": "#driverBox .mono.grow",

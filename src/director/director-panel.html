@@ -2827,7 +2827,8 @@ async function relayPoll(){
     else clearBanner("cookies");
     if (d.obs && d.obs.reachable === false)
       setBanner("obs", "amber",
-        "OBS NOT REACHABLE — NEXT can't auto-cut · use the manual FEED/scene buttons" +
+        (solo ? "OBS NOT REACHABLE — the panel cannot switch scenes · switch them in OBS" :
+          "OBS NOT REACHABLE — NEXT can't auto-cut · cut with STINT A / STINT B on the Companion board") +
         (solo ? "" : "; Feed " + (d.feeds.A.state === "serving" ? "A" : "B") + " state shown above"));
     else clearBanner("obs");
     renderLive(d);

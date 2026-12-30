@@ -45,7 +45,7 @@ COLOR_RE = re.compile(r"#[0-9a-fA-F]{6}")
 CTC_DRIVERS = (6, 12)              # a CTC lineup holds 6 to 12 drivers
 EVENT_KEYS = {"league_widgets", "stints", "stint_laps", "track", "track_length_m", "start_line_m", "cars", "classes", "parts", "qualifying_part",
               "seed", "commentators", "probe", "replay", "profile", "entries", "hud_css", "drivers_css", "driver_telemetry",
-              "flag_images", "second_producer"}
+              "flag_images", "second_producer", "manual_arm", "auto_failover"}
 # The overlay page each scenario CSS key restyles in the copied profile.
 OVERLAY_CSS = {"hud_css": "hud", "drivers_css": "drivers"}
 ENTRY_KEYS = {"entry", "driver"}
@@ -207,7 +207,7 @@ def _event(event):
         raise ScenarioError(f"event.seed is a whole number, not {event['seed']!r}")
     if not isinstance(event.get("probe", False), bool):
         raise ScenarioError(f"event.probe is true or false, not {event['probe']!r}")
-    for key in ("driver_telemetry", "flag_images", "second_producer"):
+    for key in ("driver_telemetry", "flag_images", "second_producer", "manual_arm", "auto_failover"):
         if not isinstance(event.get(key, False), bool):
             raise ScenarioError(f"event.{key} is true or false, not {event[key]!r}")
     if "replay" in event and not (isinstance(event["replay"], str) and event["replay"].strip()):
@@ -224,6 +224,9 @@ def _event(event):
             raise ScenarioError(f"a solo event has one stint, not event.stints {stints}")
         if stack.PROFILES[stack.event_profile(event)].solo and event.get("second_producer"):
             raise ScenarioError("event.second_producer: a solo event has one producer, no takeover")
+        for key in ("manual_arm", "auto_failover"):
+            if stack.PROFILES[stack.event_profile(event)].solo and event.get(key):
+                raise ScenarioError(f"event.{key}: a solo event has no A/B feeds")
         stack.event_classes(event, stack.event_roster(event))
         stack.event_parts(event)
         stack.event_track(event)

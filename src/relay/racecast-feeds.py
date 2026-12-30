@@ -501,6 +501,7 @@ def classify_source_state(text):
 # ---------- Live health heartbeat (aggregate status + Discord alerts) --------
 # Spec: docs/superpowers/specs/2026-06-16-live-heartbeat-design.md
 HEARTBEAT_INTERVAL_S = 30        # how often the relay re-evaluates health
+SHEET_UNREAD_S = 120             # a Sheet unreadable for longer is a health reason
 HEALTH_CONNECTING_S = 45         # a feed connecting longer than this (not down) = yellow
 HEALTH_DROP_GRACE_S = 30         # a dropped feed must stay down this long (one heartbeat) before it escalates to red
 HEALTH_SERVED_OK_S = 10          # a serve must last this long to count as a stable live picture (turns served_ok sticky)
@@ -1402,6 +1403,9 @@ def aggregate_health(facts):
     timer_start_waiting (optional text while the race timer's automatic start waits for
         the Sheet longer than TIMER_START_WAIT_S: a quiet, display-only yellow, #1324).
 
+    sheet_unread (optional text while the Sheet cannot be read for longer than
+        SHEET_UNREAD_S: a quiet, display-only yellow).
+
     yellow = OBS WebSocket unreachable · cookies stale · Tailscale down · a feed
              stuck connecting · stream_reconnecting · funnel_down ·
              sheet_push_failing · an auto-rebuild stood down · a consumer backlog. A red result still lists
@@ -1439,6 +1443,8 @@ def aggregate_health(facts):
         yellow.append("Funnel down: commentators cannot reach the cockpit")
     if facts.get("sheet_push_failing"):
         yellow.append("Sheet webhook failing: panel writes are not saved")
+    if facts.get("sheet_unread"):
+        yellow.append(facts["sheet_unread"])
     if facts.get("cookies_stale"):
         yellow.append("YouTube cookies stale: handovers may fail")
     if not facts.get("tailscale_present", True):
@@ -3491,6 +3497,20 @@ class TimerStore(PushHealth):
 
     def _push_error_text(self, err):
         return f"push: {err}"
+
+    def recover_push(self, probe):
+        """PushHealth's recovery, then the state the failed push left out of the Sheet is
+        written, unless the Sheet has a newer one, which is adopted."""
+        if not super().recover_push(probe):
+            return False
+        with self.lock:
+            ours = self.state
+        self.refresh()
+        with self.lock:
+            st = dict(self.state) if self.state is ours else None
+        if st is not None:
+            self._spawn_push(self._payload(st))
+        return True
 
     def _spawn_push(self, payload):
         """Queue `payload` for the one push worker, which sends the newest queued state
@@ -11217,6 +11237,7 @@ class Relay:
                 "telemetry_lossy": self._telemetry_lossy_fact(),
                 "track_mismatch": self._track_mismatch_fact(),
                 "timer_start_waiting": self._timer_start_waiting_fact(now),
+                "sheet_unread": self._sheet_unread_fact(now),
                 **self._simulcast_facts(now, st.get("stream_kbps"))}
 
     def _simulcast_facts(self, now, kbps):
@@ -11227,6 +11248,18 @@ class Relay:
         over = (kbps if (status or {}).get("publishing") and isinstance(kbps, (int, float))
                 and kbps > SIMULCAST_TWITCH_MAX_KBPS else None)
         return {"simulcast_down": simulcast_down_fact(status, now), "simulcast_kbps_over": over}
+
+    def _sheet_unread_fact(self, now):
+        """What a Sheet that cannot be read costs the crew, else None. A solo relay has no
+        schedule, there the race timer's read stands for the Sheet."""
+        src = getattr(self, "timer_store", None) if self.solo else self.source
+        if src is None or not getattr(src, "csv_url", None) or not getattr(src, "last_error", None):
+            return None
+        ok = getattr(src, "last_ok", None)
+        if ok is not None and now - ok <= SHEET_UNREAD_S:
+            return None
+        what = "not read since the relay start" if ok is None else f"not readable for {(now - ok) / 60:.0f} min"
+        return f"Sheet {what}: changes made there do not arrive"
 
     def _timer_start_waiting_fact(self, now):
         auto = getattr(self, "timer_autostart", None)
@@ -11331,7 +11364,8 @@ class Relay:
                                          "mic_problem": None,
                                          "telemetry_lossy": None,
                                          "track_mismatch": None,
-                                         "timer_start_waiting": None})["level"]
+                                         "timer_start_waiting": None,
+                                         "sheet_unread": None})["level"]
         with self._health_lock:
             if h["level"] != self.health_level:
                 self.health_level = h["level"]
