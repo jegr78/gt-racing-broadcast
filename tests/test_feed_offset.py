@@ -410,6 +410,25 @@ def t_the_broadcast_floor_drops_when_the_broadcast_ends():
     assert fl.floor_s() is None, "no live broadcast, no floor"
 
 
+def t_a_simulated_broadcast_channel_has_no_playlist_to_resolve():
+    resolves = []
+    fl, reads = _floor([("youtube", "sim://broadcast")], {"sim://broadcast": ["sim:broadcast"]},
+                       resolve=lambda vid: resolves.append(vid))
+    old = os.environ.get(m.simulation.FLAG)
+    os.environ[m.simulation.FLAG] = "1"
+    try:
+        fl.poll(now=1.0)
+    finally:
+        if old is None:
+            del os.environ[m.simulation.FLAG]
+        else:
+            os.environ[m.simulation.FLAG] = old
+    assert not resolves and not reads, f"a stand-in channel is neither resolved nor read: {resolves} {reads}"
+    assert fl.floor_s() is None, "no measured floor in simulation"
+    fl.poll(now=2.0)
+    assert resolves == ["sim:broadcast"], "outside simulation the id is resolved like any other"
+
+
 def t_a_failed_broadcast_read_resolves_again_and_never_raises():
     edge = datetime.datetime(2026, 12, 10, 20, 0, 0, tzinfo=datetime.timezone.utc)
     resolves = []
