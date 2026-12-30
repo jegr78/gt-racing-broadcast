@@ -389,7 +389,7 @@ def t_the_registry_has_every_party_and_its_actions():
             "director": {"open", "close", "hold", "approve_link", "schedule_link", "next", "scene", "red_flag",
                          "show_dashboard", "cue", "chat", "graphic", "pov", "hud", "mode", "start_part",
                          "end_part", "fit", "view", "play", "timer", "timer_key", "live_timing", "league_take",
-                         "league_widget", "quali_result", "display", "telemetry", "rec"},
+                         "league_widget", "quali_result", "display", "telemetry", "rec", "arm", "pov_link", "pov_feed"},
             "race_control": {"open", "close", "hold", "approve_driver", "approve_drivers", "final_lap", "formation_lap",
                              "finish", "red_flag", "safety_car",
                              "release", "retire", "rejoin", "go_time", "go_open", "go_minimize", "estimate", "add_lap", "set_time", "correction",
@@ -822,6 +822,97 @@ def t_telemetry_and_rec_press_only_a_key_that_reads_the_other_state():
     tele.on_click = lambda: (page.respond("/telemetry/toggle"), tele.attrs.update({"class": "k on"}))
     page.after(0.3, lambda: page.respond("/status"))
     assert role.do("telemetry", {}) == {"on": True, "pressed": True}, "a dark TELEMETRY key is pressed"
+
+
+def _toggle_arm(page, key, lit, feed, body=None):
+    """A click on `key` that the relay answers and the page then shows on `lit`."""
+    def press():
+        page.respond(f"/feed/{feed}/" + ("activate" if key.attrs["data-on"] == "1" else "deactivate"), body=body or {})
+        if not body:
+            lit()
+    key.on_click = press
+
+
+def t_arm_presses_the_live_key_only_when_it_offers_that():
+    role, page, _ = make(party.DirectorRole)
+    key = page.add("#armBtn", text="ARM → STINT 2 (FEED B)", attrs={"data-feed": "B", "data-on": "1"})
+    flip = lambda: page.after(0.5, lambda: key.attrs.update({"data-on": "0" if key.attrs["data-on"] == "1" else "1"}))  # noqa: E731
+    _toggle_arm(page, key, flip, "B")
+    fails(lambda: role.do("arm", {"on": False}), "ARM → STINT 2", "not STOP")
+    assert page.clicks == [], "a key that offers ARM is no STOP"
+    assert role.do("arm", {}) == {"feed": "B", "on": True}
+    assert role.do("arm", {"on": False}) == {"feed": "B", "on": False}
+    _toggle_arm(page, key, flip, "B", {"error": "would duplicate feed A's stream"})
+    fails(lambda: role.do("arm", {}), "would duplicate feed A's stream")
+    key.visible = False
+    fails(lambda: role.do("arm", {}), "the ARM key", "missing or hidden")
+
+
+def t_arm_with_a_feed_presses_that_feeds_row_in_troubleshoot():
+    role, page, _ = make(party.DirectorRole)
+    page.add('.navbtn[data-area="fault"]')
+    row = '#feedQuality button.armbtn[data-feed="A"][data-on="{}"]'
+    arm = page.add(row.format(1), attrs={"class": "qbtn armbtn", "data-on": "1"})
+    stop = page.add(row.format(0), attrs={"class": "qbtn armbtn", "data-on": "0"})
+    _toggle_arm(page, arm, lambda: arm.attrs.update({"class": "qbtn armbtn armed"}), "A")
+    _toggle_arm(page, stop, lambda: arm.attrs.update({"class": "qbtn armbtn"}), "A")
+    assert role.do("arm", {"feed": "A"}) == {"feed": "A", "on": True}
+    assert role.do("arm", {"feed": "A", "on": False}) == {"feed": "A", "on": False}
+    assert page.clicks == ['.navbtn[data-area="fault"]', row.format(1), '.navbtn[data-area="fault"]', row.format(0)]
+
+
+def t_pov_link_saves_the_pov_row_and_pov_feed_presses_its_key():
+    role, page, _ = make(party.DirectorRole)
+    page.add('.navbtn[data-area="schedule"]')
+    page.add('.navbtn[data-area="fault"]')
+    name, url = page.add("#povName"), page.add("#povUrl")
+    badge = page.add("#povSync", attrs={"class": "syncbadge"})
+    answer = {"ok": True}
+
+    def press():
+        page.respond("/pov/set", body=answer, method="POST")
+        save.attrs["class"] = "save syncing"
+        page.after(0.6, lambda: save.attrs.update({"class": "save ok"}))
+    save = page.add("#povSave", attrs={"class": "save"}, on_click=press)
+    link = {"url": "sim://pov", "name": "Driver 11-2"}
+    assert role.do("pov_link", link) == {**link, "in_sheet": True}
+    assert (name.value, url.value) == ("Driver 11-2", "sim://pov")
+    badge.attrs["class"] = "syncbadge on"
+    assert role.do("pov_link", link)["in_sheet"] is False, "IN RELAY: the Sheet write is still open"
+    answer["error"] = "not a stream link"
+    fails(lambda: role.do("pov_link", link), "SAVE POV: not a stream link")
+    reload = page.add('#feedsBus button.k:has-text("POV RELOAD")', on_click=lambda: page.respond("/pov/reload", body={}))
+    assert role.do("pov_feed", {"key": "RELOAD"}) == {"key": "RELOAD"}
+    reload.on_click = lambda: page.respond("/pov/reload", body={"error": "pov disabled"})
+    fails(lambda: role.do("pov_feed", {"key": "RELOAD"}), "POV RELOAD: pov disabled")
+
+
+def t_arm_and_pov_args_are_checked_at_load():
+    def scenario_with(do, args):
+        return scenario.from_dict({"step": [{"role": "director", "do": do, "args": args}]}, REG)
+    for do, args in (("arm", {}), ("arm", {"on": False, "feed": "B"}), ("pov_link", {"url": "sim://pov", "name": "D"}),
+                     ("pov_feed", {"key": "STOP"})):
+        assert scenario_with(do, args).steps
+    for do, args, needle in (("arm", {"on": "yes"}, "arm takes"), ("arm", {"feed": "C"}, "arm takes"),
+                             ("arm", {"stint": 2}, "arm takes"), ("pov_link", {"url": "sim://pov"}, "pov_link needs"),
+                             ("pov_link", {"url": " ", "name": "D"}, "pov_link needs"),
+                             ("pov_feed", {}, "RELOAD or STOP"), ("pov_feed", {"key": "SHOW"}, "RELOAD or STOP")):
+        try:
+            scenario_with(do, args)
+            raise AssertionError(f"{do} {args} must be refused")
+        except scenario.ScenarioError as exc:
+            assert needle in str(exc), exc
+
+
+def t_the_directors_page_names_its_banners_and_the_health_reasons():
+    role, page, _ = make(party.DirectorRole)
+    role.do("open", {})
+    assert role.page()["banners"] == [] and role.page()["health"] == ""
+    page.add("#banners .banner", texts=["⚠ OBS NOT REACHABLE — NEXT can't auto-cut"])
+    page.add("#stHealth", attrs={"title": "OBS WebSocket unreachable: no auto-cut"})
+    facts = role.page()
+    assert facts["banners"] == ["⚠ OBS NOT REACHABLE — NEXT can't auto-cut"], facts
+    assert facts["health"] == "OBS WebSocket unreachable: no auto-cut", facts
 
 
 def _radio_admin(page):

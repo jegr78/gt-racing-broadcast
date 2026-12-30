@@ -165,7 +165,9 @@ do = "final_lap"
   `late-link`, `relay-crash` (kill the relay, plain Start event, codes and
   stint resumed) and `red-flag` (keep restart). v2 adds `feed-drop` and `takeover`.
   `gt7-cases` plays GT7 behaviours the race events do not show: a race loading from the grid
-  on a sender's dashboard and a start line past the finish line.
+  on a sender's dashboard and a start line past the finish line. `outages` takes the Sheet, the
+  on-air stream (with auto-failover) and OBS away and back, `arm-pov` plays manual arm and the
+  driver POV.
 
 ## Checks and findings
 

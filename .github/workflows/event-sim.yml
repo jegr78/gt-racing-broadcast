@@ -31,6 +31,8 @@ on:
           - gt7-cases
           - no-telemetry
           - feed-loss
+          - outages
+          - arm-pov
           - flag-signals
           - solo-pov
           - takeover

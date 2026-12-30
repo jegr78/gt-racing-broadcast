@@ -1592,6 +1592,21 @@ def t_stack_pins_auto_arm():
         f"the scenarios rely on warm feeds, so no inherited value may switch to manual arm: {env}"
 
 
+def t_an_event_sets_manual_arm_and_auto_failover_for_its_run():
+    assert stack.event_env({}) == stack.STACK_ENV, "without the keys both stay off"
+    env = stack.event_env({"manual_arm": True, "auto_failover": True})
+    assert (env["RACECAST_MANUAL_FEED_ARM"], env["RACECAST_AUTO_FAILOVER"]) == ("1", "1"), env
+    assert stack.event_env({"manual_arm": False, "auto_failover": False}) == stack.STACK_ENV
+    relay = scenario._relay()
+    assert relay.manual_feed_arm_enabled(env) and relay.auto_failover_enabled(env), "the relay reads both as on"
+    go = [{"role": "rec", "do": "go"}]
+    for key in ("manual_arm", "auto_failover"):
+        for bad in ("yes", 1, None):
+            _refused(go, f"event.{key}", event={key: bad})
+        _refused(go, f"event.{key}: a solo event", event={key: True, "profile": "solo-commentary"})
+        assert _scn(go, event={key: True}).event[key] is True
+
+
 def t_sheet_tabs_follow_the_event():
     scn = scenario.from_dict({"event": {"stints": 3, "commentators": [
         {"name": "Comms 1", "channel": "comms1", "scheduled": True},
@@ -1757,6 +1772,56 @@ def t_sheet_and_webhook_probes_read_the_fakes():
     finally:
         sink.stop()
         sheet.stop()
+
+
+def t_the_sheet_role_takes_the_sheet_away_and_brings_it_back():
+    sheet = sheet_sim.SheetSim(tabs={"Schedule": [["URL"], ["sim://a"]]}).start()
+    read = "/spreadsheets/d/sim/gviz/tq?tqx=out:csv&sheet=Schedule"
+    push = f"/macros/s/sim/exec?key={sheet.sheet.key}"
+    try:
+        role = builtin.SheetRole(engine.RunContext(urls={"sheet": sheet.http_url}), "sheet")
+        assert role.do("down", {}) == {"failing": ["read", "push"]}
+        assert probes.http_json(sheet.http_url, read)[0] == 503, "a tab read fails"
+        assert probes.http_json(sheet.http_url, push, "POST", {"action": "setup", "fields": {}})[0] == 503
+        assert sheet.writes() == [] and sheet.tab("Schedule")[1] == ["sim://a"], "nothing reached the tabs"
+        assert role.do("up", {}) == {"failing": []}
+        assert probes.http_json(sheet.http_url, read)[0] == 200, "the Sheet answers again"
+    finally:
+        sheet.stop()
+    try:
+        role.do("down", {})
+        raise AssertionError("a Sheet that does not run cannot fail on purpose")
+    except roles.StepError:
+        pass  # expected
+
+
+def t_the_obs_role_takes_the_simulated_obs_away_and_refuses_another():
+    class Sim:
+        calls = []
+
+        def set_reachable(self, on):
+            self.calls.append(on)
+    role = builtin.ObsRole(engine.RunContext(obs=Sim()), "obs")
+    assert role.do("down", {}) == {"reachable": False} and role.do("up", {}) == {"reachable": True}
+    assert Sim.calls == [False, True], Sim.calls
+    try:
+        builtin.ObsRole(engine.RunContext(obs=object()), "obs").do("down", {})
+        raise AssertionError("a real OBS is not taken away")
+    except roles.StepError as exc:
+        assert "simulated OBS" in str(exc), exc
+
+
+def t_an_outage_step_takes_no_args():
+    for role in ("sheet", "obs"):
+        for do in ("down", "up"):
+            step = {"role": role, "do": do}
+            reg = dict(_reg(), **{role: roles.default_registry()[role]})
+            assert scenario.from_dict({"step": [step]}, reg).steps
+            try:
+                scenario.from_dict({"step": [dict(step, args={"for": "20s"})]}, reg)
+                raise AssertionError(f"{role}.{do} with args must be refused")
+            except scenario.ScenarioError as exc:
+                assert f"{do} takes no args" in str(exc), exc
 
 
 class _Api(http.server.BaseHTTPRequestHandler):

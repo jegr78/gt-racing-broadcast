@@ -1,0 +1,197 @@
+# Manual feed arming and the driver POV. The producer's machine runs manual arm, so no feed
+# pulls before the director arms it, and NEXT stops the feed it cuts away from. In stint 2
+# the director puts a driver's stream on air as the picture-in-picture: link and name, POV
+# RELOAD, show, hide, POV STOP. An armed feed is stopped again without a handover.
+description = "Manual arm: each feed armed on the panel, NEXT stops the outgoing one; a driver POV shown and hidden."
+max_minutes = 10
+
+[event]
+stints = 3
+cars = 4
+seed = 7
+driver_telemetry = false
+manual_arm = true
+
+[[event.commentators]]
+name = "Comms 1"
+channel = "comms1"
+scheduled = true
+
+[[event.commentators]]
+name = "Comms 2"
+channel = "comms2"
+scheduled = true
+
+[[event.commentators]]
+name = "Comms 3"
+channel = "comms3"
+scheduled = true
+
+[[step]]
+id = "relay_up"
+role = "api"
+do = "get"
+args = { path = "/status" }
+expect = ["relay.up", "relay.status.manual_feed_arm"]
+
+[[step]]
+id = "start_event"
+at = "after:relay_up"
+role = "producer"
+do = "start_event"
+expect = ["obs.scene == 'Standby'", "relay.up"]
+
+# Every link is in the Schedule, and still nothing pulls.
+[[step]]
+id = "disarmed"
+at = "after:start_event+10s"
+role = "director"
+do = "view"
+args = { area = "handover" }
+expect = ["relay.status.feeds.A.state == 'stopped'", "relay.status.feeds.B.state == 'stopped'",
+          "page('director').next == 'arm stint 2 first'"]
+
+# The live column's key arms the off-air feed only, so stint 1 starts in the feed's own row.
+[[step]]
+id = "arm_a"
+at = "after:start_event+11s"
+role = "director"
+do = "arm"
+args = { feed = "A" }
+expect = ["relay.status.feeds.A.state == 'serving'", "relay.status.feeds.B.state == 'stopped'"]
+timeout = "90s"
+
+[[step]]
+id = "stint1_on_air"
+at = "after:arm_a"
+role = "director"
+do = "scene"
+args = { scene = "Stint" }
+expect = ["'comms1' in obs.program_channels"]
+timeout = "90s"
+
+[[step]]
+id = "arm_b"
+at = "after:stint1_on_air"
+role = "director"
+do = "arm"
+expect = ["result('arm_b').feed == 'B'", "relay.status.feeds.B.state == 'serving'",
+          "relay.status.feeds.A.state == 'serving'"]
+timeout = "90s"
+shot = { name = "panel-armed", role = "director" }
+
+[[step]]
+id = "next2"
+at = "after:arm_b"
+role = "director"
+do = "next"
+expect = ["'comms2' in obs.program_channels", "'comms1' not in obs.program_channels",
+          "relay.status.live.stint == 2"]
+timeout = "90s"
+
+# One pull between handovers: the feed of stint 1 stopped at the cut and waits for its arm.
+[[step]]
+id = "outgoing_stopped"
+at = "after:next2+10s"
+role = "api"
+do = "get"
+args = { path = "/status" }
+expect = ["result('outgoing_stopped').feeds.A.state == 'stopped'", "not result('outgoing_stopped').feeds.A.armed",
+          "result('outgoing_stopped').feeds.A.stint == 3",
+          "page('director').next == 'arm stint 3 first'"]
+
+[[step]]
+id = "driver_live"
+at = "after:next2"
+role = "stream"
+do = "channel"
+args = { name = "pov" }
+
+[[step]]
+id = "pov_link"
+at = "after:driver_live"
+role = "director"
+do = "pov_link"
+args = { url = "sim://pov", name = "Driver 11-2" }
+expect = ["result('pov_link').in_sheet", "sheet.pov[0].url == 'sim://pov'", "sheet.pov[0].name == 'Driver 11-2'"]
+timeout = "15s"
+
+# Saving the link pulls nothing: the POV applies on POV RELOAD.
+[[step]]
+id = "pov_waits"
+at = "after:pov_link"
+role = "api"
+do = "get"
+args = { path = "/status" }
+expect = ["result('pov_waits').pov.state == 'stopped'", "not result('pov_waits').pov.shown"]
+
+[[step]]
+id = "pov_reload"
+at = "after:pov_link+2s"
+role = "director"
+do = "pov_feed"
+args = { key = "RELOAD" }
+expect = ["relay.status.pov.state == 'serving'"]
+timeout = "60s"
+
+[[step]]
+id = "pov_on"
+at = "after:pov_reload"
+role = "director"
+do = "pov"
+args = { on = true }
+expect = ["obs.shown('Stint', 'Feed POV')", "'pov' in obs.program_channels", "'comms2' in obs.program_channels",
+          "relay.get('/hud/data').povActive", "relay.get('/hud/data').povName == 'Driver 11-2'"]
+timeout = "30s"
+shot = { name = "program-pov", role = "obs" }
+
+[[step]]
+id = "pov_off"
+at = "after:pov_on+5s"
+role = "director"
+do = "pov"
+args = { on = false }
+expect = ["not obs.shown('Stint', 'Feed POV')", "'pov' not in obs.program_channels",
+          "'comms2' in obs.program_channels", "not relay.get('/hud/data').povActive"]
+timeout = "15s"
+
+[[step]]
+id = "pov_stop"
+at = "after:pov_off"
+role = "director"
+do = "pov_feed"
+args = { key = "STOP" }
+expect = ["relay.status.pov.state == 'stopped'"]
+timeout = "15s"
+
+[[step]]
+id = "arm_3"
+at = "after:pov_stop"
+role = "director"
+do = "arm"
+expect = ["result('arm_3').feed == 'A'", "relay.status.feeds.A.state == 'serving'",
+          "relay.status.feeds.A.stint == 3", "page('director').next == '→ stint 3'"]
+timeout = "90s"
+
+# STOP takes the armed feed's pull away again; program and the feed on air stay.
+[[step]]
+id = "disarm_3"
+at = "after:arm_3"
+role = "director"
+do = "arm"
+args = { on = false }
+expect = ["relay.status.feeds.A.state == 'stopped'", "relay.status.feeds.B.state == 'serving'",
+          "'comms2' in obs.program_channels", "page('director').next == 'arm stint 3 first'"]
+timeout = "15s"
+
+[[step]]
+id = "stop_event"
+at = "after:disarm_3"
+role = "producer"
+do = "stop_event"
+expect = ["not relay.up", "result('stop_event').report", "result('stop_event').report_sent",
+          "not result('stop_event').review", "not result('stop_event').relay_pid",
+          "not result('stop_event').invite", "not result('stop_event').timing",
+          "result('stop_event').feeds_released == ['Feed A', 'Feed B', 'Feed POV']",
+          "result('stop_event').scene_kept"]
+timeout = "30s"

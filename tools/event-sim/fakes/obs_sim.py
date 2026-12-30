@@ -205,6 +205,8 @@ class ObsSim:
         self.port = None
         self.sock = None
         self.conns = set()
+        self.ws_conns = set()
+        self.reachable = True
         self.lock = threading.Lock()
         self.stopping = threading.Event()
 
@@ -250,6 +252,18 @@ class ObsSim:
             except (OSError, AttributeError):
                 pass  # already closed
 
+    def set_reachable(self, on):
+        """Whether OBS clients get a WebSocket session. Off cuts the open ones and closes
+        new ones before the handshake; scenes, outputs and the check endpoint go on."""
+        with self.lock:
+            self.reachable = bool(on)
+            cut = [] if on else list(self.ws_conns)
+        for conn in cut:
+            try:
+                conn.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass  # the client left first
+
     def __enter__(self):
         return self.start()
 
@@ -289,6 +303,10 @@ class ObsSim:
                               "Connection: close\r\n\r\n").encode())
                 return
             if headers.get("upgrade", "").lower() == "websocket":
+                with self.lock:
+                    if not self.reachable:
+                        return
+                    self.ws_conns.add(conn)
                 conn.sendall(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n"
                               "Connection: Upgrade\r\nSec-WebSocket-Accept: "
                               + obs_ws.accept_key(headers.get("sec-websocket-key", ""))
@@ -303,6 +321,7 @@ class ObsSim:
         finally:
             with self.lock:
                 self.conns.discard(conn)
+                self.ws_conns.discard(conn)
             try:
                 conn.close()
             except OSError:

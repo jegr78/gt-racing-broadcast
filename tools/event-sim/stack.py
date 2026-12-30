@@ -326,6 +326,13 @@ def event_start_line(event):
 STACK_ENV = {"RACECAST_UPDATE_CHECK": "0", "RACECAST_MANUAL_FEED_ARM": "0"}
 
 
+def event_env(event):
+    """The producer's machine settings of a scenario: STACK_ENV with `[event] manual_arm` and
+    `auto_failover` on top."""
+    return {**STACK_ENV, **({"RACECAST_MANUAL_FEED_ARM": "1"} if event.get("manual_arm") else {}),
+            **({"RACECAST_AUTO_FAILOVER": "1"} if event.get("auto_failover") else {})}
+
+
 def ctc_env(session):
     """The relay's league service settings for a CTC session, in place of the simulated service."""
     return {league_sim.FLAG_ENV: "1", league_sim.URL_ENV: session.url + league_sim.BASE,
@@ -760,7 +767,7 @@ class Stack:
             fakes.update(ctc_env(self.ctc))
         env = child_env(os.environ, {**fakes, **port_env((feed_a, feed_b, pov), http_port, ui_port),
                                      "RACECAST_PROFILE": self.profile,
-                                     **STACK_ENV,
+                                     **event_env(self.scn.event),
                                      "RACECAST_CONSOLE_SECRET": self.secret,
                                      **({"RACECAST_PRODUCER_NAME": PRODUCERS[0]} if self.second else {}),
                                      **({"RACECAST_TELEMETRY_PROBE": "1"} if self.scn.event.get("probe") else {}),
