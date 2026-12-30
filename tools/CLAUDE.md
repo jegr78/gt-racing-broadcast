@@ -19,7 +19,9 @@ Companion.exe discovery + `RACECAST_COMPANION_EXE` override in `.env`; native Li
 companion-pi systemd service via `companion_linux.py`; other Linux setups. WSL/Docker/
 manual AppImage: remain manual, matching the pre-existing guidance).
 Releases: merge the standing **release-please** Release PR (or push a `v*` tag manually,
-both work). `.github/workflows/release.yml` tests, builds, smoke-tests and uploads
+both work). The `ci-gate` job of `.github/workflows/release.yml` holds the builds until
+`ci-ok` passed on main for the tagged commit, for a release commit on its parent; a tag
+off main or on a red commit publishes nothing and leaves a draft. `release.yml` then tests, builds, smoke-tests and uploads
 `racecast-windows.zip` / `racecast-macos.tar.gz` / `racecast-linux.tar.gz` /
 `racecast-linux-arm64.tar.gz` (each contains the `racecast` binary + `.env.example`;
 the Windows and macOS jobs also upload the driver sender as `racecast-sender-windows.exe`
@@ -29,9 +31,9 @@ on first run the frozen binary copies it to `.env`: see `ensure_env_file`). The 
 Linux archives are built natively on the `ubuntu-latest` (x86-64) and
 `ubuntu-24.04-arm` (ARM64) matrix runners; `update.asset_name()` picks the right one
 per `platform.machine()` so a self-updating ARM64 binary never fetches the x86-64
-archive. release-please tags via GITHUB_TOKEN, which cannot
-trigger on-tag workflows, so `release-please.yml` dispatches `release.yml`
-explicitly. `release.yml` fails at once on a ref that is not a `v*` tag, so a
+archive. release-please tags with the `RELEASE_PLEASE_TOKEN` PAT, so the tag push starts
+`release.yml`; without the secret it falls back to GITHUB_TOKEN, which cannot trigger
+on-tag workflows, and `release-please.yml` then dispatches `release.yml` explicitly. `release.yml` fails at once on a ref that is not a `v*` tag, so a
 dispatch from a branch cannot publish a release named after it. It creates the
 GitHub release only when release-please has not already done so; any other create
 failure stops the run before the builds. A hand-written `docs/releases/<tag>.md` (a summary

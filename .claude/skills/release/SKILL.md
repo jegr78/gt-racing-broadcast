@@ -14,9 +14,13 @@ research-first).
 
 - **release-please** keeps a standing Release PR on `main` (branch
   `release-please--branches--main`); merging it creates the `v*` tag.
-- release-please tags via `GITHUB_TOKEN`, which **cannot** trigger on-tag
-  workflows: `release-please.yml` therefore dispatches `release.yml`
+- release-please tags with the `RELEASE_PLEASE_TOKEN` PAT, so the tag push starts
+  `release.yml`. Without the secret it falls back to `GITHUB_TOKEN`, which **cannot**
+  trigger on-tag workflows, and `release-please.yml` dispatches `release.yml`
   explicitly. A manually pushed `v*` tag also triggers `release.yml` directly.
+- The `ci-gate` job of `release.yml` holds the builds until `ci-ok` passed on main for
+  the tagged commit, for a release commit on its parent. A tag off main or on a red
+  commit leaves a draft release without files.
 - `release.yml` checks out **the tag**, runs the test suite, builds the
   PyInstaller binary per OS (`tools/build-binary.py --version <tag>`), and
   uploads **7 assets**: `racecast-windows.zip` / `racecast-macos.tar.gz` /

@@ -251,6 +251,14 @@ def t_the_release_pr_waits_for_a_green_main():
     assert "pull_request.base.sha" in job, "it asks for the main commit the release ships"
 
 
+def t_a_tag_is_built_only_after_ci_passed_on_main_for_its_commit():
+    gate = _job("release.yml", "ci-gate")
+    assert "check_name=ci-ok" in gate and "merge-base --is-ancestor" in gate, gate
+    assert "CHANGELOG\\.md|version\\.txt|\\.release-please-manifest\\.json" in gate, "a release commit is judged by its parent"
+    assert "needs: [create-release, ci-gate]" in _job("release.yml", "build"), "no build before the gate"
+    assert "needs:" not in _job("release.yml", "create-release"), "the release turns into a draft at once, gate or not"
+
+
 def t_release_please_finds_its_notes_file_and_never_runs_twice_at_once():
     with open(os.path.join(WF_DIR, "release-please.yml"), encoding="utf-8") as fh:
         text = fh.read()
