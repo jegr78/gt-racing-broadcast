@@ -86,6 +86,30 @@ def t_decisions_survive_a_restart_and_a_new_invite_resets_them():
     assert store.all() == [], "no invite, no requests"
 
 
+def t_a_follow_up_still_replaces_its_predecessor_after_a_restart():
+    store, inv, _clock = _store()
+    store.add(_reg())
+    store.add(_reg(conn="conn0002"), follows="conn0001")
+    again = dr.Store(store.path, lambda: inv[0])
+    again.add(_reg(conn="conn0003"), follows="conn0001")
+    assert [r["conn"] for r in again.all()] == ["conn0001", "conn0003"], \
+        "a reloaded waiting sign-up is dropped by the next one that follows the same registration"
+
+
+def t_an_invalid_saved_follows_is_dropped_and_the_request_kept():
+    store, inv, _clock = _store()
+    store.add(_reg())
+    store.add(_reg(conn="conn0002"), follows="conn0001")
+    with open(store.path, encoding="utf-8") as fh:
+        doc = json.load(fh)
+    for bad in (7, "x" * 33):
+        doc["requests"][1]["follows"] = bad
+        with open(store.path, "w", encoding="utf-8") as fh:
+            json.dump(doc, fh)
+        fresh = dr.Store(store.path, lambda: inv[0])
+        assert fresh.get("conn0002") is not None and "follows" not in fresh.get("conn0002"), bad
+
+
 def t_a_corrupt_or_foreign_file_is_no_request():
     store, inv, _clock = _store()
     with open(store.path, "w", encoding="utf-8") as fh:
