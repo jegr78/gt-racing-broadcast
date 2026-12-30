@@ -155,12 +155,26 @@ def t_lap_rows_in_driving_order():
     assert rows[0]["track"] == "Suzuka Circuit - Full Course"
 
 
+def t_session_laps_leave_out_what_never_became_a_lap():
+    full = lambda n, at, **more: dict(_lap(n, at, _trace(50.0, 50.0), **more), lap_role="regular", pit_entry_lap=None)  # noqa: E731
+    piece = lambda n, at, **more: dict(_lap(n, at, None, "not counted", "x", relay=11.0, **more),  # noqa: E731
+                                       lap_role="partial", pit_entry_lap=None, gt7_time_s=None)
+    idx = session_index()
+    idx["laps"] = [piece(1, 5.0, session=1),
+                   piece(0, 10.0, session=2), piece(1, 32.0, session=2), full(2, 80.0, session=2),
+                   dict(piece(3, 120.0, session=2), lap_role="pit", pit_entry_lap=3)]
+    got = rtel.session_laps(rtel.telemetry_block([idx], WINDOW))
+    assert [(s["session"], [r["lap"] for r in s["laps"]]) for s in got] == [(2, [1, 2])], \
+        f"no counter 0, no rest after the last line, no session without a lap: {got}"
+    assert got[0]["pit_stops"] == 1, "a stop on the lap the driver never finished still happened"
+
+
 def t_session_laps_give_each_session_its_laps_positions_and_pit_stops():
     idx = session_index()
     for lap, pos in zip(idx["laps"], (16, 14, 14, None), strict=True):
         lap.update(line_position=pos, line_car_count=16 if pos else None, lap_role="regular", pit_entry_lap=None)
     idx["laps"][2].update(lap_role="pit", pit_entry_lap=3)
-    idx["laps"][3].update(lap_role="pit", pit_entry_lap=3)
+    idx["laps"][3].update(lap_role="pit", pit_entry_lap=3, gt7_time_s=95.0)
     idx["laps"].append(dict(_lap(1, 200.0, _trace(50.0, 50.0), session=2), lap_role="first", pit_entry_lap=None))
     got = rtel.session_laps(rtel.telemetry_block([idx], WINDOW))
     assert [(s["rec"], s["session"], s["track"], s["car"], s["started"]) for s in got] == \

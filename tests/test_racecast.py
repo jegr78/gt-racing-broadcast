@@ -8106,7 +8106,7 @@ def t_an_event_without_a_race_recording_gets_its_review_from_the_audit_and_the_d
              m.time.time)
     lap = {"n": 1, "ts": 1796493700.0, "rec": "20261205-175500", "session": 1, "lap": 1, "time_s": 91.234,
            "status": "counted", "reason": "", "counted": True, "car": "Porsche 911 RSR",
-           "track": "Grand Valley - Highway 1", "position": 14, "cars": 16, "pit": False, "pit_entry_lap": None}
+           "track": "Grand Valley - Highway 1", "position": 14, "cars": 16, "pit": False, "pit_entry_lap": None, "timed": True}
     with tempfile.TemporaryDirectory() as d:
         try:
             windows, posts = [], []
