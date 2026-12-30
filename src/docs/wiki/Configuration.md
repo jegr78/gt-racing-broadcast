@@ -99,7 +99,8 @@ TELEMETRY_RECORD=
   writes this name into the import JSON; blank = `GT Racing Endurance — <NAME>`, in a solo
   profile `GT Racing Solo — <NAME>`.
 - **`KIND`** / **`TEMPLATE`**, the [profile type](Profile-Types): `endurance` (blank) or `solo`,
-  and for solo `commentary` or `pov`. `racecast profile new` writes them.
+  and for solo `commentary` or `pov`. `racecast profile new` writes them. A solo profile
+  with a blank or unknown `TEMPLATE` runs as `commentary`.
 - **`CONSOLE_SECRET`** *(auto-managed, do not set by hand)*, the per-league HMAC secret
   that signs the `/console` identity tokens (commentator/director/producer) and acts as the
   step-up secret for irreversible producer ops. It is **generated automatically** on the

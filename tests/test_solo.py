@@ -49,7 +49,7 @@ def t_solo_feed_controls_are_guarded_not_crashing():
     assert r.on_air_row_idx() == 0
     assert r.live_row_map() == {}
     assert r.live_schedule_row() is None
-    for call in (r.next_auto, r.reload, lambda: r.set_stint(2)):
+    for call in (r.next_auto, r.reload, lambda: r.set_stint(2), lambda: r.resync_to_stint(2)):
         out = call()
         assert out.get("solo") is True and "error" in out
 
@@ -251,6 +251,16 @@ def t_solo_status_carries_the_template():
         else:
             os.environ["RACECAST_TEMPLATE"] = old
 
+
+
+def t_solo_status_reads_a_blank_template_as_commentary():
+    r = _solo_relay()
+    old = os.environ.pop("RACECAST_TEMPLATE", None)
+    try:
+        assert r.status().get("template") == "commentary", r.status()
+    finally:
+        if old is not None:
+            os.environ["RACECAST_TEMPLATE"] = old
 
 
 def t_solo_preview_source_allowlist_per_template():

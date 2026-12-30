@@ -376,8 +376,8 @@ def t_take_on_air_moves_the_relay_to_the_picked_feed():
 def t_solo_template_is_normalized():
     assert m.solo_template({"RACECAST_TEMPLATE": " POV "}) == "pov"
     assert m.solo_template({"RACECAST_TEMPLATE": "commentary"}) == "commentary"
-    assert m.solo_template({"RACECAST_TEMPLATE": "other"}) == ""
-    assert m.solo_template({}) == ""
+    assert m.solo_template({"RACECAST_TEMPLATE": "other"}) == "commentary"
+    assert m.solo_template({}) == "commentary", "a blank TEMPLATE builds commentary, as the CLI and setup read it"
 
 
 _HO_ROWS = [("u1", "Ann", "Stint 1", 2), ("", "Ben", "Stint 2", 3),

@@ -97,10 +97,14 @@ def approval_batch(body):
 
 def _record(rec):
     reg = rec["registered"]
-    return {"conn": rec["conn"], "entry": rec["entry"], "segment": rec.get("segment"),
-            "name": rec["name"], "status": rec["status"], "ts": rec["ts"],
-            "registered": {"entry": reg["entry"], "segment": reg.get("segment"), "name": reg["name"]},
-            "who": rec.get("who"), "decided": rec.get("decided"), "client": rec.get("client", "")}
+    out = {"conn": rec["conn"], "entry": rec["entry"], "segment": rec.get("segment"),
+           "name": rec["name"], "status": rec["status"], "ts": rec["ts"],
+           "registered": {"entry": reg["entry"], "segment": reg.get("segment"), "name": reg["name"]},
+           "who": rec.get("who"), "decided": rec.get("decided"), "client": rec.get("client", "")}
+    follows = rec.get("follows")
+    if isinstance(follows, str) and len(follows) <= 32:
+        out["follows"] = follows
+    return out
 
 
 class Store:

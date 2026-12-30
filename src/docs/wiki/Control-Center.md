@@ -205,6 +205,10 @@ line tools (`yt-dlp`, `streamlink`, `ffmpeg`, `deno`) with versions; and the fou
 apps (OBS, Companion, Tailscale, Discord). Each line is `PASS` / `WARN` / `INFO` /
 `FAIL`. **Run** re-checks.
 
+In a [solo profile](Profile-Types) a missing `yt-dlp` or `streamlink` is a `WARN`: the
+relay starts without them, and only the POV feed and the live lookups use them. The Sheet
+check reads the `Overlay` tab there, since a solo Sheet has no `Schedule` tab.
+
 > **CLI alternative:** `racecast preflight`.
 
 ### Relay & Static Streams

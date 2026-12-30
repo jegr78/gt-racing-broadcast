@@ -568,6 +568,83 @@ def t_classify_mic_device():
     assert r.level == m.INFO, r
 
 
+def t_a_missing_pull_tool_is_a_warning_in_solo_only():
+    for name in ("yt-dlp", "streamlink"):
+        r = m.classify_missing_tool(name, solo=True)
+        assert r.level == m.WARN and "POV feed" in r.detail, r
+        assert m.classify_missing_tool(name).level == m.FAIL, name
+    for name in ("ffmpeg", "deno"):
+        assert m.classify_missing_tool(name, solo=True).level == m.FAIL, name
+    assert m.REQUIRED_TOOLS == ("streamlink", "yt-dlp", "ffmpeg", "deno"), "setup installs all four"
+
+
+def t_the_sheet_probe_names_the_tab_it_read():
+    assert m.sheet_tab(False) == "Schedule" and m.sheet_tab(True) == "Overlay"
+    r = m.classify_sheet("SHEET_ID", "ok", '"a","b"\n', tab="Overlay")
+    assert r.level == m.PASS and "'Overlay'" in r.detail and "Schedule" not in r.detail, r
+    r = m.classify_sheet("SHEET_ID", "ok", "\n", tab="Overlay")
+    assert r.level == m.FAIL and "'Overlay'" in r.detail and "Schedule" not in r.detail, r
+    assert "'Schedule'" in m.classify_sheet("SHEET_ID", "ok", '"a"\n').detail
+
+
+def t_solo_texts_name_no_stint_feed_or_handover():
+    for reachable in (True, False):
+        r = m.classify_obs_websocket(reachable, solo=True)
+        assert r.level == (m.PASS if reachable else m.WARN), r
+        assert "NEXT" not in r.detail and "handover" not in r.detail, r
+    assert "handover" in m.classify_obs_websocket(True).detail
+    assert "NEXT" in m.classify_obs_websocket(False).detail
+    solo = m.bandwidth_advisory(solo=True).detail
+    assert "3 live feeds" not in solo and "POV" in solo and "wired connection" in solo, solo
+    assert "3 live feeds" in m.bandwidth_advisory().detail
+
+
+def _gather_as(kind, sheet_id=None):
+    """gather() for a profile kind on a machine without tools, OBS or a reachable Sheet."""
+    asked = []
+    import obs_ws
+    saved = (m.tool_version, m.port_reachable, m.fetch_sheet_csv, obs_ws.ensure_mic_device)
+    keys = ("RACECAST_KIND", "RACECAST_SHEET_ID", "RACECAST_CAPTURE")
+    env = {k: os.environ.pop(k, None) for k in keys}
+    m.tool_version = lambda name: None
+    m.port_reachable = lambda host, port: False
+    m.fetch_sheet_csv = lambda sid, tab=m.SHEET_TAB: (asked.append(tab), ("ok", '"a"\n'))[1]
+    obs_ws.ensure_mic_device = lambda *a, **k: {"state": None, "device": None, "note": "not asked"}
+    os.environ.update({"RACECAST_KIND": kind, "RACECAST_CAPTURE": "Card"})
+    if sheet_id:
+        os.environ["RACECAST_SHEET_ID"] = sheet_id
+    try:
+        return dict(m.gather(m.__file__, runtime_dir=tempfile.mkdtemp())), asked
+    finally:
+        m.tool_version, m.port_reachable, m.fetch_sheet_csv, obs_ws.ensure_mic_device = saved
+        for k in keys:
+            os.environ.pop(k, None)
+            if env[k] is not None:
+                os.environ[k] = env[k]
+
+
+def t_gather_in_solo_reads_the_overlay_tab_and_warns_about_pull_tools():
+    sections, asked = _gather_as("solo", sheet_id="SHEET_ID")
+    levels = {r.name: r.level for r in sections["Tool chain"]}
+    assert levels["yt-dlp"] == m.WARN and levels["streamlink"] == m.WARN, levels
+    assert levels["ffmpeg"] == m.FAIL and levels["deno"] == m.FAIL, levels
+    assert asked == ["Overlay"] and "'Overlay'" in sections["Google Sheet"][0].detail, (asked, sections)
+    ports = sections["Ports"]
+    assert not any("NEXT" in r.detail for r in ports), ports
+    assert not any(r.name == "commentary mic" for r in ports), "a solo relay never manages the mic"
+    assert not any("3 live feeds" in r.detail for r in sections["Network"])
+
+
+def t_gather_in_endurance_keeps_the_schedule_tab_and_the_hard_tool_failures():
+    sections, asked = _gather_as("endurance", sheet_id="SHEET_ID")
+    levels = {r.name: r.level for r in sections["Tool chain"]}
+    assert levels["yt-dlp"] == m.FAIL and levels["streamlink"] == m.FAIL, levels
+    assert asked == ["Schedule"], asked
+    assert any("NEXT" in r.detail for r in sections["Ports"])
+    assert any(r.name == "commentary mic" for r in sections["Ports"])
+    assert any("3 live feeds" in r.detail for r in sections["Network"])
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):
