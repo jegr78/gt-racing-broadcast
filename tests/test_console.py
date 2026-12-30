@@ -1719,6 +1719,8 @@ def t_the_race_control_desk_keeps_what_is_needed_under_pressure_in_view():
             events, order = tab.evaluate(box, ".dd table.ev"), tab.evaluate(box, ".dd .restart")
             standings = tab.evaluate("""() => { const b = [...document.querySelectorAll('.dd button')]
               .find(b => b.textContent === 'Show standings').getBoundingClientRect(); return [b.top, b.bottom]; }""")
+            below_ask = tab.evaluate("""() => !!(document.querySelector('#liveCol .ask').compareDocumentPosition(
+              document.querySelector('#liveCol button[data-label="Race start"]')) & Node.DOCUMENT_POSITION_FOLLOWING)""")
             in_live = tab.locator('#liveCol button[data-label="Race start"]').count()
             if shot:
                 tab.screenshot(path=os.path.join(shot, "desk-red-flag.png"))
@@ -1747,6 +1749,7 @@ def t_the_race_control_desk_keeps_what_is_needed_under_pressure_in_view():
             browser.close()
     assert go["left"] >= work["right"], f"the GO window lies over the chats, not over the work: {go} {work}"
     assert torn == 0, "its rows fit the narrow window"
+    assert below_ask, "Race start never pushes the red flag's question out of view"
     assert in_live == 1 and start["shown"] and start["bottom"] <= 900, f"Race start stays in the live column: {start}"
     assert events["bottom"] <= order["top"], "under the red flag the events come before the restart order"
     assert work["top"] <= standings[0] and standings[1] <= 900, f"Show standings is in view: {standings}"

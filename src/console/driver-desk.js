@@ -2018,7 +2018,7 @@
       if (host && evPart.nextSibling !== first) host.insertBefore(evPart, first);
     }
     var parts = {
-      live: [staleNote, waitBox, lapLine, startRow, unlockRow,
+      live: [staleNote, waitBox, lapLine,
         el("div", {cls: "row finish"}, [mode, laps, finalLap, finish]),
         finishDue,
         classLapRow,
@@ -2027,6 +2027,7 @@
         el("div", {cls: "row restart-choice"}, [release, endRace]),
         askBox,
         earlyBox, doubtBox,
+        startRow, unlockRow,
         hudRow,
         redBanner, msgs.live, lastChange],
       race: [restartBox, gridBox, raceNote, raceTable, stintBox, evPart],
