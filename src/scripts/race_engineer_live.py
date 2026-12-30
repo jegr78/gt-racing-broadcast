@@ -29,6 +29,11 @@ DETAIL_BYTES_MAX = 16 * 1024 * 1024
 ENTRY_BYTES_MAX = 1024 * 1024
 RECOVERY_MAX = 8
 STALE_S = 5.0
+AUTOPILOT_ONSET_S = 2.0  # GT7's auto drive takes the car over at most this long after the finish line
+AUTOPILOT_HOLD_S = 1.0  # a gear change also cuts the throttle under a held pedal, far shorter
+PEDAL_HELD = 200  # throttle input (0-255) that counts as a held pedal
+EMPTY_TANK_L = 0.05
+LINE_LEAD_S = 0.25  # the driver was on the throttle this shortly before the line
 SUMMARY_FIELDS = frozenset((
     "measurement_hash",
     "_context_source",
@@ -434,6 +439,43 @@ def _decorate(row, context, definitions, tracks):
     return result
 
 
+class AfterLine:
+    """Whether GT7's auto drive took the car over right after a line crossing, as it does at the
+    finish: the throttle closes under a held pedal. None while undecided, or when the driver was
+    not on the throttle at the line, the tank is empty or the packets carry no pedal inputs."""
+
+    def __init__(self):
+        self.lap = self.crossed = self.closed = self.autopilot = None
+        self.driven = float("-inf")  # when the car's throttle last followed a held pedal
+
+    def feed(self, pkt, wall, in_pit):
+        if pkt.lap != self.lap:
+            self.crossed = wall if self.lap is not None and wall - self.driven <= LINE_LEAD_S else None
+            self.lap, self.closed, self.autopilot = pkt.lap, None, None
+        if pkt.throttle_input is None or not pkt.on_track or pkt.paused or pkt.loading or in_pit:
+            return
+        if pkt.throttle > 0 and pkt.throttle_input >= PEDAL_HELD:
+            self.driven = wall
+        if self.crossed is None or self.autopilot is not None:
+            return
+        if pkt.throttle_input < PEDAL_HELD:
+            self.closed = None
+        elif pkt.throttle == 0:
+            if self.closed is None and pkt.fuel_level <= EMPTY_TANK_L:
+                self.crossed = None  # out of fuel GT7 drives the car as well
+                return
+            self.closed = wall if self.closed is None else self.closed
+            if self.closed - self.crossed <= AUTOPILOT_ONSET_S and wall - self.closed >= AUTOPILOT_HOLD_S:
+                self.autopilot = True
+        else:
+            self.closed = None
+            if wall - self.crossed > AUTOPILOT_ONSET_S:
+                self.autopilot = False
+
+    def snapshot(self):
+        return {"lap": self.lap, "autopilot": self.autopilot}
+
+
 class PinError(ValueError):
     """A rejected shared pin; the message is safe to show to an operator."""
 
@@ -505,6 +547,7 @@ class Store:
         self._last_packet = None
         self._values = {}
         self._shifts = self._new_shifts()
+        self._after_line = AfterLine()
         self._last_publish = None
         self._recording = None
         self._recording_current = recording_source is None
@@ -569,6 +612,7 @@ class Store:
             "pin": None,  # the shared pin is filled in under _lock by the publishers
             "pin_revision": self._pin_revision,
             "shifts": None,
+            "after_line": None,
             "theoretical_s": None,
             "theoretical_confirmed": False,
             "theoretical_sectors": None,
@@ -619,6 +663,7 @@ class Store:
         self._last_packet = None
         self._values = {}
         self._shifts = self._new_shifts()
+        self._after_line = AfterLine()
         self._revision += 1
         with self._lock:
             if self._pin is not None:  # a new generation never inherits the pin
@@ -746,6 +791,7 @@ class Store:
         )
         self._values = instruments(pkt)
         self._shifts.feed(pkt, wall, session=replay.eng.session)
+        self._after_line.feed(pkt, wall, replay.eng._pits.visiting)
         if self._dropped != self._seen_drops:
             if replay.eng._acc is not None:
                 replay.eng._acc._reject("Engineer preparation queue overflow")
@@ -1044,6 +1090,7 @@ class Store:
             best_s=best["time_s"] if best else None,
             best_id=best["id"] if best else None,
             shifts=self._shifts.snapshot(),
+            after_line=self._after_line.snapshot(),
             theoretical_s=theory["time_s"] if theory else None,
             theoretical_confirmed=bool(theory and theory["confirmed"]),
             theoretical_sectors=theory["sectors"] if theory else None,

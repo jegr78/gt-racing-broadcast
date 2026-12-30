@@ -32,6 +32,8 @@ INTERVIEW_MAX_WINDOWS = 12
 LAP_POSITION_SETTLE_S = 2.0
 # While a race loads, its position and length can appear just before GT7 starts the session.
 START_SETTLE_S = 2.0
+START_SPAN_SLACK_S = 1.0  # the grid and the first crossing are each read up to half a second late
+AFTER_LINE_WAIT_S = 1.5  # a lap status waits this much longer for GT7's auto drive to settle the finish
 LAP_STATUS_LEFT = .9  # with more than this of a lap to go, its status is still coming
 # A position change within a lap is called once it holds this long, and at most once
 # per cooldown after the previous position or lap call.
@@ -48,6 +50,7 @@ PIT_OPTIONS = dict(stop=[('yes', 'Yes, pit stop'), ('no', 'No pit stop')],
                    compound=[*((code, name[0].upper()+name[1:]) for code, name in assessment.COMPOUND_NAMES.items()),
                              ('unknown', "Don't know")])
 # A message leaves the HUD in these states even before it expires.
+FINAL_OPTIONS = [('yes', 'Yes, final lap'), ('no', 'No, not yet')]
 HUD_GONE = ('superseded','cancelled','expired')
 
 
@@ -95,7 +98,15 @@ class Service:
         self._lap_updates = False
         self._race_reports = False
         self._start_position = None
+        self._start_seen = False
         self._start_reported, self._start_due = False, None
+        self._start_span = None  # (session, first position at lap counter 0, seconds to the first crossing)
+        self._gridless = False  # the last read showed no position at lap counter 0 yet
+        self._finish_open = None  # (lap id, assessment) of a crossing that may have ended a race on time
+        self._finish_said = False
+        self._final = None  # the driver's answer in a race on time: (race lap, whether it is the final lap)
+        self._final_due = None  # the lap id whose "Final lap?" is still to ask
+        self._stop_closing = False
         self._lap_due = None
         self._lap_seen, self._lap_key = False, None
         self._rank_said, self._rank_seen, self._rank_at = None, None, float('-inf')
@@ -158,7 +169,10 @@ class Service:
         self._pace_key, self._pace_at = None, float('-inf')
         self._lap_seen, self._lap_key = False, None
         self._start_position = None
+        self._start_seen = False
         self._start_reported, self._start_due = False, None
+        self._finish_open, self._finish_said = None, False
+        self._final = self._final_due = None
         self._lap_due = None
         self._rank_said, self._rank_seen, self._rank_at = None, None, float('-inf')
         self._live = False
@@ -347,6 +361,8 @@ class Service:
                 self._expire(now)
                 return self._state()
             snapshot = self.source() if enabled else {}
+            if not enabled:
+                self._gridless = False
             self._read_at = now
             if snapshot.get('session_id') is not None:
                 self._recording_session = int(radio_recording.session_key(snapshot))
@@ -378,15 +394,21 @@ class Service:
             signature = (key, snapshot.get('revision'), snapshot.get('receipt', {}).get('state'),
                          snapshot.get('replay', {}).get('active'))
             if enabled and signature != self._signature:
+                span = self._start_span
                 result = assessment.assess(snapshot, declared, config.get('limits'),
-                                           [lap for (_session, lap), counts in self._stops.items() if not counts])
+                                           [lap for (_session, lap), counts in self._stops.items() if not counts],
+                                           span[2] if span and span[0] == snapshot.get('session_id') else None,
+                                           self._final)
                 self._assessment = result
                 if self._live and not result['live']:
                     self._cancel()
                     if self._pit_asking():
                         # Without telemetry no answer can be booked; the questions start over with it.
                         self._interview, self._stop_open['asked'] = None, False
+                    elif self._final_asking():
+                        self._final_due, self._interview = self._interview['lap'], None
                 self._live = result['live']
+                self._finish_at_session_end(snapshot, result, now)
                 self._signature = copy.deepcopy(signature)
                 self._revision += 1
                 if self._live:
@@ -394,7 +416,25 @@ class Service:
                 if self._live and self._features['engineer']:
                     # Proactive fuel/pace notices are AI Race Engineer work only.
                     self._announcements(result, now)
+                self._gridless = not (self._live and result.get('before_line') and result.get('position'))
             return self._state()
+
+    def _finish_at_session_end(self, snapshot, result, now):
+        """A crossing that may have ended a race on time was the finish once the car has left the track."""
+        held = self._finish_open
+        if held is None or snapshot.get('receipt', {}).get('state') != 'menu':
+            return
+        self._finish_open = None
+        if held[0] == result.get('latest_lap_id'):
+            self._finish_report(held[1], now)
+
+    def _finish_report(self, result, now):
+        # A race on time reports one finish, also when the driver's "final lap" was wrong.
+        if result.get('race_minutes') and self._finish_said:
+            return
+        self._finish_said = True
+        text = result['finish_text']
+        self._publish_lap(f'Started {self._start_position}, {text}' if self._start_position else text[0].upper()+text[1:], result, now)
 
     def _session_setup(self, snapshot, declared, result):
         """Keep the race setup with its session: used up by a completed lap, noted in the
@@ -459,35 +499,56 @@ class Service:
                 self._publish('pace', 'pace', 'normal', result, now)
                 self._pace_at = now
             self._pace_key = pace_key
-        # The grid position: only known when listening from before the first completed lap.
-        if self._start_position is None and not result.get('completed_laps'):
-            self._start_position = result.get('position')
-        if (self._race_reports and not self._start_reported and not result.get('completed_laps') and not self._confirming()
-                and result.get('position') and result.get('race_laps')):
+        # Only a radio that saw the lap counter at 0 with a position saw the start itself.
+        if result.get('before_line') and result.get('position'):
+            self._start_seen = True
+            # A grid first read with its position already there began an unknown time ago.
+            if self._gridless and (self._start_span is None or self._start_span[0] != self._binding['session_id']):
+                self._start_span = (self._binding['session_id'], now, None)
+            self._start_position = result['position']  # GT7 settles the grid place within the first packets
+        if (self._race_reports and self._start_seen and not self._start_reported and not result.get('completed_laps')
+                and not self._confirming() and result.get('position')
+                and (result.get('race_laps') or result.get('race_minutes'))):
             if self._start_due is None:
                 self._start_due = now + START_SETTLE_S
             if now >= self._start_due:
                 self._start_reported = True
-                self._publish_lap(f"Starting {result['position']}, {result['race_laps']:g} laps. Let's go!", result, now)
+                length = f"{result['race_laps']:g} laps" if result.get('race_laps') else f"{result['race_minutes']:g} minute{'' if result['race_minutes'] == 1 else 's'}"
+                self._publish_lap(f"Starting {self._start_position}, {length}. Let's go!", result, now)
         else:
             self._start_due = None
+        span = self._start_span
+        if span and span[2] is None and span[0] == self._binding['session_id'] and not result.get('before_line'):
+            self._start_span = (span[0], span[1], now - span[1] + START_SPAN_SLACK_S)
         # Only a lap completed while listening is news, not one found at start-up.
         lap_id = result.get('latest_lap_id')
         if lap_id != self._lap_key:
             if self._lap_seen and lap_id is not None:
                 self._lap_due = (lap_id, now + LAP_POSITION_SETTLE_S)
-            self._lap_seen, self._lap_key = True, lap_id
+            self._lap_seen, self._lap_key, self._finish_open = True, lap_id, None
         self._lap_seen = True  # An empty first read still means later laps are new.
         due = self._lap_due
+        if (due is not None and due[0] == lap_id and result.get('race_finish_open')
+                and due[1] <= now < due[1] + AFTER_LINE_WAIT_S):
+            due = None
         if due is not None and now >= due[1]:
             self._lap_due = None
+            if due[0] == lap_id and result.get('race_finish_open') and self._race_reports:
+                self._finish_open = (lap_id, result)
+            if due[0] == lap_id and result.get('race_final_ask') and (self._lap_updates or self._race_reports):
+                self._final_due = lap_id
             if due[0] == lap_id and result.get('race_finished') and self._race_reports:
-                text = result['finish_text']
-                self._publish_lap(f'Started {self._start_position}, {text}' if self._start_position else text[0].upper()+text[1:], result, now)
+                self._finish_report(result, now)
             elif quiet:
                 self._lap_held = due[0]
             elif due[0] == lap_id:
                 self._lap_status(result, now)
+        held = self._finish_open
+        if held is not None and held[0] == lap_id and not result.get('race_finish_open'):
+            self._finish_open = None
+            if result.get('race_finished') and self._race_reports:
+                self._finish_report(result, now)
+        self._final_question(result, now, lap_id, quiet)
         if quiet:
             self._rank_seen = None
             return
@@ -513,6 +574,50 @@ class Service:
     def _fuel_said(self, result):
         if result['fuel']['severity'] == 'urgent':
             self._fuel_level = 2
+
+    # --- the final lap of a race on time, asked when the clock cannot tell ----------------------
+
+    def _final_asking(self):
+        return self._interview is not None and self._interview.get('kind') == 'final'
+
+    def _final_question(self, result, now, lap_id, quiet):
+        """Ask once per lap, after any other open question and the status of a pit stop."""
+        if self._final_asking():
+            if self._interview['lap'] != lap_id or not result.get('race_final_ask'):
+                self._interview = None
+            elif now >= self._interview['deadline']:
+                self._final_retry()
+        elif self._final_due is not None and (self._final_due != lap_id or not result.get('race_final_ask')):
+            self._final_due = None
+        elif self._final_due is not None and self._interview is None and not quiet and not self._stop_closing:
+            self._interview = dict(kind='final', lap=lap_id, race_lap=result['completed_laps']+1, repeated=False,
+                                   readbacks=[], asked=0, voice=True)
+            self._final_due = None
+            self._final_ask()
+
+    def _final_ask(self, question=None, again=False):
+        interview = self._interview
+        spoken = interview['voice'] and self._voice_enabled and self._speech_enabled and self._audio_output
+        interview['asked'] += 1
+        interview['deadline'] = self.clock() + (PIT_VOICE_ANSWER_S if spoken else PIT_ANSWER_S)
+        message = self._say(('Say again. ' if again else '') + 'Final lap?', question, 'interview')
+        interview.update(message=message['id'], text='Final lap?')
+        return message
+
+    def _final_retry(self):
+        """Ask once more, then the clock and GT7's auto drive decide as without a question."""
+        if self._interview['repeated']:
+            self._interview = None
+            return None
+        self._interview['repeated'] = True
+        return self._final_ask(again=True)
+
+    def _final_reply(self, kind, heard):
+        if kind == 'unclear':
+            return self._final_retry()
+        self._final, self._interview = (self._interview['race_lap'], kind == 'yes'), None
+        self._signature = None  # The lap status and the finish depend on the answer.
+        return self._say('Copy, final lap.' if kind == 'yes' else 'Copy, not the final lap.', heard, 'interview')
 
     # --- the status and the interview after a pit stop (#1660) ---------------------------------
 
@@ -600,6 +705,13 @@ class Service:
 
     def _pit_finish(self, heard=None, code=None):
         """Close the stop with one status; without a clear answer the measured values stand."""
+        self._stop_closing = True  # the status of this stop comes before any new question
+        try:
+            return self._pit_close(heard, code)
+        finally:
+            self._stop_closing = False
+
+    def _pit_close(self, heard, code):
         interview, stop = self._interview if self._pit_asking() else {}, self._stop_open['stop']
         answers, held = interview.get('answers', {}), self._lap_held
         if interview:
@@ -656,7 +768,10 @@ class Service:
             pass  # A full disk or a vanished capture leaves the journal incomplete.
 
     def _question(self):
-        """The open question after a stop with its answers, for the buttons in the panel."""
+        """The open yes/no question with its answers, for the buttons in the panel."""
+        if self._final_asking():
+            return dict(id=self._interview['message'], text=self._interview['text'],
+                        options=[dict(value=v, label=t) for v, t in FINAL_OPTIONS])
         if not self._pit_asking() or self._stop_open is None:
             return None
         return dict(id=self._interview['message'], text=self._interview['text'],
@@ -677,6 +792,8 @@ class Service:
                 self._messages[ident]['state'] = 'superseded'
             if self._ticket is not None and self._ticket.message['id'] == ident:
                 self._ticket.cancelled.set()
+            if self._final_asking():
+                return self._final_reply(value, label)
             if self._interview['step'] == 'compound':
                 return self._pit_reply('compound', None if value == 'unknown' else value, label, 'button')
             return self._pit_reply(value, None, label, 'button')
@@ -987,9 +1104,9 @@ class Service:
                     and self._interview['asked'] <= INTERVIEW_MAX_WINDOWS)
 
     def pit_waiting(self):
-        """Whether the open question belongs to a pit stop."""
+        """Whether the open question takes the short answers of a pit stop."""
         with self._lock:
-            return self._pit_asking()
+            return self._pit_asking() or self._final_asking()
 
     def interview_cancel(self, reason):
         """Internal native entry: a wake-free window failed in another way than silence.
@@ -1000,7 +1117,7 @@ class Service:
             if self._closed or self._confirming():
                 self._interview = None
                 return None
-            if self._pit_asking():
+            if self._pit_asking() or self._final_asking():
                 # The buttons still answer; the microphone stays closed.
                 self._interview.update(voice=False, deadline=self.clock()+PIT_ANSWER_S)
                 return None
@@ -1024,6 +1141,8 @@ class Service:
             text = setup_voice.strip_wake(text.strip()) if isinstance(text, str) else text
             if self._confirming():
                 return self._confirm_answer(text)
+            if self._final_asking():
+                return None if self._pit_unspoken() else self._final_reply(setup_voice.final_reply(text), text)
             if self._pit_asking():
                 if self._pit_unspoken():
                     return None
@@ -1054,6 +1173,8 @@ class Service:
                 return None
             if self._confirming():
                 return self._confirm_retry()
+            if self._final_asking():
+                return None if self._pit_unspoken() else self._final_retry()
             if self._pit_asking():
                 return None if self._pit_unspoken() else self._pit_retry()
             return self._interview_retry('No clear answer.')
@@ -1078,6 +1199,8 @@ class Service:
             if self._confirming():
                 self._interview = None  # Silence keeps the last choice.
                 return None
+            if self._final_asking():
+                return None if self._pit_unspoken() else self._final_retry()
             if self._pit_asking():
                 return None if self._pit_unspoken() else self._pit_retry()
             return self._interview_retry('No answer.')

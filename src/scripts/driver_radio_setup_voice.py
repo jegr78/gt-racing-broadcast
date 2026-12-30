@@ -291,6 +291,14 @@ _UNCHANGED = ('no change', 'no tyre change', 'no new tyres', 'same tyres', 'same
               'kein reifenwechsel', 'gleiche reifen', 'alte reifen')
 
 
+def final_reply(text):
+    """The answer to "Final lap?": 'yes', 'no' or 'unclear'."""
+    if not isinstance(text, str) or not text.strip() or len(text) > 400 or any(ord(c) < 32 for c in text):
+        return 'unclear'
+    said = _clean(text).split()
+    return next((kind for kind, table in (('yes', _YES), ('no', _NO)) if all(w in table for w in said)), 'unclear')
+
+
 def pit_words():
     """Every single word an answer after a pit stop can use, for a grammar-limited recogniser."""
     words = {word for table in (_YES, _NO, _NO_STOP, _CHANGED, _UNCHANGED, _FAMILIES, _GRADES, _SINGLE)

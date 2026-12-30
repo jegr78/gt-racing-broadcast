@@ -329,8 +329,73 @@ def t_timed_race_requires_observed_start_and_publishes_final_lap_assumption():
     assert result['remaining_race_laps']==round(15/90+1,3)
     assert result['finish_assumption']=='one extra lap after timer expiry'
     assert result['finish']=='estimated_supported'
+    partial=dict(lap(0,None),state='unconfirmed',analysis_role='partial')
+    assert review(dict(snap,laps=[partial,*snap['laps']]),{'setup':{'duration_min':10}})['fuel']==result,'the stretch before the line is no race lap'
     snap['laps']=snap['laps'][1:]
     assert review(snap, {'setup':{'duration_min':10}})['fuel']['finish']=='unknown'
+
+
+def _timed(times,span=6,after=None,setup=None,drop=0):
+    """A 10-minute race at the crossing that ended lap len(times)."""
+    snap=snapshot(times);snap['laps']=[dict(lap(0,None),state='unconfirmed',analysis_role='partial'),*snap['laps']][drop:]
+    if after is not None:snap['after_line']=dict(lap=len(times)+1,autopilot=after)
+    session=dict(setup=setup or {'duration_min':10},binding={k:snap.get(k) for k in ('generation','session_id','context_revision')})
+    result=radio.assess(snap,session,start_span_s=span)
+    return result['race_finished'],result['race_finish_open'],'final lap' in result['lap_text']
+
+
+def t_a_race_on_time_ends_at_the_first_crossing_past_the_time_and_tolerance():
+    assert _timed((90,)*7)==(True,False,False),'630 s is past 602 s'
+    assert _timed((100,)*5+(101,),span=0)==(False,False,True),'1 s after the time GT7 still grants a lap, the final one'
+    assert _timed((100,)*5+(101,100),span=0)==(True,False,False),'the crossing after it is the finish'
+    assert _timed((90,)*6)==(False,False,True),'the next crossing is surely past the time'
+    assert _timed((90,)*5)==(False,False,False),'another lap may still fit'
+
+
+def t_a_crossing_the_start_span_leaves_open_is_neither_finish_nor_final_lap():
+    band=(100,)*5+(98,)
+    assert _timed(band)==(False,True,False),'598 s, GT7 may read up to 604 s'
+    assert _timed(band+(100,))==(True,False,False)
+    assert _timed(band,after=True)==(True,False,False),'the auto drive took over: the finish'
+    assert _timed(band,after=False)==(False,False,True),'the driver drives on: the final lap'
+    assert _timed((90,)*6,after=True)==(False,False,True),'a clear clock is not overruled'
+    snap_other=_timed(band,after=None);assert snap_other==(False,True,False)
+
+
+def _asks(times,answer=None,**more):
+    snap=snapshot(times)
+    if 'after' in more:snap['after_line']=dict(lap=len(times)+1,autopilot=more['after'])
+    session=dict(setup=more.get('setup') or {'duration_min':10},binding={k:snap.get(k) for k in ('generation','session_id','context_revision')})
+    result=radio.assess(snap,session,start_span_s=more.get('span',6),final_lap=answer)
+    return result['race_final_ask'],result['race_finished'],result['race_finish_open'],'final lap' in result['lap_text']
+
+
+def t_the_final_lap_is_asked_only_while_the_clock_cannot_tell():
+    assert _asks((100,)*5)==(True,False,False,False),'the next crossing may fall on either side of the limit'
+    assert _asks((90,)*5)[0] is False,'another lap surely fits'
+    assert _asks((90,)*6)==(False,False,False,True),'the final lap is certain'
+    assert _asks((100,)*5,span=None)[0] is False and _asks((100,)*5,setup={'laps':6})[0] is False
+
+
+def t_the_drivers_answer_names_the_final_lap_and_settles_the_next_crossing():
+    band=(100,)*5+(98,)
+    assert _asks((100,)*5,(6,True))==(False,False,False,True),'yes: this is the final lap'
+    assert _asks((100,)*5,(6,False))==(False,False,False,False),'no: nothing more to say or ask in this lap'
+    assert _asks(band,(6,True))==(False,True,False,False),'yes: the next crossing is the finish'
+    assert _asks(band,(6,False))==(False,False,False,True),'no: it is not, and the lap after it is the final one'
+    assert _asks(band,(6,True),after=False)[1:]==(False,False,True),'the car drives on: the yes was wrong'
+    assert _asks(band,(6,False),after=True)[1] is True,'the auto drive took over: the no was wrong'
+    assert _asks((100,)*7,(6,False))[1] is True,'a clear clock is not overruled'
+    assert _asks((100,)*4+(90,95),(6,True))[1] is True and _asks((100,)*4+(90,95))[1:]==(False,False,True),'yes ends the race before the band too'
+
+
+def t_a_race_on_time_without_an_observed_start_gets_no_finish_calls():
+    assert _timed((90,)*7,span=None)==(False,False,False),'the radio never saw the lap counter at 0'
+    assert _timed((90,)*7,drop=2)==(False,False,False),'the first race lap is missing'
+    assert _timed((90,)*7,setup={'duration_min':10,'opening_lap':'formation'})==(False,False,False)
+    assert _timed((90,)*7,setup={'duration_min':10,'session':'practice'})==(False,False,False)
+    laps=radio.assess(snapshot((90,)*7),{'setup':{'laps':7},'binding':{'generation':'g','session_id':'s','context_revision':0}})
+    assert laps['race_finished'] and not laps['race_finish_open'],'a lap race needs no clock'
 
 
 def t_limits_are_validated_and_pure_inputs_are_unchanged():

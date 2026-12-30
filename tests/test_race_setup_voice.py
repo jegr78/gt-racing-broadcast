@@ -20,7 +20,7 @@ def event(library,name='ERF'):
 def grid(f,session):
     """A new session on the grid: samples, but no completed lap."""
     f.snap.update(session_id=session,laps=[],revision=f.snap['revision']+1)
-    f.snap['current']=dict(f.snap['current'],session_id=session,lap=1)
+    f.snap['current']=dict(f.snap['current'],session_id=session,lap=0)
 
 
 def speaking(f,**announcements):
@@ -108,6 +108,18 @@ def t_the_start_report_waits_for_the_answer():
         f.service.interview_answer('yes',f.poll()['binding']);f.snap['revision']+=1;f.poll()
         f.at+=2;f.snap['revision']+=1;f.poll()
         assert "Starting P4, 12 laps. Let's go!" in texts(),texts()
+
+
+def t_an_answer_after_the_line_still_reports_the_start_seen_on_the_grid():
+    for declared,answer in (('race','yes'),('qualifying','race')):
+        with tempfile.TemporaryDirectory() as d:
+            f=Fixture(d);speaking(f);event(f.session.library);f.session.library.command(dict(action='session',session=declared))
+            f.poll();grid(f,'next');f.snap['instruments']['race_position']=4;f.poll()
+            f.snap['current']['lap']=1;f.snap['revision']+=1;f.poll()
+            f.service.interview_answer(answer,f.poll()['binding']);f.snap['revision']+=1;f.poll()
+            f.at+=2;f.snap['revision']+=1;f.poll()
+            starts=[m['text'] for m in f.service.history()['messages'] if m['text'].startswith('Starting ')]
+            assert starts==["Starting P4, 12 laps. Let's go!"],(declared,answer,starts)
 
 
 def t_the_recognisers_spelling_of_setup_switches_too():

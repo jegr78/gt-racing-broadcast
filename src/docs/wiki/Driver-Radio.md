@@ -201,10 +201,25 @@ laps-to-go answer count race laps too. The non-race lap never sets the fastest l
 enters the pace comparison and is no pit stop for the mandatory stops.
 
 **Start and finish report** in the same card is a separate switch, off by default, and
-needs that race length. It announces `Starting P5, 12 laps. Let's go!` once the position
-is known before the first lap ends, and replaces the update of the last lap with
-`Started P5, finished P3, best lap: 1:22.015.` The start position needs the relay to be
-listening before the first lap ends. A driver who is lapped and flagged before reaching
+needs that race length. It announces `Starting P5, 12 laps. Let's go!` at a race start
+the radio saw itself, and replaces the update of the last lap with
+`Started P5, finished P3, best lap: 1:22.015.` The radio saw the start when it read GT7's
+lap counter at 0 with a race position, on the grid or on the rolling approach to the line.
+A race on time gets `Starting P5, 60 minutes. Let's go!`. Its finish is the first line
+crossing more than 2 seconds after the time ran out, counted in the lap times since the start,
+because GT7 still grants another lap up to about there; the lap before it is called `final lap`.
+The radio's clock starts a few seconds after GT7's, so a crossing that close to the limit gets
+neither call at the line: the finish report then follows when the car leaves the track, or at
+the next crossing if the race went on. GT7's auto drive settles such a crossing at once when it
+takes the car over after the line while the driver still holds the throttle.
+When the clock cannot tell whether the lap that just began is the last one, Jeff asks
+`Final lap?` after the lap status, answered with `yes` or `no` by voice or with the buttons in
+the **Driver Radio** panel, as after a pit stop. `yes` makes the next crossing the finish and
+`no` makes the lap after it the final lap, and without an answer Jeff decides as above.
+With a formation lap or a lap to the box declared, a race on time gets neither call.
+Practice and qualifying setups get no start report. Switching the radio on or saving a
+race setup once the car has crossed the line gives none either, and the finish report
+then names no start position. A driver who is lapped and flagged before reaching
 the declared lap count gets no closing message.
 
 GT7 telemetry does not say which session runs, so the session type is declared in the setup:
