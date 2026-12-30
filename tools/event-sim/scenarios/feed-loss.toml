@@ -156,9 +156,20 @@ expect = ["'comms1b' in obs.program_channels",
 timeout = "2m"
 usual = "10s"
 
+# The relay reconnects OBS about 7 s after the new link serves, under a still of the feed.
+[[step]]
+id = "still_lifted"
+at = "after:reload+6s"
+role = "api"
+do = "get"
+args = { path = "/status" }
+expect = ["not obs.shown('Stint', 'Feed A Cover')", "'comms1b' in obs.program_channels"]
+timeout = "30s"
+usual = "6s"
+
 [[step]]
 id = "lost_third"
-at = "after:reload+10s"
+at = "after:still_lifted+3s"
 role = "stream"
 do = "channel"
 args = { name = "comms1b", status = "ended" }
