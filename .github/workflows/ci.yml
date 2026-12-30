@@ -358,7 +358,7 @@ jobs:
           - shard: full
             scenarios: full
           - shard: red-flag
-            scenarios: red-flag red-flag-next red-flag-end takeover
+            scenarios: red-flag red-flag-next red-flag-end takeover gt7-cases
           - shard: disconnect
             scenarios: dc-rejoin hand-dc change-hiccup relay-crash
           - shard: formats

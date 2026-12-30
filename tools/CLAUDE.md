@@ -1283,6 +1283,15 @@ The race loads from grid slot 8 with GT7's counter on -1, then 0, and after the 
 relay's fuel per lap (`/telemetry/data`, the HUD's fuel block) counts six laps of 2.6 l: the
 way from the slot to the line is none (#1681).
 
+`gt7-cases` (about 4 min) plays two GT7 behaviours in one solo commentary event of the `sprint`
+field. A practice sender sees its console load a race from the grid (`ps5` with `grid`), and
+after two laps its dashboard's Per lap reads `2.60 L`, the laps from the line without the
+way to it (#1681). Then the twelve cars race five laps with `start_line_m = 300`: the grid
+stands behind the start line, GT7 flags each car at the finish line (`start` with `laps`) and
+its sender stops three seconds later, before the start line. Checked: Final Lap on the HUD
+as the leader starts lap 5, every car finished with five laps, the relay's winner GT7's, and
+Chequered Flag in place of Final Lap (#1675).
+
 Three short scenarios cover what the race events leave out. `no-telemetry` (`[event]
 driver_telemetry = false`, the default of a new league): two stints without any driver data,
 the race timer set and started by hand, RED FLAG's cover and banner, NEXT and Stop event.
