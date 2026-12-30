@@ -384,9 +384,9 @@ def fails(fn, *needles):
 
 # -- every role, every selector ---------------------------------------------------
 def t_the_registry_has_every_party_and_its_actions():
-    want = {"producer": {"open", "close", "hold", "pick_track", "race_settings", "start_event", "stop_event", "relay_restart", "league", "graphics_labels",
+    want = {"producer": {"open", "close", "hold", "pick_track", "race_settings", "flag_signals", "start_event", "stop_event", "relay_restart", "league", "graphics_labels",
                          "report", "race_review", "review_moment", "review_close", "race_setup", "radio_settings", "recordings"},
-            "director": {"open", "close", "hold", "approve_link", "next", "scene", "red_flag",
+            "director": {"open", "close", "hold", "approve_link", "schedule_link", "next", "scene", "red_flag",
                          "show_dashboard", "cue", "chat", "graphic", "pov", "hud", "mode", "start_part",
                          "end_part", "fit", "view", "play", "timer", "timer_key", "live_timing", "league_take",
                          "league_widget", "quali_result", "display", "telemetry", "rec"},
@@ -395,7 +395,7 @@ def t_the_registry_has_every_party_and_its_actions():
                              "release", "retire", "rejoin", "go_time", "go_open", "go_minimize", "estimate", "add_lap", "set_time", "correction",
                              "note", "fit", "confirm_dc", "hand_dc", "withdraw_dc", "early_change", "early_keep", "class_laps", "stint_laps", "view", "reject_driver",
                              "correct_driver", "compound", "compounds", "change_compounds", "race_start", "approve_all",
-                             "show_standings", "restart_stint", "restart_tyres", "tyre_stop", "end_race", "undo_retire", "set_name", "display",
+                             "show_standings", "restart_point", "restart_swap", "crash_answer", "restart_stint", "restart_tyres", "tyre_stop", "end_race", "undo_retire", "set_name", "display",
                              "confirm_advance"},
             "commentator": {"open", "close", "hold", "submit_link", "chat", "fit", "view"},
             "viewer": {"open", "close", "hold", "read", "class_filter"},
@@ -1417,6 +1417,31 @@ def t_approve_link_in_the_schedule_area_takes_a_link_the_handover_does_not_list(
     fails(lambda: role.do("approve_link", {"stint": 2, "area": "setup"}), "area is handover or schedule")
 
 
+def t_schedule_link_types_the_link_into_the_stints_row_and_saves_it():
+    role, page, _ = make(party.DirectorRole)
+    page.add('.navbtn[data-area="schedule"]')
+    row = '#schedBody tr:has(select.st option:checked[value="Stint 1"]) '
+    field = page.add(row + "input.u", value="sim://comms1")
+    badge = page.add(row + ".syncbadge", attrs={"class": "syncbadge"})
+    answer = {"ok": True}
+
+    def save():
+        page.respond("/schedule/set", body=answer, method="POST")
+        button.attrs["class"] = "save syncing"
+        page.after(0.6, lambda: button.attrs.update({"class": "save ok"}))
+    button = page.add(row + "button.save", attrs={"class": "save"}, on_click=save)
+    out = role.do("schedule_link", {"stint": 1, "url": "sim://standin"})
+    assert out == {"stint": "Stint 1", "url": "sim://standin", "in_sheet": True}, out
+    assert field.value == "sim://standin" and button.attrs["class"] == "save ok", "typed, saved and synced"
+    assert page.clicks == ['.navbtn[data-area="schedule"]', row + "button.save"], page.clicks
+    badge.attrs["class"] = "syncbadge on"
+    assert role.do("schedule_link", {"stint": 1, "url": "sim://standin"})["in_sheet"] is False, \
+        "IN RELAY: the Sheet write is still open"
+    answer["error"] = "not a stream link"
+    fails(lambda: role.do("schedule_link", {"stint": 1, "url": "nope"}), "not a stream link")
+    fails(lambda: role.do("schedule_link", {"stint": 4, "url": "sim://x"}), "no Schedule row of 'Stint 4'")
+
+
 def t_next_needs_a_serving_feed_and_shows_the_new_stint():
     role, page, _ = make(party.DirectorRole)
     page.add("#nextSub", text="arm stint 2 first")
@@ -2168,6 +2193,81 @@ def t_show_standings_opens_the_frozen_standings_of_the_entry_in_a_new_tab():
     assert popup.closed, "a tab that shows nothing is closed too"
 
 
+def restart_button(page, label, route, says, race):
+    """An armed desk button whose route answers the race's red flag state."""
+    key = f'.dd button[data-label="{label}"]'
+    el = page.add(key, text=label)
+
+    def click():
+        if el.text == label:
+            el.text = "Confirm " + label
+            return
+        el.text = label
+        page.respond("/console/race-control" + route, body={"ok": True, "race": dict(race, entries=["hidden"])},
+                     method="POST")
+        status = page.els['.dd .msg.cur[role="status"]']
+        status.text, status.attrs["class"] = says, "msg"
+    el.on_click = click
+    return key
+
+
+def t_restart_point_is_picked_on_the_frozen_standings_of_the_red_flag_row():
+    role, page, _ = desk()
+    offset = page.add('.dd tr:has(div:text-is("RED FLAG")) select[aria-label="Seconds before the last packet"]',
+                      options=["5", "10", "15", "20", "30"])
+    key = '.dd tr:has(div:text-is("RED FLAG")) button[data-label="Show standings"]'
+    popup = Page(page.clock)
+    popup.add("#rows tr", count=4)
+    popup.add("#ask", visible=False)
+    note = popup.add("#note", text="Nearest sample to 20:15:02.", attrs={"class": "note muted"})
+    popup.add("#use", on_click=lambda: setattr(popup.els["#ask"], "visible", True))
+    restart = {"crash": 1, "point_wall": 1790000000.0, "rev": 2}
+
+    def confirm():
+        popup.respond("/console/race-control/drivers/race/restart-point", method="POST",
+                      body={"ok": True, "race": {"red_flag": {"mode": "keep"}, "restart": restart, "lap": 9}})
+        page.after(0.3, lambda: setattr(note, "text", "Restart point set: 20:15:02."))
+    popup.add("#yes", on_click=confirm)
+    page.add(key, on_click=lambda: role.context.opened.append(popup))
+    out = role.do("restart_point", {"seconds": 5})
+    assert out == {"rows": 4, "note": "Restart point set: 20:15:02.",
+                   "race": {"red_flag": {"mode": "keep"}, "crash_question": None, "restart": restart}}, out
+    assert offset.value == "5" and popup.clicks == ["#use", "#yes"] and popup.closed, \
+        f"the row's offset, Use for restart, Confirm, then the tab closes: {popup.clicks}"
+    assert not popup.listening, "the tab's response listener is removed"
+    note.text, note.attrs["class"] = "The restart point is fixed: the restart has begun.", "note err"
+    popup.els["#yes"].on_click = lambda: popup.respond("/console/race-control/drivers/race/restart-point",
+                                                       method="POST", body={"ok": False})
+    fails(lambda: role.do("restart_point", {}), "The restart point is fixed")
+    assert offset.value == "10", "without seconds the row's own choice, 10 s before"
+    popup.els["#use"].enabled = False
+    fails(lambda: role.do("restart_point", {}), "Use for restart", "disabled")
+    fails(lambda: role.do("restart_point", {"seconds": 7}), "no option")
+
+
+def t_restart_swap_and_crash_answer_press_the_desks_armed_buttons():
+    role, page, _ = desk()
+    first = page.add('.dd select[aria-label="First car to swap"]', options=["", "A #1", "B #2"])
+    second = page.add('.dd select[aria-label="Second car to swap"]', options=["", "A #1", "B #2"])
+    race = {"red_flag": {"mode": "keep"}, "crash_question": None, "restart": {"rev": 3, "places": []}}
+    key = restart_button(page, "Swap", "/drivers/race/restart-order", "B #2 and A #1 swapped", race)
+    out = role.do("restart_swap", {"a": "B #2", "b": "A #1"})
+    assert out == {"status": "B #2 and A #1 swapped", "race": race}, f"only the red flag state of the answer: {out}"
+    assert (first.value, second.value) == ("B #2", "A #1") and page.clicks[-2:] == [key, key], \
+        "both cars picked, Swap armed and confirmed"
+    assert page.clicks[0] == '.navbtn[data-area="race"]', "the restart order is in the Race area"
+    fails(lambda: role.do("restart_swap", {"a": "C #3", "b": "A #1"}), "First car to swap", "no option")
+    new = restart_button(page, "New crash", "/drivers/race/red-flag-answer", "New crash: the race is held", race)
+    again = restart_button(page, "Same restart again", "/drivers/race/red-flag-answer",
+                           "Same restart again: every car back on its restart place", race)
+    assert role.do("crash_answer", {"choice": "new"})["race"] == race and page.clicks[-2:] == [new, new]
+    assert role.do("crash_answer", {"choice": "repeat"})["status"].startswith("Same restart again")
+    assert page.clicks[-2:] == [again, again], "each answer is its own armed button"
+    fails(lambda: role.do("crash_answer", {"choice": "both"}), "choice is new or repeat")
+    del page.els[new]
+    fails(lambda: role.do("crash_answer", {"choice": "new"}), "New crash", "missing or hidden")
+
+
 def t_compounds_enters_every_entrys_compound_and_keeps_one_already_set():
     role, page, _ = desk()
     entries = ["A #1", "B #2", "C #3", "D #4"]
@@ -2398,6 +2498,9 @@ def t_a_commentator_submits_a_link_and_gets_the_submission_id():
     assert facts["tally"] == "UP NEXT · Stint 2" and facts["on_air"] is False and "awaiting" in facts["pending"]
     assert facts["timing_rows"] == 3, facts
     fails(lambda: role.do("submit_link", {"url": "sim://x", "stint": "Stint 9"}), "Your stint", "no option")
+    form[0].options = [("Stint 2", "Stint 2 (replace)")]
+    assert role.do("submit_link", {"url": "sim://new", "stint": 2})["stint"] == "Stint 2", \
+        "a row that has a link reads (replace): the stint is picked by its value"
     page.els["#tally"].attrs = {"class": "tally onair"}
     assert role.page()["on_air"] is True
 
