@@ -13206,6 +13206,8 @@ class Relay:
         names it). Non-destructive: the anchor feed is never re-indexed. When NO feed
         serves N this is a takeover, not a resync -> returns an error and does nothing
         (use /set/stint, which is producer+step-up gated)."""
+        if self.solo:
+            return {"error": "not available in solo mode", "solo": True}
         self.source.refresh(timeout=6)
         rows = self.source.get_rows()
         n = len(rows)
