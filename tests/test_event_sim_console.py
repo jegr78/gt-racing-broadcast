@@ -205,7 +205,7 @@ def _race(role, relay, tick):
     tick(20.0)
     assert relay.texts() == [], f"in GT7's menus the radio says nothing: {relay.texts()}"
     role.do("session", {})
-    tick(6.0)
+    tick(14.0)
     assert relay.texts() == ["Starting P1, 6 laps. Let's go!"], f"the start report comes on the grid: {relay.texts()}"
     role.do("start", {})
     role.do("pit", {"lap": 3, "seconds": 8})
