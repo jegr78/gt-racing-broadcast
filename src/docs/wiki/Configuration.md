@@ -41,12 +41,29 @@ OUTRO_URL=
 TRAILER_URL=
 LOGO=
 OBS_COLLECTION=
+# profile type, written by `racecast profile new` (blank | solo, commentary | pov)
+KIND=
+TEMPLATE=
+# written by the first relay start, never by hand
+CONSOLE_SECRET=
+# optional: default event title
+EVENT_TITLE=
 # optional Discord integration
 DISCORD_CLIENT_ID=
 DISCORD_CLIENT_SECRET=
 DISCORD_WEBHOOK_URL=
+DISCORD_VOICE_URL=
 # optional: crew graphic takes (off | direct | request)
 GRAPHICS_TAKE=
+# optional: the league's own management service
+LEAGUE_SERVICE_URL=
+LEAGUE_SERVICE_KEY=
+LEAGUE_WIDGETS_TIMING=
+# optional: public live timing through a Cloudflare Worker
+TIMING_HOST_ACCOUNT_ID=
+TIMING_HOST_API_TOKEN=
+TIMING_HOST_URL=
+TIMING_HOST_PUBLISH_KEY=
 # optional: driver telemetry features (on | off, default off)
 DRIVER_TELEMETRY=
 # optional: what flag signals put on air (chip | graphic | both | off, default chip)
@@ -99,6 +116,17 @@ TELEMETRY_RECORD=
   When set, the relay posts commentator stream-link submissions and health alerts to that
   channel; when absent those notifications are simply no-ops. Setup:
   [Console & cockpit setup](Console-Setup).
+- **`DISCORD_VOICE_URL`** *(optional)*, the link of the league's Discord voice channel that
+  `racecast discord join` joins. A `Discord Voice` column in the Sheet's Configuration tab
+  wins over it.
+- **`EVENT_TITLE`** *(optional)*, the default event title for the Director Panel, the
+  Commentator Cockpit and the Discord messages. `racecast event start --title "…"` or the
+  panel's title field override it for one event, see [Director](Director).
+- **`TIMING_HOST_ACCOUNT_ID` / `TIMING_HOST_API_TOKEN`** *(optional)*, the Cloudflare account
+  and API token for the [public timing host](Race-Timing#public-live-timing).
+  `racecast timing-host deploy` fills in **`TIMING_HOST_URL`** and
+  **`TIMING_HOST_PUBLISH_KEY`**. Treat the token like a password, it travels with
+  `profile export`.
 - **`GRAPHICS_TAKE`** *(optional)*: may commentators and Race Control put broadcast
   graphics on air from their pages? `off` (default, view only), `request` (they ask, the
   director takes or declines) or `direct`. Flag graphics are Race Control only and go on

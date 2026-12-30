@@ -8,6 +8,9 @@ Three groups make the show happen: the **commentators** who stream each stint, t
 optional roles: a **Race Engineer** who follows a driver's telemetry, **drivers** who send
 their own GT7 telemetry, and the **league admin** who prepares the league.
 
+The page is written for an **endurance** league. A solo profile has one person at the PC, see
+[Profile types](Profile-Types).
+
 ```mermaid
 flowchart LR
   subgraph P["At the PC: Producer"]
