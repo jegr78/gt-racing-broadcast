@@ -266,9 +266,11 @@ jobs:
       - name: Event-sim fakes with a real ffmpeg
         env:
           OBS_SIM_REQUIRE_FFMPEG: "1"
+          SIMULCAST_REQUIRE_FFMPEG: "1"
         run: |
           python tests/test_obs_sim.py
           python tests/test_stream_stub.py
+          python tests/test_ingest_sim.py
       - name: Solo simulcast fan-out with a real ffmpeg
         env:
           SIMULCAST_REQUIRE_FFMPEG: "1"
