@@ -139,20 +139,21 @@ def t_with_the_switch_off_the_timing_host_gets_no_settings():
 
         def run(self, stop):
             pass
-    env = os.path.join(tempfile.mkdtemp(), "profile.env")
-    with open(env, "w", encoding="utf-8") as fh:
-        fh.write("TIMING_HOST_URL=https://timing.example.test\nTIMING_HOST_PUBLISH_KEY=k\n")
     on = [False]
     real, m.timing_publish.Publisher = m.timing_publish.Publisher, _Pub
-    real_env, m._timing_host_env_file = m._timing_host_env_file, lambda: env
+    real_settings = m._timing_host_settings
+    m._timing_host_settings = lambda: m.timing_host.Settings("https://timing.example.test", "k")
     try:
         m._start_timing_publisher(dr.threading.Event(), dr.threading.Event(), enabled=lambda: on[0],
                                   link_fn=lambda: None)
     finally:
-        m.timing_publish.Publisher, m._timing_host_env_file = real, real_env
-    assert got[0]() is None, "the host stays idle while the event runs without driver telemetry"
-    on[0] = True
-    assert got[0]() is not None, "and connects once it runs with it"
+        m.timing_publish.Publisher = real
+    try:
+        assert got[0]() is None, "the host stays idle while the event runs without driver telemetry"
+        on[0] = True
+        assert got[0]() is not None, "and connects once it runs with it"
+    finally:
+        m._timing_host_settings = real_settings
 
 
 if __name__ == "__main__":

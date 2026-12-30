@@ -11,6 +11,8 @@ import json
 import re
 import unicodedata
 
+import simulation
+
 PROTOCOL_V = 1
 LINK_ID_RE = re.compile(r"[A-Za-z0-9_-]{16,64}")
 SCRIPT_PREFIX = "racecast-timing-"
@@ -29,12 +31,20 @@ def _host(host_url):
     return host_url.strip().rstrip("/").split("://", 1)[-1]
 
 
+def _simulated(host_url):
+    """Whether this is the loopback host of a simulation, the only one reached without TLS."""
+    host = simulation.timing_host()
+    return bool(host) and host_url.strip().rstrip("/") == host[0]
+
+
 def publish_url(host_url, link_id):
-    return f"wss://{_host(host_url)}/t/{link_id}/publish?v={PROTOCOL_V}"
+    scheme = "ws" if _simulated(host_url) else "wss"
+    return f"{scheme}://{_host(host_url)}/t/{link_id}/publish?v={PROTOCOL_V}"
 
 
 def viewer_url(host_url, link_id):
-    return f"https://{_host(host_url)}/t/{link_id}"
+    scheme = "http" if _simulated(host_url) else "https"
+    return f"{scheme}://{_host(host_url)}/t/{link_id}"
 
 
 def state_frame(seq, age_s, body, fallback):

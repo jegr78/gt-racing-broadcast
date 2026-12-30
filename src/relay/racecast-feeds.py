@@ -13923,9 +13923,13 @@ def control_port(value, environ):
     return value
 
 
-def _timing_host_env_file():
-    """The league profile.env the timing host keys come from; none in simulation."""
-    return "" if simulation.active() else os.environ.get("RACECAST_PROFILE_ENV_FILE", "")
+def _timing_host_settings():
+    """The timing host of the league's profile.env, in simulation only the loopback
+    stand-in; None without one."""
+    if simulation.active():
+        host = simulation.timing_host()
+        return timing_host.Settings(*host) if host else None
+    return timing_host.read_settings(os.environ.get("RACECAST_PROFILE_ENV_FILE", ""))
 
 
 def _start_timing_publisher(go, stop, enabled=lambda: True, **fns):
@@ -13934,8 +13938,7 @@ def _start_timing_publisher(go, stop, enabled=lambda: True, **fns):
     re-reads the host keys from the league's profile.env, so a deploy needs no restart.
     It starts once `go` is set: a relay that loses the port bind must not take the
     host's link over from the running one."""
-    env_file = _timing_host_env_file()
-    pub = timing_publish.Publisher(lambda: timing_host.read_settings(env_file) if enabled() else None, **fns)
+    pub = timing_publish.Publisher(lambda: _timing_host_settings() if enabled() else None, **fns)
 
     def run():
         while not go.wait(0.5):

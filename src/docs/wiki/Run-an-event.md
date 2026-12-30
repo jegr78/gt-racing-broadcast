@@ -85,6 +85,7 @@ start.
   | `RACECAST_SIM_SHEET_PUSH_URL` | the league `SHEET_PUSH_URL` | no |
   | `RACECAST_SIM_DISCORD_WEBHOOK_URL` | the league `DISCORD_WEBHOOK_URL` | no |
   | `RACECAST_SIM_LEAGUE_SERVICE_URL` / `RACECAST_SIM_LEAGUE_SERVICE_KEY` | the league `LEAGUE_SERVICE_URL` and its key (`http://` on loopback is allowed here only) | no |
+  | `RACECAST_SIM_TIMING_HOST_URL` / `RACECAST_SIM_TIMING_HOST_KEY` | the league `TIMING_HOST_URL` and its publish key, as `http://127.0.0.1:<port>`; the relay publishes over `ws://` there. Unset = the timing host is off | no |
   | `RACECAST_SIM_BROADCAST_CHAT_URL` | `https://www.youtube.com`, the origin the broadcast chat reader reads a live chat from; unset = the reader is off | no |
   | `RACECAST_SIM_RELAY_PORT` | the relay control port 8088 on `127.0.0.1`, as a port number | yes |
   | `RACECAST_SIM_FEED_PORTS` | the relay feed ports 53001-53003 (Feed A, Feed B, POV), as three port numbers separated by commas | yes |
@@ -96,8 +97,8 @@ start.
   feed sources have to point at them. The static streams do not start in simulation
   mode. A missing or invalid port refuses to start. The Control Center's Driver invite and Public timing
   rows show loopback links in simulation mode.
-- Off in simulation mode: the league's Discord login and voice channel, the timing
-  host, the Director's Companion buttons, the update check, Driver Radio's cloud speech
+- Off in simulation mode: the league's Discord login and voice channel, the league's
+  own timing host, the Director's Companion buttons, the update check, Driver Radio's cloud speech
   (the Google text-to-speech and speech-to-text keys are blanked), the AI agent CLIs
   (analysis, Race Engineer and Live AI answers) and every model download.
 - The racecast Python processes (CLI, Control Center, relay, the scripts they start and

@@ -61,6 +61,24 @@ def t_urls():
     assert th.viewer_url(host + "/", LINK) == f"{host}/t/{LINK}"
 
 
+def t_only_the_simulated_loopback_host_is_reached_without_tls():
+    sim = {"RACECAST_SIM_TIMING_HOST_URL": "http://127.0.0.1:9", "RACECAST_SIM_TIMING_HOST_KEY": "k"}
+    saved = {k: os.environ.pop(k, None) for k in (*sim, "RACECAST_SIMULATION")}
+    try:
+        os.environ.update(sim)
+        assert th.publish_url("http://127.0.0.1:9", LINK).startswith("wss://"), "outside simulation always TLS"
+        assert th.viewer_url("http://127.0.0.1:9", LINK).startswith("https://")
+        os.environ["RACECAST_SIMULATION"] = "1"
+        assert th.publish_url("http://127.0.0.1:9", LINK) == f"ws://127.0.0.1:9/t/{LINK}/publish?v=1"
+        assert th.viewer_url("http://127.0.0.1:9", LINK) == f"http://127.0.0.1:9/t/{LINK}"
+        assert th.publish_url("http://h.example.workers.dev", LINK).startswith("wss://"), "any other host keeps TLS"
+    finally:
+        for k, v in saved.items():
+            os.environ.pop(k, None)
+            if v is not None:
+                os.environ[k] = v
+
+
 def t_link_id_re_matches_generated_ids():
     import secrets
     for _ in range(50):
