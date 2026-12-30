@@ -2053,7 +2053,8 @@ class ViewerRole(Surface):
         timeout = args.get("timeout", CONFIRM_S)
         if type(timeout) not in (int, float) or not 1 <= timeout <= 120:
             raise StepError(f"read: timeout is 1-120 seconds, not {timeout!r}")
-        self.until(lambda: self.count(self.sel("rows")) >= cars, f"{cars} cars in the timing", timeout=timeout)
+        self.until(lambda: self.count(self.sel("rows")) >= cars, f"{cars} cars in the timing", timeout=timeout,
+                   slow=None)
         if args.get("league"):
             self.until(lambda: self.shown(self.sel("league")), "the league widgets above the timing",
                        timeout=timeout, slow=None)
