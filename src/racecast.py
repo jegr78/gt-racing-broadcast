@@ -10829,13 +10829,18 @@ def overlay_slots_data(page):
         from urllib.parse import quote
         logo = (f"/api/profile/logo?p={quote(active, safe='')}"
                 if active and profile_logo() else None)
+        solo = _profile_is_solo()
+        body = ob.base_body(html)
+        if page == "intermission" and not solo:
+            body = re.sub(r'<div[^>]*data-solo="true"[^>]*></div>', '', body)
+        if page == "hud" and not solo:        # only a solo collection has the webcam source
+            body = re.sub(r'<div id="webcam"[^>]*></div>', '', body)
         return {"ok": True, "page": page, "background": frame, "slots": [slot for slot in ob.extract_slots(html)
-                          if page != "intermission" or _profile_is_solo()
-                          or slot["id"] == "ichat" or slot["id"].startswith(("audience-", "league-widget-"))],
+                          if (page != "intermission" or solo
+                              or slot["id"] == "ichat" or slot["id"].startswith(("audience-", "league-widget-")))
+                          and (page != "hud" or solo or slot["id"] != "webcam")],
                 "audience": audience, "league": league,
-                "css": ob.base_style(html), "body": ob.canvas_logo(
-                    re.sub(r'<div[^>]*data-solo="true"[^>]*></div>', '', ob.base_body(html))
-                    if page == "intermission" and not _profile_is_solo() else ob.base_body(html), logo),
+                "css": ob.base_style(html), "body": ob.canvas_logo(body, logo),
                 "sample": ({**ob.SAMPLE["hud"], "split-left": "Current", "split-right": "Next"}
                            if page == "splitscreen" else ob.SAMPLE.get(page, {})),
                 "flagPresets": [dict(p) for p in ob.FLAG_PRESETS] if page in ("hud", "splitscreen") else [],

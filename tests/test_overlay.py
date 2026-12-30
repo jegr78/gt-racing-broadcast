@@ -257,7 +257,7 @@ def t_ob_extract_slots_from_real_hud():
                    # (position/size only; the webcam box also drives the real
                    # OBS "Solo Webcam" device transform, see
                    # OVERLAY_SLOT_OBS_SOURCES).
-                   "tele-panel", "webcam",
+                   "tele-panel",
                    "tele-tyres", "tele-trace", "tele-delta",
                    "tele-pred-lbl", "tele-pred",
                    "tele-fuel-lbl", "tele-fuel",
@@ -266,11 +266,11 @@ def t_ob_extract_slots_from_real_hud():
                    "tele-avg-lbl", "tele-avg",
                    "tele-dist-lbl", "tele-dist",
                    "tele-car", "tele-steer",
-                   # "tyres-capture" is a TOP-LEVEL slot (outside #tele) so it stays
-                   # builder-editable in a Commentary profile that has no telemetry;
-                   # it drives the "Solo Tyres/Fuel Capture" OBS device transform
-                   # (#300)
-                   "tyres-capture", "clock"]
+                   # "webcam" and "tyres-capture" are TOP-LEVEL slots (outside #tele)
+                   # so they stay builder-editable in a Commentary profile that has
+                   # no telemetry; they drive the "Solo Webcam" and "Solo Tyres/Fuel
+                   # Capture" OBS device transforms (#300)
+                   "webcam", "tyres-capture", "clock"]
     by_id = {s["id"]: s for s in slots}
     assert by_id["stint"]["label"] == "Stint banner"
     # default props (no data-edit-props) include the text set, not the team-only keys
@@ -1433,11 +1433,13 @@ def t_cc_drag_starts_from_the_builder_position():
 
 
 def t_hud_hides_telemetry_but_keeps_the_webcam_frame():
-    # The producer's show/hide (lobby, replay) hides every telemetry element but
-    # never the webcam frame, which sits in the same #tele container.
     with open(os.path.join(ROOT, "src", "obs", "hud.html"), encoding="utf-8") as f:
         html = f.read()
-    assert '#tele.tele-off > :not(#webcam)' in html
+    assert '#tele.tele-off > *{display:none !important}' in html
+    tele = html[html.index('<div id="tele"'):html.index('<div id="tyres-capture"')]
+    block = tele[:tele.rindex('<div id="webcam"')]
+    assert block.count("<div") == block.count("</div>"), \
+        "the webcam frame sits after the telemetry block, so hiding the telemetry never hides it"
     poll = html[html.index("async function pollData"):html.index("async function pollTrace")]
     assert 'classList.toggle("tele-off", d.visible === false)' in poll
 
@@ -1509,8 +1511,8 @@ def t_slot_visibility_important_beats_a_later_plain_rule():
 
 
 def t_slot_visibility_ignores_other_selectors_naming_the_slot():
-    # hud.html's own `#tele.tele-off > :not(#webcam)` rule, a descendant rule and a
-    # commented-out rule must not hide the webcam.
+    # A `:not(#webcam)` rule, a descendant rule and a commented-out rule must not
+    # hide the webcam.
     css = ("#tele.tele-off > :not(#webcam){display:none !important}\n"
            "#webcam .inner { display: none; }\n/* #webcam { display: none; } */")
     assert ob.slot_visibility(css)["webcam"] is True
@@ -1760,6 +1762,17 @@ def t_the_solo_commentary_hud_hides_the_endurance_slots():
                       if re.search(r"display:\s*none", body))
     for selector in ("#stint", "#streamer", "#round-flag", "#round-country", '[id^="team"]'):
         assert selector in hidden, f"{selector} is hidden in the solo HUD: {hidden!r}"
+
+
+def t_the_webcam_frame_shows_in_every_solo_hud_and_never_in_endurance():
+    with open(os.path.join(ROOT, "src", "obs", "hud.html"), encoding="utf-8") as f:
+        html = f.read()
+    assert "body:not(.solo) #webcam{display:none}" in html, "an endurance HUD has no webcam frame"
+    assert not re.search(r"body\.solo\s+#webcam", html), \
+        "no solo rule may outrank a profile's own #webcam { display: none }"
+    tick = html[html.index("async function tick"):]
+    assert 'document.body.classList.toggle("solo", d.solo === true)' in tick, \
+        "the HUD learns from /hud/data whether the relay is solo"
 
 
 if __name__ == "__main__":

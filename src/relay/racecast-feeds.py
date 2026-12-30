@@ -15642,6 +15642,7 @@ class RelayHandler(BaseHTTPRequestHandler):
             # body[data-mode] (#555). Relay state, like povActive, and
             # deliberately not part of HudSource.
             data["mode"] = self.ctx.relay.mode
+            data["solo"] = bool(getattr(self.ctx.relay, "solo", False))   # the page shows the webcam frame only then
             data.update(radio_hud_lines(self.ctx.radio_service))
             return self._send(data)
         if p == ["hud", "preview"]:

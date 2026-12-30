@@ -11,6 +11,8 @@ class _EnduranceMarkup(HTMLParser):
     _VOID = frozenset(('area', 'base', 'br', 'col', 'embed', 'hr', 'img',
                        'input', 'link', 'meta', 'param', 'source', 'track', 'wbr'))
 
+    _SOLO_BLOCKS = ('tele', 'webcam', 'tyres-capture')
+
     def __init__(self):
         super().__init__(convert_charrefs=False)
         self.parts = []
@@ -21,13 +23,13 @@ class _EnduranceMarkup(HTMLParser):
         if self.depth:
             if tag not in self._VOID:
                 self.depth += 1
-        elif attrs.get('id') in ('tele', 'tyres-capture'):
+        elif attrs.get('id') in self._SOLO_BLOCKS:
             self.depth = 0 if tag in self._VOID else 1
         else:
             self.parts.append(self.get_starttag_text())
 
     def handle_startendtag(self, tag, attrs):
-        if not self.depth and dict(attrs).get('id') not in ('tele', 'tyres-capture'):
+        if not self.depth and dict(attrs).get('id') not in self._SOLO_BLOCKS:
             self.parts.append(self.get_starttag_text())
 
     def handle_endtag(self, tag):

@@ -93,7 +93,9 @@ exposes these ids:
 The POV box (frame + name) is shown only while the POV PiP is toggled on (driven by the
 relay's `pov_shown`, via `/hud/data` `povActive`).
 
-In a solo profile, `#webcam` (the webcam frame) and `#tyres-capture` (the tyres/fuel
+The HUD shows `#webcam` only on a solo relay (`/hud/data` `solo`), in a commentary and
+in a POV profile; an endurance HUD never shows it and the builder does not offer the slot
+there. In a solo profile, `#webcam` (the webcam frame) and `#tyres-capture` (the tyres/fuel
 crop box) also drive OBS sources: their box sets the position and size of **Solo Webcam**
 and **Solo Tyres/Fuel Capture** in the Program scene, and hiding the slot
 (`display: none`, or hiding it in the builder) hides that OBS source too, so the choice

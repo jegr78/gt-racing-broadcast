@@ -5297,6 +5297,17 @@ def t_overlay_slots_data_flags_telemetry_for_solo_pov_only():
             os.environ["RACECAST_PROFILE"] = saved_profile
 
 
+def t_overlay_slots_data_offers_the_webcam_slot_to_solo_profiles_only():
+    from unittest.mock import patch
+    for solo in (True, False):
+        with patch.object(m, "_profile_is_solo", return_value=solo):
+            r = m.overlay_slots_data("hud")
+        assert r["ok"], r
+        assert any(s["id"] == "webcam" for s in r["slots"]) is solo, f"webcam slot offered, solo={solo}"
+        assert ('id="webcam"' in r["body"]) is solo, f"webcam frame on the canvas, solo={solo}"
+        assert 'id="tyres-capture"' in r["body"] and 'id="clock"' in r["body"], "the other slots stay"
+
+
 def t_overlay_slots_data_points_the_logo_at_the_control_center():
     saved_profile = os.environ.pop("RACECAST_PROFILE", None)
     try:

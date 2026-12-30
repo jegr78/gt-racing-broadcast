@@ -180,8 +180,8 @@
   /* Telemetry panel background. It is the first child of #tele, so these
      z-indexes are what keep the values on top of it. */
   /* Producer show/hide (/telemetry/hide, e.g. in the lobby or a replay): every
-     telemetry element goes, the webcam frame in the same container stays. */
-  #tele.tele-off > :not(#webcam){display:none !important}
+     telemetry element goes. */
+  #tele.tele-off > *{display:none !important}
 
   #tele-panel{position:absolute;left:1500px;top:702px;width:398px;height:362px;
     background:rgba(9,12,17,.7);border:1px solid rgba(120,132,146,.42);border-radius:14px;z-index:0}
@@ -193,6 +193,9 @@
      webcam source shows through. */
   #webcam{position:absolute;left:14px;top:695px;width:336px;height:189px;
     border:3px solid #cfd6df;border-radius:10px;box-shadow:0 6px 22px rgba(0,0,0,.55);z-index:2}
+  /* Only a solo collection has a webcam source. No solo rule here, so a profile's
+     own `#webcam { display: none }` still hides the frame. */
+  body:not(.solo) #webcam{display:none}
 
   /* Tyres/fuel capture: an invisible positioning box, like the POV placeholder
      above. The cropped "Solo Tyres/Fuel Capture" OBS source shows through from
@@ -332,11 +335,9 @@
        so it stays invisible in endurance, which has no such endpoint. -->
   <div id="tele" style="display:none">
     <div id="tele-replay" class="el" style="left:1522px;top:633px;color:#ffd08a;background:rgba(16,22,30,.85);padding:3px 8px;font-weight:700" hidden>REPLAY</div>
-    <!-- Panel background + webcam frame: builder box slots for position and size
-         only, the look stays in the CSS rules above. "webcam" also drives the OBS
-         "Solo Webcam" transform on export and live, mirroring #pov (#324). -->
+    <!-- Panel background: a builder box slot for position and size only, the look
+         stays in the CSS rule above. -->
     <div id="tele-panel" class="el" data-edit="Telemetry panel" data-edit-kind="box"></div>
-    <div id="webcam" class="el" data-edit="Webcam" data-edit-kind="box" data-edit-lock-aspect="true"></div>
     <div id="tele-tyres" class="el" data-edit="Tyre temps" data-edit-kind="box">
       <span class="tw" data-w="fl">--<small class="ta" data-a="fl"></small></span><span class="tw" data-w="fr">--<small class="ta" data-a="fr"></small></span>
       <span class="tw" data-w="rl">--<small class="ta" data-a="rl"></small></span><span class="tw" data-w="rr">--<small class="ta" data-a="rr"></small></span>
@@ -357,6 +358,10 @@
     <div id="tele-car" class="el white" data-edit="Car" data-edit-kind="text" style="display:none">--</div>
     <div id="tele-steer" class="el" data-edit="Steering wheel" data-edit-kind="box" style="display:none"><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="41" fill="none" stroke="currentColor" stroke-width="9"/><path d="M9 50 H38 M62 50 H91 M50 62 V91" stroke="currentColor" stroke-width="9" fill="none"/><circle cx="50" cy="50" r="13" fill="currentColor"/><rect x="45" y="3" width="10" height="13" rx="2" fill="#e0b24a"/></svg></div>
   </div>
+  <!-- Webcam frame: a builder box slot that also drives the OBS "Solo Webcam"
+       transform on export and live, mirroring #pov (#324). Outside the telemetry
+       block, so a Commentary profile shows it too. -->
+  <div id="webcam" class="el" data-edit="Webcam" data-edit-kind="box" data-edit-lock-aspect="true"></div>
   <!-- Tyres/fuel capture: a top-level builder box slot driving the OBS "Solo
        Tyres/Fuel Capture" transform, like the webcam slot. Kept outside the
        telemetry block so it stays builder-editable in a Commentary profile, where
@@ -698,6 +703,7 @@
       // qualifying itself. Absent or unknown clears the attribute.
       if (d.mode) document.body.dataset.mode = d.mode;
       else delete document.body.dataset.mode;
+      document.body.classList.toggle("solo", d.solo === true);
     } catch (e) { /* keep last good frame on transient errors */ }
   }
   tick();

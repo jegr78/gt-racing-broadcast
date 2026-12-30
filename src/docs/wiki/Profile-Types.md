@@ -12,7 +12,7 @@ A profile is one league or one show. It has a type, chosen when you create it.
 | Program scene in OBS | Stint, Splitscreen at a handover | Program | Program |
 | Schedule, link submissions, NEXT | yes | no | no |
 | Practice, qualifying, race | endurance qualifying is an event of its own | one event, switched in the Director Panel | one event, switched in the Director Panel |
-| Webcam | no | yes | yes |
+| Webcam, with its frame on the HUD | no | yes | yes |
 | Tyres/fuel crop | no | yes | no |
 | Your own GT7 telemetry, recording, [Race Engineer](Race-Engineer), [driver radio](Driver-Radio) | no | no | yes |
 | [Driver telemetry](Driver-Telemetry) of the whole field, live timing | if the league switches it on | if switched on, one lobby | if switched on, one lobby |
