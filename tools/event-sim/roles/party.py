@@ -43,6 +43,23 @@ RADIO_SWITCHES = {"engineer": "Enable AI Race Engineer", "lap_updates": "Short s
                   "race_reports": "Start and finish report", "pit_interview": "Interview after a pit stop",
                   "voice": "Enable native voice", "speech": "Speak answers"}
 ANSWER_S = 60.0          # how long the driver desk may take to ask its next question
+FLAG_SIGNALS, FLAG_ROUTE = ("chip", "graphic", "both", "off"), "/api/flag-signals"
+
+
+def _feed_inputs(snapshot):
+    """The media inputs of an OBS snapshot that read a relay feed: a network source on loopback."""
+    return {name for name, inp in (snapshot.get("inputs") or {}).items()
+            if inp.get("kind") == "ffmpeg_source" and not inp["settings"].get("is_local_file")
+            and urlsplit(str(inp["settings"].get("input") or "")).hostname in ("127.0.0.1", "localhost")}
+
+
+def _restart_state(resp):
+    """The red flag part of the race a restart route answered: red_flag, crash_question, restart."""
+    try:
+        race = (resp.json() or {}).get("race") or {}
+    except Exception:  # noqa: BLE001  an answer without JSON has no race
+        race = {}
+    return {key: race.get(key) for key in ("red_flag", "crash_question", "restart")}
 
 
 def stint_label(value):
@@ -562,8 +579,36 @@ class ProducerRole(Surface):
         return self._job("start", "event-start", "Start event")
 
     def act_stop_event(self, args):
+        """Stop event on the Home view. The result also names what the stop left behind:
+        `report` and `review` (a file written), `report_sent` (to Discord), `relay_pid`,
+        `invite` and `timing` (still there), `feeds_released` (the feed inputs OBS was told
+        to rebuild) and `scene_kept`. A run without an app home has only `job`, a real OBS
+        no `feeds_released`."""
+        before, obs = self.ctx.event_state(), self._obs_mark()
         self.view("home")
-        return self._job("stop", "event-stop", "Stop event")
+        out = self._job("stop", "event-stop", "Stop event")
+        after = self.ctx.event_state()
+        if before is not None and after is not None:
+            out.update({kind: any(before[key].get(name) != stamp for name, stamp in after[key].items())
+                        for kind, key in (("report", "reports"), ("review", "reviews"))})
+            out["report_sent"] = after["report_messages"] > before["report_messages"]
+            out.update({key: after[key] for key in ("relay_pid", "invite", "timing")})
+        if obs is not None:
+            state = self.ctx.obs.state
+            snap = state.snapshot()
+            out["scene_kept"] = snap["scene"] == obs["scene"]
+            if obs["seq"] is not None:
+                rebuilt = {r["requestData"].get("inputName") for r in state.requests_since(obs["seq"])
+                           if r["requestType"] == "SetInputSettings"}
+                out["feeds_released"] = sorted(rebuilt & _feed_inputs(snap))
+        return out
+
+    def _obs_mark(self):
+        """The program scene and the request log's position before an action, None without an OBS."""
+        state = getattr(self.ctx.obs, "state", None)
+        if state is None:
+            return None
+        return {"scene": state.snapshot()["scene"], "seq": getattr(state, "request_seq", None)}
 
     def _no_problem(self, name, what):
         """Fail on the text of a status line that is always there and empty while all is well."""

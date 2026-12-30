@@ -101,8 +101,9 @@ class RunContext:
                  event=None, event_link=None, secrets=(), clock=time.monotonic, kill_relay=None,
                  trace="off", recorder=None, track_trace=None, discord_members=None,
                  discord_guild=None, ctc_login=None, keep_on_machine=False, gt7_port=None,
-                 second_producer=None):
+                 second_producer=None, event_state=None):
         self.urls = dict(urls or {})
+        self._event_state = event_state  # callable -> what the event left in the app home and at the sink
         self.gt7_port = gt7_port         # the relay's own GT7 UDP listener (solo POV), else None
         self.discord_members = dict(discord_members or {})   # stand-in member name -> user id
         self.discord_guild = dict(discord_guild or {})       # the stand-in guild's id, application_id, channels and roles by name
@@ -168,6 +169,10 @@ class RunContext:
             raise roles.StepError(f"the event has no {kind} link yet (Start event creates it)")
         self.secrets.add(link)
         return link
+
+    def event_state(self):
+        """What the event left behind (`stack.Stack.event_state`), or None in a run without an app home."""
+        return self._event_state() if self._event_state is not None else None
 
     def kill_relay(self):
         """Kill the run's relay as a crash would; returns its PID."""

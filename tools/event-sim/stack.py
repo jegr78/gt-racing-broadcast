@@ -70,6 +70,7 @@ RACE_CONTROL = ("GREEN", "Red Flag - Race Suspended", "Driver Swaps", "Formation
 FLAGS = ("Green Flag", "Yellow Flag", "Safety Car", "Virtual Safety Car", "Full Course Yellow", "Red Flag",
          "Checkered Flag")
 EVENT_FILES = {"invite": "driver-invite.json", "timing": "timing-link.json"}
+REPORT_MESSAGE = "Post-event report"   # the title of the embed Stop event sends to Discord
 MAX_TRACK_M = 30000             # above the longest real circuit (about 25 km)
 KILL_SIGNAL = getattr(signal, "SIGKILL", signal.SIGTERM)     # SIGTERM is TerminateProcess on Windows
 
@@ -906,6 +907,26 @@ class Stack:
         except (OSError, ValueError):
             return None
         return data.get("id") if isinstance(data, dict) and isinstance(data.get("id"), str) else None
+
+    def event_state(self):
+        """What an event leaves in the app home and at the Discord sink: the report and review
+        files with their change times, whether `relay.pid` and the event's links exist, and
+        how many report messages the sink got."""
+        runtime = os.path.join(self.work, "app", "runtime")
+
+        def files(folder):
+            found = {}
+            try:
+                for entry in os.scandir(os.path.join(runtime, self.profile, folder)):
+                    if entry.name.endswith(".html"):
+                        found[entry.name] = entry.stat().st_mtime_ns
+            except OSError:
+                pass  # no folder yet: nothing written
+            return found
+        return {"reports": files("reports"), "reviews": files("reviews"),
+                "relay_pid": os.path.exists(os.path.join(runtime, "relay.pid")),
+                "invite": self.event_link("invite") is not None, "timing": self.event_link("timing") is not None,
+                "report_messages": self.sink.count(REPORT_MESSAGE)}
 
     def probes(self):
         found = {"relay": probes.RelayProbe(self.urls["relay"]),
