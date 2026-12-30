@@ -452,6 +452,26 @@ profile's service. The event simulation's stack starts one with a random key. Te
 python3 tools/event-sim/fakes/league_sim.py --port 0 --ready-file league.json [--result-status stored]
 ```
 
+## Simulated timing host, streaming platforms and OBS output (`tools/event-sim/fakes/`)
+
+`timing_host_sim.py` stands in for the league's Cloudflare Worker (`src/timing-host/worker.js`)
+on the publisher's side: the relay's WebSocket on `/t/<link id>/publish?v=1` with the bearer
+key (401, 400 for another version, 410 after `end`), an ack per `state`. It keeps every public
+body with its arrival time, the brand logos and `problems` (a frame off the protocol, a logo
+that is no PNG). `drop()` cuts the connection. No viewer page, no viewer socket, and a second
+publisher does not replace the first. `.env()` gives `RACECAST_SIM_TIMING_HOST_URL`/`_KEY`.
+
+`ingest_sim.py` is YouTube and Twitch behind one `RACECAST_SIM_RTMP` port. `rtmp_sink.py`
+takes one publisher at a time, so this one hands each connection to an `ffmpeg -listen` of its
+own, reads the platform from the stream name (`youtube-<key>`, `twitch-<key>`) and counts
+connections, refusals, bytes and the video frames ffmpeg read. `drop(platform)` cuts one
+platform and refuses its new streams before they are accepted, until `restore(platform)`.
+
+`obs_publish.py` gives the simulated OBS a stream output (`ObsState.publisher`): ffmpeg sends a
+test picture and tone, not the program, to the server OBS was set to, between StartStream and
+StopStream. A server off 127.0.0.1 makes StartStream fail. Tests: `tests/test_timing_host_sim.py`,
+`tests/test_ingest_sim.py`.
+
 ## CTC simulation instance (`tools/event-sim/ctc.py`)
 
 A scenario with a `[ctc]` table runs against a real CTC Manager instead of `league_sim`. It
@@ -785,7 +805,13 @@ visible, unresolved for a scene or source the collection lacks, `covers(scene, s
 shown and, under a real OBS, the scene's picture is the source's own, so an opaque full-frame
 graphic's show fade is over), `sheet` (`tab(name)` or `sheet.<tab>`: records, index 0 is the first row
 under the header; `writes`, `write_count(action)`), `webhook` (`count(text)`, `messages`,
-`rejected`), `race` (the relay's `/drivers/race`), `page(role)` and `result(step_id)`; with
+`rejected`), `race` (the relay's `/drivers/race`), `page(role)` and `result(step_id)`; `league` (the simulated league
+service, not with `[ctc]`: `live_count`, `rejected`, `unauthorized`, `result(race)`, and `paths('')`
+or `paths('entries')`, every field path the live state ever carried outside or inside its rows),
+`timing_host` (only with `[event] timing_host`: `connections`, `connected`, `states`, `ended`,
+`problems`, `brands`, `last`, the same `paths` plus `paths('league')`, and `lag`, the shortest time in seconds a car's lap
+reached the host after the undelayed live state), `ingest` (only with `[event] simulcast`:
+`youtube` and `twitch`, each `connected`, `connections`, `refused`, `bytes`, `frames`); with
 `[ctc]` also `ctc` (`result(ref, race)`: status, message and graphic_url of the racecast
 result, `event(ref)`, both read with the run's key) and `standin` (`log`: every write CTC sent
 to the Discord stand-in as `{method, path, channel_id, place}`, the channel taken from the path, the
@@ -956,7 +982,7 @@ at a time.
 
 | Role (`role =`) | Surface | Actions (`do =`) |
 |---|---|---|
-| `producer` | Control Center `/` | `open`, `pick_track` (track), `race_settings` (formation, finish_mode, laps), `flag_signals` (on_air: chip, graphic, both or off in the Event Profile view's Flag signals select; a choice it already shows is `kept` and sends nothing), `start_event` (stint, qualifying), `stop_event` (its result also has what the stop left behind: `report` and `review` for a file written, `report_sent` for the Discord message, `relay_pid`, `invite` and `timing` while they still exist, `feeds_released` with the feed inputs OBS was told to rebuild, which a real OBS cannot tell, and `scene_kept`), `relay_restart`, `race_setup` (name, laps, mandatory_stops: the Telemetry view's Race setups, a new setup in use with its Race session and Save to setup), `radio_settings` (engineer, lap_updates, race_reports, pit_interview, voice, speech: the named switches of the Driver radio setup, then Save profile radio settings; result every switch and `agent`), `recordings` (the Telemetry view's Refresh recordings; result `recordings`, `count`), `league` (ref, timing_page: loads the league service event on the Event Profile view; result `title`, `races`, `installed` {name: slot} and `warnings` when there are), `graphics_labels` (Event Profile, Assets, Refresh labels: the Sheet's aliases without downloading files), `report` (seconds, scroll: the Report view's Generate report, the preview scrolled by the wheel), `race_review` (seconds: Download of the newest race review, opened in a tab of its own, the view `producer:review`; result `moments`), `review_moment` (kind, n, seconds: the review's Show of that moment), `review_close` |
+| `producer` | Control Center `/` | `open`, `pick_track` (track), `race_settings` (formation, finish_mode, laps), `flag_signals` (on_air: chip, graphic, both or off in the Event Profile view's Flag signals select; a choice it already shows is `kept` and sends nothing), `start_event` (stint, qualifying), `stop_event` (its result also has what the stop left behind: `report` and `review` for a file written, `report_sent` for the Discord message, `relay_pid`, `invite`, `timing` and `simulcast` (its service) while they still exist, `feeds_released` with the feed inputs OBS was told to rebuild, which a real OBS cannot tell, and `scene_kept`), `relay_restart`, `race_setup` (name, laps, mandatory_stops: the Telemetry view's Race setups, a new setup in use with its Race session and Save to setup), `radio_settings` (engineer, lap_updates, race_reports, pit_interview, voice, speech: the named switches of the Driver radio setup, then Save profile radio settings; result every switch and `agent`), `recordings` (the Telemetry view's Refresh recordings; result `recordings`, `count`), `league` (ref, timing_page: loads the league service event on the Event Profile view; result `title`, `races`, `installed` {name: slot} and `warnings` when there are), `graphics_labels` (Event Profile, Assets, Refresh labels: the Sheet's aliases without downloading files), `report` (seconds, scroll: the Report view's Generate report, the preview scrolled by the wheel), `race_review` (seconds: Download of the newest race review, opened in a tab of its own, the view `producer:review`; result `moments`), `review_moment` (kind, n, seconds: the review's Show of that moment), `review_close` |
 | `director` | Director Panel `/panel` | `open`, `approve_link` (stint; `area = "schedule"` approves it in the Schedule area's pending list, which also holds the stint on air and a qualifying link), `schedule_link` (stint, url: the link typed into that stint's Schedule row, then SAVE; result `in_sheet`, false while the row reads IN RELAY), `next`, `scene` (scene: a program key such as Stint, Split, Standby, Intermission), `graphic` (name, scene, on), `league_widget` (title, on: the Race area's SHOW or HIDE of that league widget, kept when it is already in that state), `league_take` (waits up to `timeout`, default 120 s, for the league result graphic, then USE AS RACE RESULTS), `pov` (on), `telemetry` and `rec` (on: the TELEMETRY and REC keys of a solo POV panel, pressed only when the key reads the other state after the panel's next poll; result `on`, `pressed`), `hud` (field, value), `mode` (mode), `start_part`, `end_part`, `red_flag` (on), `show_dashboard` (on), `cue` (text, target, level), `chat` (text, name), `play` (media: intro, trailer or outro; returns at the end of the loop the clip plays, from OBS's `mediaDuration` and `mediaCursor` read after the air light: the panel shows no media state and the clips loop), `timer` (duration H:MM:SS, typed into the Timer SET… prompt), `timer_key` (key: START, RESET, HIDE or SHOW), `live_timing` (on: the program bus's LIVE TIMING key, toggled from the light the panel polled), `quali_result` (on: the QUALI RESULT key under it in qualifying, toggled from the light the status poll lit), `display` (compound, fuel: the Race area's Dashboard tab switches, one already in that state kept), `arm` (on: ARM or STOP of the live column's key, which works the off-air feed; with `feed` A or B the ARM or STOP of that feed's Troubleshoot row, the only way to arm the feed on air; fails when the key offers the other press or the relay refuses; result `feed`, `on`), `pov_link` (url, name: the Schedule area's POV row, then SAVE; result `in_sheet`), `pov_feed` (key: RELOAD or STOP, the POV keys of the Troubleshoot area), `view` (area) |
 | `producer_b` | the command line of producer B's install (`[event] second_producer = true` only); no page | `takeover` (`racecast --simulation event takeover 127.0.0.1 --port <producer A's control port>` in B's app home, without `--stint`, since the Control Center's takeover names no port; result `stint` and `source` from the CLI's "Taking over at stint" line, `exit`, and the CLI's `notes` and `warnings`, each a pull or a carry that did not work; fails without that line), `stop_event` (`event stop` in B's app home, fails on a non-zero exit) |
 | `director_b` | Director Panel `/panel` of producer B's relay (`[event] second_producer = true` only) | the `director` actions |
@@ -971,6 +997,8 @@ at a time.
 | `sender` | the real `racecast-sender.py` against a simulated PS5 on loopback, each command in a terminal page (`tools/event-sim/terminal.py`, #1404) | `ps5` (replay, loop, from_s, session, grid), `session`, `start` (name, mode `event` or `practice`, entry, stint, tui, cols, rows, title, chrome `mac` or `phone`), `sink` (name: the SimHub stand-in), `check` (name, entry, stint), `keys` (name, text), `stop` (name); each terminal is `term:<name>`, each sender's dashboard `dash:<name>`, each sink `udp:<name>`. Without a recording the PS5 drives a synthetic race on the relay's line, GT7's counter at 1 from the start; with `grid: true` it starts as GT7 loads a race, the car standing on grid slot 8 with the counter on -1 for 5 s, then on 0 until it crossed the line, and it burns fuel, a little on the way to the line and 2.6 l a lap (a recording of the step or the event refuses `grid`, which does not read `RACECAST_SIM_GT7_REPLAY`); a recording off that line is refused, because the relay drops every sample outside it (on a host without `runtime/gt7`, the line is the simulated lap). `session: false` keeps the console in its menus until `session`: start that with the field's green, since the relay counts a sender that starts late only up to the leader's lap. `from_s` starts a recording that many seconds into the session, and the synthetic race ignores it. A relative `replay` names a file beside the scenario. Settings come from the dashboard only; `page()` gives each sender's saved settings file (`settings`). |
 | `sheet` | the simulated Sheet's service; no page | `down` (every tab read and script call answers 503, the tabs keep their content), `up` |
 | `obs` | the simulated OBS or the one of `--obs real`; no page | `request` (type, data), `scene`, `opaque`, `down` (cuts the WebSocket sessions and refuses new ones, while scenes, outputs and the check endpoint go on; refused at a real OBS), `up` |
+| `timing_host` | the simulated public timing host (`[event] timing_host = true` only); no page | `drop` (cuts the relay's connection as a lost network would; result `connections` so far) |
+| `ingest` | the simulated YouTube and Twitch (`[event] simulcast = true` only); no page | `drop` (platform: `youtube` or `twitch`; ends its stream and refuses new ones), `restore` (platform); both answer the counters of both platforms at that moment |
 | `terminal:<name>` | the terminal page `term:<name>` (or `service`) | `open` (viewport) |
 | `dashboard:<name>` | the sender's dashboard `dash:<name>` (or `service`) | `open` (viewport, mobile, `network: true` for the network address with the view token as a scanned QR code, `address`: a documentation address the page shows in place of the sender's `<this device's IP>`, so the QR code draws), `view` (full, simple, log), `settings` (speed, temp, tyre, hide: widget ids, lan: the Phone or tablet switch, forward: a sink's name for Send to another app, back: default true; each change the sender saves waits for its answer). `page()` has `view`, the status bar's `chips` (`rc`, `hint`, `ps`, `up`), `qr`, `address`, `log`, `forward` and `fuel_per_lap`, the fuel widget's Per lap text in the Full or Simple view. |
 
@@ -1036,7 +1064,12 @@ stints, `scenario.SOLO_REFUSED`; the `solo-pov` relay reads GT7's telemetry on a
 UDP port, which the `console` role sends to, and such a run refuses `relay_restart`, whose relay
 would bind GT7's real port), `manual_arm` and `auto_failover` (true sets the relay's `RACECAST_MANUAL_FEED_ARM` or
 `RACECAST_AUTO_FAILOVER` for the run; refused with a solo profile, which has no A/B feeds), `seed`, `parts` (0-9), `qualifying_part`, `probe` (the relay's
-telemetry probe ingest on), `second_producer` (a second install for a takeover on the same machine:
+telemetry probe ingest on), `league_graphic` (the
+league service answers the result pending without a graphic, its next status stored with one),
+`timing_host` (the league has a public timing host, needs driver telemetry), `simulcast` (a solo
+profile with `parts`: the Channel tab names YouTube and Twitch, the Producer tab has a Twitch
+Stream Key, the simulated OBS really streams; the simulcast service binds its fixed ports 53005
+and 53006, so the run refuses to start while they are taken), `second_producer` (a second install for a takeover on the same machine:
 the stack builds a second app home `app-b` with five more free ports and its own simulated OBS,
 which share producer A's Sheet, webhook sink, stream stub and console secret; the relays name
 themselves `Producer A` and `Producer B`; nothing of B runs until `producer_b.takeover` starts its
@@ -1095,7 +1128,7 @@ of the role code.
 class, label or button text a role uses, on every OS and without a browser.
 
 `page(role)` facts: `producer` (`summary`, `relay`, `job`), `director` (`on_air`, `up_next`,
-`next`, `next_ready`, `next_step`, `red_flag`, `banners`, the texts of the warning banners, and `health`, the reasons behind the HEALTH pill), `race_control` (`waiting`, `status`,
+`next`, `next_ready`, `next_step`, `red_flag`, `banners`, the texts of the warning banners, `health`, the reasons behind the HEALTH pill, `simulcast`: the YT and TW chips' texts, `league_result`: the League service line), `race_control` (`waiting`, `status`,
 `status_error`, `lap_line`), `commentator` (`tally`, `on_air`, `pending`, `message`), `viewer`
 (`session`, `state`, `fastest`, `rows`, `cars`), `drivers` (`registered`, `cars` with `entry`,
 `mode`, `lap`, `driver`, `sending`; `finished`, the entries GT7 flagged, in its order; `driving`, `standing`, `sending`, `ingest_errors`).
@@ -1338,6 +1371,23 @@ name, B's crew chat holds A's messages, B's timer runs with A's duration and end
 one, both come from the Sheet's Timer tab) and keeps running after A's stop, B's Health Monitor
 lists the `takeover` event with both producer names, and the webhook sink got the takeover post.
 The broadcast output's switch is a crew procedure and not played.
+
+`league` (about 3 min, one stint, 4 cars) is an event with the league's own service and public
+timing host. The producer loads `SIM-MATCH-1` with its widgets on the timing page, the director
+shows and hides the `Match` widget, the timing host's connection drops, and at the finish the
+service answers pending, then stored with a graphic, which the director takes and puts on air as
+RACE RESULTS. Checked: no field outside the contract
+(`src/docs/design/league-service.openapi.yaml`) ever reached the service and none outside the
+public view the host, the lists written out in the scenario; no lap reached the host less than
+24 s after the live state (the public delay is 30 s, the live state goes out every 2 s, later
+after a failed post); the reconnect, the brand logos, the stored order, and the room's `end` at
+Stop event.
+
+`simulcast` (about 1 min, `solo-commentary`, no driver telemetry) streams a Part to YouTube and
+Twitch through the simulcast service. Twitch goes away until the health monitor warns (15 s),
+then comes back. Checked: the panel's YT and TW chips, video frames at both platforms, one
+unbroken YouTube connection throughout, the health reasons, both streams ended by End Part and
+the service gone after Stop event. The run fails when a service log holds a stream key.
 
 Besides the events above, `obs-check` (about 5 min, one stint, 4 cars) is the preflight of a
 long record run: `event_sim.py --scenario obs-check --record DIR --obs real --out OUT` on the

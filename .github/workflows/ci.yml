@@ -360,7 +360,7 @@ jobs:
           - shard: red-flag
             scenarios: red-flag red-flag-next red-flag-end takeover gt7-cases
           - shard: disconnect
-            scenarios: hand-dc change-hiccup relay-crash outages arm-pov
+            scenarios: hand-dc change-hiccup relay-crash outages arm-pov league simulcast
           - shard: formats
             scenarios: multiclass late-link sprint probe-stage2 no-telemetry feed-loss flag-signals solo-pov
           - shard: desks

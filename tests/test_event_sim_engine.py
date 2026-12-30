@@ -268,7 +268,7 @@ def t_a_league_event_is_checked_at_load_and_opens_its_role_and_roots():
     for key in ("league_graphic", "timing_host"):
         _refused(go, "beside [ctc]", event={key: True}, ctc=ctc)
     _refused([dict(go[0], expect=["league.live_count > 0"])], "league", ctc=ctc)
-    scn = _scn([{"role": "timing_host", "do": "drop", "expect": ["timing_host.lag > 27", "league.paths('') != []"]}],
+    scn = _scn([{"role": "timing_host", "do": "drop", "expect": ["timing_host.lag > 24", "league.paths('') != []"]}],
                event={"timing_host": True, "league_graphic": True})
     assert scn.steps[0].do == "drop"
 
