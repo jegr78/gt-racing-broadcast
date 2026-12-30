@@ -311,6 +311,16 @@ def event_track(event):
     return track, float(length)
 
 
+def event_start_line(event):
+    """`[event] start_line_m`, GT7's start line in metres past the finish line (0 without the key);
+    the drivers refuse one behind their pit entry."""
+    try:
+        return drive.start_line(event.get("start_line_m", 0), event.get("track_length_m", drive.DEFAULT_TRACK_M),
+                                box="after")
+    except ValueError as exc:
+        raise ValueError(f"event.start_line_m: {exc}") from None
+
+
 # Auto-arm pinned, so a maintainer's environment cannot switch the scenarios to manual arm.
 STACK_ENV = {"RACECAST_UPDATE_CHECK": "0", "RACECAST_MANUAL_FEED_ARM": "0"}
 

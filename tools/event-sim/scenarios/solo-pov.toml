@@ -3,7 +3,9 @@
 # console sits in GT7's menus or the car stands on a grid, never while it drives.
 # Practice, qualifying mode with two flying laps, back to race mode, then the Driver Radio
 # for a six-lap race with one mandatory stop: start report, lap status, the interview after
-# the stop answered on the driver desk, the status after it and the finish report.
+# the stop answered on the driver desk, the status after it and the finish report. GT7 loads
+# the race with its counter on -1, then 0 on grid slot 8: the way to the line is no lap of the
+# fuel per lap.
 description = "Solo POV event: practice, qualifying, a six-lap race with a pit stop, the Driver Radio and a telemetry recording."
 max_minutes = 18
 
@@ -167,6 +169,7 @@ id = "race_grid"
 at = "after:hud"
 role = "console"
 do = "session"
+args = { slot = 8, loading = 5 }
 
 # The radio speaks once the car has stood on the grid for ten seconds.
 [[step]]
@@ -261,8 +264,24 @@ expect = ["result('radio').presets == ['lap', 'lap', 'lap', 'interview', 'interv
 caption = "Six laps, one stop counted, and the finish report"
 
 [[step]]
-id = "desk_closed"
+id = "fuel"
 at = "after:radio"
+role = "api"
+do = "get"
+args = { path = "/telemetry/data" }
+expect = ["result('fuel').dash.fuel.laps == 6", "2.5 < result('fuel').dash.fuel.per_lap < 2.7"]
+
+[[step]]
+id = "hud_fuel"
+at = "after:fuel"
+role = "page:hud"
+do = "wait"
+args = { selector = "#tele-fuel .tf-row:has-text(\"2.6/lap\")", seconds = 10 }
+caption = "The fuel per lap counts the six laps from the line, not the way from the grid to it"
+
+[[step]]
+id = "desk_closed"
+at = "after:hud_fuel"
 role = "radio:Sim Driver"
 do = "close"
 

@@ -137,6 +137,7 @@ DASHBOARD = {"tab": '.tabs button[data-view="{view}"]', "status": "#status",
              "lan": "#lan-switch", "lan_box": "#lan-box", "qr": "#lan-qr", "lan_url": "#lan-url",
              "fwd_input": "#fwd-input", "fwd_add": "#fwd-button", "fwd_targets": "#fwd-list .fwd-target",
              "log_lines": "#log-lines > div",
+             "fuel_per_lap": '#{view} .fuel .tw-stat:has-text("Per lap") .tw-v',
              "units_note": "#units-note", "lan_note": "#lan-note", "fwd_note": "#fwd-note"}
 
 # The OBS media source each Intro, Trailer and Outro key plays (the panel's MEDIA_SCENE_ASSETS).
@@ -228,6 +229,6 @@ SOURCES = {
     "VIEWER": ("src/console/timing.html",),
     "RADIO": ("src/console/driver-radio.html", "src/console/driver-radio.js"),
     "DRIVER": ("src/console/drive.html",),
-    "DASHBOARD": ("src/relay/sender-dashboard.html",),
+    "DASHBOARD": ("src/relay/sender-dashboard.html", "src/ui/telemetry-widgets.js"),
     "TERMINAL": ("tools/event-sim/terminal.py",),
 }

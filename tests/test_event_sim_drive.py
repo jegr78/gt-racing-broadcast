@@ -1524,6 +1524,205 @@ def t_the_relays_race_engine_restarts_the_field_from_the_restart_lobbys_box_afte
         f"each car goes on from its frozen distance at its box exit, lap 1 adds nothing: {on}"
 
 
+# -- a start line past the finish line, and GT7's own chequered flag ------------------
+START_M = 300.0
+
+
+def offset_field(wire, cars=4, start_m=START_M):
+    f = drive.Field(drive.trace(drive.synthetic_path(LENGTH)), wire, seed=7, start_line_m=start_m)
+    for k, entry in enumerate(drive.roster(cars)):
+        f.add(entry, [f"D{k}S0", f"D{k}S1"])
+        for s in range(2):
+            f.set_code(entry, s, f"c{k}s{s}")
+    return f
+
+
+def t_a_start_line_past_the_finish_holds_the_grid_and_steps_the_counter_onto_lap_1():
+    wire = Wire()
+    f = offset_field(wire)
+    car = f.cars[0]
+    assert [c.odo for c in f.cars] == [START_M - 15.0 - 16.0 * k for k in range(4)], "the grid stands behind the start line"
+    f.start()
+    assert run(f, wire, 20.0, lambda: car.lap == 1), "the counter steps onto lap 1"
+    assert START_M <= car.odo < START_M + 15, f"at the start line, {START_M:.0f} m past the finish: {car.odo:.0f}"
+    assert car.sender.last_ms == -1
+    assert run(f, wire, 60.0, lambda: car.lap == 2), "lap 2 begins"
+    assert LENGTH <= car.odo < LENGTH + 15, f"at the finish line: {car.odo:.0f}"
+    assert run(f, wire, 60.0, lambda: car.lap == 3) and 2 * LENGTH <= car.odo < 2 * LENGTH + 15, car.odo
+    f.open_next(1)
+    twin = car.next
+    assert twin.lap == 0 and twin.odo < START_M, "the next lobby's car starts behind the start line too"
+    assert run(f, wire, 20.0, lambda: twin.lap == 1) and START_M <= twin.odo < START_M + 15, twin.odo
+    f.stop()
+    for restart in (False, True):
+        for c in f.cars:
+            c.mode = "drive"
+        if restart:
+            f._restart_grid(f.cars)
+        else:
+            f.race_session()
+        assert all(c.lap == 0 and (c.odo - START_M) % LENGTH > LENGTH - 80 for c in f.cars), \
+            f"every new session's grid stands behind the start line: {[c.odo for c in f.cars]}"
+
+
+def t_a_start_line_lies_on_the_finish_line_or_clear_of_the_grid_and_the_pit_entry():
+    trace = drive.trace(drive.synthetic_path(LENGTH))
+    assert drive.Field(trace, Wire()).start_m == 0.0, "without the option both lines are one"
+    for box, ok, bad in (("before", (240, 760), (-1, 100, 239, 775, True, "300", float("nan"))),
+                         ("after", (240, 1020), (239, 1035, LENGTH))):
+        for metres in ok:
+            assert drive.Field(trace, Wire(), box=box, start_line_m=metres).start_m == metres
+        for metres in bad:
+            try:
+                drive.Field(trace, Wire(), box=box, start_line_m=metres)
+            except ValueError as exc:
+                assert "start line" in str(exc), exc
+            else:
+                raise AssertionError(f"a start line {metres!r} m past the finish (box {box}) must be refused")
+
+
+def _flagged_race(start_m):
+    wire = Wire()
+    f = offset_field(wire, start_m=start_m)
+    f.start(laps=3)
+    lead = f.cars[0]
+    assert run(f, wire, 600.0, lambda: lead.flagged), "the first car to complete the laps takes the flag"
+    assert lead.lap == 4 and f.chequered and 3 * LENGTH <= lead.odo < 3 * LENGTH + 15, \
+        f"at the finish line of lap 3 (start line {start_m:.0f}): lap {lead.lap}, {lead.odo:.0f} m"
+    assert run(f, wire, 120.0, lambda: all(c.mode == "off" for c in f.cars)), "each other car at its next crossing"
+    assert [c.lap for c in f.cars] == [4] * 4 and f._finish_order[0] is lead, [c.lap for c in f.cars]
+    assert all(c.odo < 3 * LENGTH + 239 for c in f.cars), \
+        f"a flagged car stops sending before the start line: {[round(c.odo) for c in f.cars]}"
+
+
+def t_gt7_flags_a_race_of_n_laps_itself_at_the_finish_line():
+    for start_m in (0.0, START_M):
+        _flagged_race(start_m)
+    f = offset_field(Wire(), start_m=0.0)
+    f.start()
+    assert run(f, Wire(), 150.0) and not f.chequered, "without a lap count the field waits for `chequer`"
+
+
+def _relay_race(start_m, laps=4, cars=6):
+    """The relay's standings of a `laps` lap race the field flags itself."""
+    wire = Wire()
+    f = offset_field(wire, cars=cars, start_m=start_m)
+    teams = drive.roster(cars)
+    race = race_distance.Race(f.line.trace, formation=False, lap_count=laps)
+    race.set_roster(teams)
+    f.start(laps=laps)
+    fed, firsts = {}, {}
+    for _ in range(int(200 / drive.TICK_S)):
+        wire.now += drive.TICK_S
+        f.step(wire.now, drive.TICK_S)
+        for k, entry in enumerate(teams):
+            code = f"c{k}s0"
+            for s in wire.samples.get(code, [])[fed.get(code, 0):]:
+                race.update(entry, code, f"D{k}S0", s)
+            fed[code] = wire.count(code)
+        for r in race.standings(wire.now)["entries"]:
+            if r["laps"] >= 1:
+                firsts.setdefault(r["entry"], f.car(r["entry"]).odo)
+    return race.standings(wire.now), f, firsts
+
+
+def t_the_relays_race_engine_counts_and_finishes_a_race_whose_start_line_lies_past_the_finish():
+    plain, plain_field, _ = _relay_race(0.0)
+    out, f, firsts = _relay_race(START_M)
+    for standings, field_ in ((plain, plain_field), (out, f)):
+        rows = standings["entries"]
+        assert standings["state"] == "finished", f"every car's last lap counts: {standings['state']}"
+        assert [r["laps"] for r in rows] == [4] * 6 and all(r["finished"] for r in rows), rows
+        assert rows[0]["entry"] == field_._finish_order[0].entry and rows[0]["gap_s"] == 0, rows[0]
+        assert sorted(r["entry"] for r in rows) == sorted(c.entry for c in field_._finish_order)
+    assert all(LENGTH <= odo < LENGTH + 40 for odo in firsts.values()) and len(firsts) == 6, \
+        f"the relay counts each car's lap 1 at the finish line, not at the start line: {firsts}"
+
+
+# -- GT7 loads a race: the counter before the line ------------------------------------
+def t_gt7_loads_a_race_with_the_counter_on_minus_1_and_the_roll_to_the_line_burns_fuel():
+    wire = Wire()
+    f = field(wire, cars=1, stints=1)
+    car = f.cars[0]
+    f.load(TEAMS[0], 8, 5.0)
+    assert car.odo == -15.0 - 16.0 * 7, "grid slot 8"
+    run(f, wire, 4.0)
+    assert {s["lap"] for s in wire.samples["c0s0"]} == {-1}, "while GT7 loads the race the counter reads -1"
+    try:
+        f.start()
+    except drive.DriveError as exc:
+        assert "still loads" in str(exc)
+    else:
+        raise AssertionError("no car leaves the grid while GT7 loads the race")
+    run(f, wire, 2.0)
+    assert wire.last("c0s0")["lap"] == 0 and wire.last("c0s0")["speed_kmh"] == 0, "then 0 on the grid"
+    full = wire.last("c0s0")["fuel"]
+    f.start()
+    assert run(f, wire, 30.0, lambda: wire.last("c0s0")["lap"] == 1), "the line starts lap 1"
+    rolled = [s for s in wire.samples["c0s0"] if s["lap"] == 0][-1]
+    assert rolled["speed_kmh"] > 0 and 0.3 < full - rolled["fuel"] < 0.4, \
+        f"127 m at {drive.ROLL_FUEL_LPM} l/m: {full - rolled['fuel']:.3f}"
+    for bad, why in (((TEAMS[0], 8, 5.0), "no grid"), (("nobody", 1, 0), "no car")):
+        try:
+            f.load(*bad)
+        except drive.DriveError as exc:
+            assert why in str(exc), exc
+        else:
+            raise AssertionError(f"load{bad} must be refused")
+    g = field(Wire(), cars=1)
+    for slot, seconds in ((0, 1), (16, 1), (1, -1), (1, 61), (1.0, 1), (1, "5")):
+        try:
+            g.load(TEAMS[0], slot, seconds)
+        except drive.DriveError:
+            continue
+        raise AssertionError(f"load(slot {slot!r}, {seconds!r} s) must be refused")
+
+
+def t_the_dashboard_engine_counts_no_lap_for_the_roll_of_a_loaded_race():
+    import gt7_dash_engine
+    eng, clock = gt7_dash_engine.DashEngine(), [0.0]
+
+    def send(_code, body):
+        for raw in telemetry_probe.decode_batch(body):
+            eng.update(gt7_dash_engine.parse(gt7_crypto.decrypt_typed(raw)[1]), clock[0])
+    f = drive.Field(drive.trace(drive.synthetic_path(LENGTH)), send, seed=7)
+    car = f.add(TEAMS[0], ["D"])
+    f.set_code(TEAMS[0], 0, "c")
+    f.load(TEAMS[0], 8, 5.0)
+
+    def step(seconds, until=None):
+        for _ in range(int(seconds / drive.TICK_S)):
+            clock[0] += drive.TICK_S
+            f.step(clock[0], drive.TICK_S)
+            if until is not None and until():
+                return
+    step(7.0)
+    f.start()
+    step(600.0, lambda: car.lap >= 4)
+    step(4.0)
+    fuel = eng.fuel()
+    assert fuel["laps"] == 3 and abs(fuel["per_lap"] - drive.LAP_FUEL_L) < 0.05, \
+        f"three laps from the line at {drive.LAP_FUEL_L} l, the roll is none: {fuel}"
+
+
+def t_a_state_saved_before_the_start_line_and_the_loading_restores_without_them():
+    trace = drive.trace(drive.synthetic_path(LENGTH))
+    f = field(Wire(), cars=2)
+    doc = json.loads(json.dumps(f.state(0.0)))
+    for key in ("start_m", "laps"):
+        del doc[key]
+    for car in doc["cars"]:
+        del car["loading"], car["roll"]
+    g = drive.Field.from_state(doc, trace, Wire(), 0.0)
+    assert (g.start_m, g.laps, g.cars[0].loading, g.cars[0].roll) == (0.0, None, 0.0, 0.0)
+    kept = offset_field(Wire())
+    kept.load(kept.cars[1].entry, 5, 3.0)
+    kept.laps = 7
+    back = drive.Field.from_state(json.loads(json.dumps(kept.state(0.0))), trace, Wire(), 0.0)
+    assert (back.start_m, back.laps, back.cars[1].loading, back.cars[1].roll, back.cars[1].odo) == \
+        (START_M, 7, 3.0, drive.ROLL_FUEL_LPM, kept.cars[1].odo)
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):

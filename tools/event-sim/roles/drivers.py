@@ -25,7 +25,7 @@ class DriversRole(Role):
     GT7's 0x84 position from the road order, start: standing (default, lap 1 is no valid lap) or
     flying (lap 1 counts), box: before (default) or after the finish line, skip: [{entry, stint}] seats the `driver`
     page registers, now: the stints that register at once), `register_stint` (stint),
-    `start`, `pit` (entry, seconds), `push` (entry, mps), `box` (order: "race",
+    `start` (laps: the race's lap count, at whose end GT7 flags the cars itself), `pit` (entry, seconds), `push` (entry, mps), `box` (order: "race",
     "grid" or a list of entries; leader_first), `release` (gaps), `drop` (entry),
     `mute` (entry: its sender stops while the car drives on, also on the grid), `unmute` (entry: it sends again),
     `rejoin` (entry, seconds), `stop` (entries), `next_lobby` (stint: opens while the current
@@ -147,7 +147,7 @@ class DriversRole(Role):
             field = drive.Field(line, self.client.ingest,
                                 seed=int(event.get("seed", 7)), positions=bool(args.get("positions")),
                                 start=start, spread=args.get("spread", drive.LAP_SPREAD_MPS), fill=args.get("fill"),
-                                box=args.get("box", "before"))
+                                box=args.get("box", "before"), start_line_m=event.get("start_line_m", 0))
             for entry in entries:
                 field.add(entry, [self._name(entry, s) for s in range(stints)])
             self._pace(field, args.get("pace", {}))
@@ -239,14 +239,20 @@ class DriversRole(Role):
             raise StepError(f"the stint {stint + 1} drivers have not registered: register_stint first")
 
     def act_start(self, args):
-        """The senders start and the cars leave the grid."""
+        """The senders start and the cars leave the grid. With `laps`, the race's lap count, GT7
+        shows the chequered flag itself: to the first car that completes them, then to each
+        car at its next crossing of the line."""
         field = self._field()
+        laps = args.get("laps")
+        if laps is not None and (type(laps) is not int or laps < 1):
+            raise StepError(f"start: laps is a whole number from 1 (the race's lap count), not {laps!r}")
         self._registered_for(field.stint)
         self._do(lambda: self._seats_of(field.stint), "start")
         if self.runner is None:
             self.runner = self.runner_factory(field)
             self.runner.start()
-        self._do(field.start, "start")
+        self._do(lambda: field.start(laps), "start")
+        return {"laps": laps} if laps else None
 
     def act_pit(self, args):
         entry = self._entry(args.get("entry"))
@@ -513,7 +519,8 @@ class DriversRole(Role):
         cars = self._do(self.field.snapshot, "report")
         modes = [c["mode"] for c in cars]
         waiting = [c["next"] for c in cars if c.get("next")]
-        return {"registered": self.registered, "cars": cars, "driving": modes.count("drive"),
+        finished = self._do(lambda: [c.entry for c in self.field._finish_order], "report")
+        return {"registered": self.registered, "cars": cars, "finished": finished, "driving": modes.count("drive"),
                 "standing": modes.count("stand"), "sending": sum(1 for c in cars if c["sending"]),
                 "next_driving": waiting.count("drive"), "next_standing": waiting.count("stand"),
                 "next_waiting": len(waiting), "boxed": self.field.boxed, "ingest_errors": self.field.errors}
