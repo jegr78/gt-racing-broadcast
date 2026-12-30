@@ -1427,6 +1427,8 @@ console.log(JSON.stringify(out));""")
     html = _src("racecontrol", "race-control.html")
     assert "let _targetSig = null;" in html, "the first poll fills the select even with no streamer"
     assert "rebuildTargets(rows.map(s => s.streamer), d.solo === true);" in html
+    assert "solo ? 'Solo broadcast, no schedule' : 'No stint on air'" in html \
+        and "renderOnAir(d.on_air, d.solo === true);" in html, "a solo desk names no missing stint"
     assert "$('schedCard').hidden = d.solo === true;" in html and '<div class="card" id="schedCard">' in html, \
         "a solo relay has no schedule to show"
     if got is None:
@@ -1666,6 +1668,7 @@ def t_the_cockpit_without_driver_telemetry_opens_on_my_stint():
                  "(function () { followTelemetry(false); var off = [shown.slice(), btn.style.display];"
                  " followTelemetry(true); return [off, shown, btn.style.display]; })()",
                  prelude="var deskArea = 'timing', shown = [], btn = {style: {display: ''}};"
+                         "var SOLO = false, TELEMETRY = true;"
                          "var document = {querySelectorAll: function () { return [btn]; }};"
                          "function showArea(n) { shown.push(n); deskArea = n; }\n")
     if got is None:

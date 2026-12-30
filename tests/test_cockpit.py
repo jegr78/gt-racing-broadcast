@@ -482,6 +482,28 @@ def t_data_says_whether_the_relay_is_solo():
         assert code == 200 and json.loads(body)["solo"] is solo, (solo, code, body)
 
 
+def t_a_solo_cockpit_shows_no_my_stint_area():
+    got = tower._run("""
+const btn = {style: {display: ""}};
+const asked = [];
+const document = {querySelectorAll: q => { asked.push(q); return [btn]; }};
+let deskArea = "", SOLO = false, TELEMETRY = true;
+const showArea = a => { deskArea = a; };
+""" + tower._function(COCKPIT, "followSolo") + tower._function(COCKPIT, "followTelemetry") + """
+const out = [];
+deskArea = "stint"; followSolo(true); out.push([btn.style.display, deskArea]);
+deskArea = "stint"; followTelemetry(false); out.push(deskArea);
+deskArea = "timing"; followTelemetry(false); out.push(deskArea);
+deskArea = "stint"; followSolo(true); out.push(deskArea);
+TELEMETRY = true; followSolo(false); out.push([btn.style.display, deskArea]);
+deskArea = "timing"; followTelemetry(false); out.push(deskArea);
+out.push(asked[0].includes('stint'));
+console.log(JSON.stringify(out));""")
+    if got is None:
+        return
+    assert got == [["none", "timing"], "stint", "graphics", "graphics", ["", "graphics"], "stint", True], got
+
+
 def t_the_tally_names_a_solo_broadcast_instead_of_a_missing_schedule():
     got = tower._run("""
 const nodes = {};
@@ -1234,7 +1256,7 @@ def t_the_stint_dot_updates_on_a_good_answer_and_survives_a_failed_poll():
     got = tower._run("""
 var dots = [], answers = [%s, null], waits = [];
 function setDot(a, l, w) { dots.push([a, l, w]); }
-function renderTally() {} function renderStintPlan() {}
+function followSolo() {} function renderTally() {} function renderStintPlan() {}
 function renderSubmit() { throw new Error("the form returned early"); }
 async function j() { const a = answers.shift(); if (!a) throw new Error("502"); return a; }
 function setTimeout(fn, ms) { waits.push(ms); }

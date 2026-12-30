@@ -503,7 +503,7 @@ function renderTally(d) {
   }
 }
 async function pollTally() {
-  try { const d = await j('/cockpit/data'); renderTally(d); renderStintDot(d); renderSubmit(d); renderStintPlan(d); }
+  try { const d = await j('/cockpit/data'); followSolo(d.solo === true); renderTally(d); renderStintDot(d); renderSubmit(d); renderStintPlan(d); }
   catch (e) { /* transient */ }
   setTimeout(pollTally, 2000);
 }
@@ -905,10 +905,18 @@ async function pollCues() {
   setTimeout(pollCues, 3000);
 }
 
+// A solo broadcast has no stints: no My stint area.
+let SOLO = false, TELEMETRY = true;
+function followSolo(on) {
+  SOLO = on;
+  document.querySelectorAll('.navbtn[data-area="stint"], #crewTabs button[data-id="stint"]').forEach(b => { b.style.display = on ? 'none' : ''; });
+  if (on && deskArea === 'stint') showArea(TELEMETRY ? 'timing' : 'graphics', true);
+}
 // Without driver telemetry (#1572) the cockpit has no Timing area and opens on My stint.
 function followTelemetry(on) {
+  TELEMETRY = on;
   document.querySelectorAll('.navbtn[data-area="timing"], #crewTabs button[data-id="timing"]').forEach(b => { b.style.display = on ? '' : 'none'; });
-  if (!on && deskArea === 'timing') showArea('stint', true);
+  if (!on && deskArea === 'timing') showArea(SOLO ? 'graphics' : 'stint', true);
 }
 // Driver timing (#1115): the dashboard payload live, every column at once.
 function lapTime(ms) {

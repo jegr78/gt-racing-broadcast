@@ -75,7 +75,7 @@ so the race controls never scroll away:
   Disconnect), **Corrections** (DNF and Undo DNF, a DC recorded by hand, rejoin and driver change, estimates,
   corrections, driver names, fastest lap), **Qualifying** (Set time, Add lap, Delete
   time), **Dashboard** (tower and public delay, tyres), **Graphics** (flag graphic, graphics,
-  schedule; a solo profile has no schedule card), **Note** (note to commentator; a solo
+  schedule; a solo profile has no schedule card, and its live column reads **Solo broadcast, no schedule**), **Note** (note to commentator; a solo
   profile has no **On air** target), **Setup** (track layout, invite and timing
   links, race recording, race timer) and **Troubleshoot** (the relay connection). A dot
   marks an area that needs attention, e.g. `3 waiting` on Drivers or an open disconnect

@@ -346,7 +346,7 @@ function srcBadge(source) {
 }
 
 // On-air banner, mirroring the cockpit tally.
-function renderOnAir(o) {
+function renderOnAir(o, solo) {
   const el = $('tally');
   el.textContent = '';
   if (o && (o.streamer || o.stint)) {
@@ -362,7 +362,7 @@ function renderOnAir(o) {
     }
   } else {
     el.className = 'tally idle';
-    el.textContent = 'No stint on air';
+    el.textContent = solo ? 'Solo broadcast, no schedule' : 'No stint on air';
   }
 }
 
@@ -415,7 +415,7 @@ function followMode(mode) {
 
 // Redacted schedule (no stream URLs) plus the on-air marker.
 function renderSchedule(d) {
-  renderOnAir(d.on_air);
+  renderOnAir(d.on_air, d.solo === true);
   followMode(d.mode === 'qualifying' ? 'qualifying' : 'race');
   const title = (d.event_title || '').trim();
   $('eventTitle').textContent = title;
