@@ -884,13 +884,13 @@
     var hudClear = button("Clear message", "", null, function () {
       act("/drivers/race/hud-message", {text: ""}, "HUD message cleared");
     });
-    var hudRow = el("div", {cls: "row hud-msg", hidden: ""}, [el("span", {cls: "muted", text: "HUD message"}), formation,
-      el("div", {cls: "pick"}, [hudMsg, hudClear])]);
+    var hudLabel = el("span", {cls: "muted", text: "HUD message"}), hudPick = el("div", {cls: "pick"}, [hudMsg, hudClear]);
+    var hudRow = el("div", {cls: "row hud-msg", hidden: ""}, [hudLabel, formation, hudPick]);
     function renderHudMessage(r) {
       var list = Array.isArray(r.hud_messages) ? r.hud_messages : null;
       hudRow.hidden = !fullRedFlag || !list;
+      formation.hidden = hudRow.hidden || list.indexOf("Formation Lap") < 0;
       if (hudRow.hidden) return;
-      formation.hidden = list.indexOf("Formation Lap") < 0;
       var on = hudOn = typeof r.hud_message === "string" ? r.hud_message : "";
       if (document.activeElement === hudMsg) return;
       var extra = on && list.indexOf(on) < 0 ? [on] : [];
@@ -2012,6 +2012,15 @@
     var evPart = el("div", {cls: "evpart"}, [evTitle,
       el("div", {cls: "row"}, [el("label", {cls: "check"}, [soundBox, el("span", {cls: "muted", text: "Sound on suspicion"})])]),
       evTable]);
+    // The red flag's controls need the height: Race start and Formation Lap share one line there.
+    function placeFormation(red) {
+      var host = red && !startRow.hidden ? startRow : hudRow;
+      if (formation.parentNode !== host) host.insertBefore(formation, host === hudRow ? hudPick : null);
+      hudLabel.hidden = host === startRow;
+      startNote.hidden = host === startRow && !raceStart.disabled;
+      raceStart.style.flex = formation.style.flex = startNote.hidden ? "1 1 0" : "none";
+      raceStart.title = startNote.hidden ? startNote.textContent : raceStart.title;
+    }
     // Under the red flag the events lead: their Show standings gives the restart point.
     function placeEvents(red) {
       var host = evPart.parentNode, first = red ? restartBox : null;
@@ -2181,6 +2190,7 @@
           : "Unlocked once by the director. The race timer starts fresh on the first race lap.")
         : timed ? "Press with the cars on the grid: clears the lobby laps, the race timer starts on the first race lap."
         : "Press with the cars on the grid: clears the lobby laps. Race start does not touch the race timer.";
+      placeFormation(!!red);
       raceNote.textContent = {no_line: "No distance: pick a track layout with a downloaded racing line.",
         waiting: "Waiting for the start.", final_lap: "Final lap.", finishing: "Finishing.",
         finished: "Finished."}[r.state] || "";

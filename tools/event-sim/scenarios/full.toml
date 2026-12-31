@@ -1398,7 +1398,7 @@ role = "api"
 do = "get"
 args = { path = "/status" }
 expect = ["relay.up"]
-shot = { name = "dc-suspected-2", role = "race_control", element = ".area[data-area=\"race\"] .dd > .tbl >> nth=1" }
+shot = { name = "dc-suspected-2", role = "race_control", element = ".area[data-area=\"race\"] .evpart > .tbl" }
 
 [[step]]
 id = "shot_dc_tower_1"
@@ -1436,7 +1436,7 @@ at = "after:dc_confirm"
 role = "race_control"
 do = "view"
 args = { area = "race" }
-shot = { name = "dc-decided-1", role = "race_control", element = ".area[data-area=\"race\"] .dd > .tbl >> nth=1" }
+shot = { name = "dc-decided-1", role = "race_control", element = ".area[data-area=\"race\"] .evpart > .tbl" }
 
 [[step]]
 id = "shot_dc_tower_2"
@@ -2053,7 +2053,7 @@ role = "api"
 do = "get"
 args = { path = "/status" }
 expect = ["relay.up"]
-shot = { name = "dc-states-3", role = "race_control", element = ".area[data-area=\"race\"] .dd > .tbl >> nth=1" }
+shot = { name = "dc-states-3", role = "race_control", element = ".area[data-area=\"race\"] .evpart > .tbl" }
 
 [[step]]
 id = "shot_lapped_1"

@@ -1667,6 +1667,7 @@ def _pressure_state():
              "prefill": 1.5 * i} for i, n in enumerate(names[:4])]
     entries = [{"entry": n, "laps": 5, "gap_s": 0.5 * i, "status": "racing", "pit_stops": 0} for i, n in enumerate(names)]
     race = {"state": "racing", "mode": "race", "entries": entries, "classes": [], "go": {"rows": rows},
+            "hud_messages": ["Formation Lap", "Final Lap"], "hud_message": "",
             "red_flag": {"at": 1.0, "mode": "keep", "crash": 1, "silent_wall": 1_800_000_000},
             "restart": {"crash": 1, "point": 1.0, "point_by": "x", "rev": 2, "open": True, "hold": False, "stint": 1,
                         "next": False, "next_ok": False, "places": places, "end_ok": True, "point_wall": 1_800_000_000}}
@@ -1721,6 +1722,9 @@ def t_the_race_control_desk_keeps_what_is_needed_under_pressure_in_view():
               .find(b => b.textContent === 'Show standings').getBoundingClientRect(); return [b.top, b.bottom]; }""")
             below_ask = tab.evaluate("""() => !!(document.querySelector('#liveCol .ask').compareDocumentPosition(
               document.querySelector('#liveCol button[data-label="Race start"]')) & Node.DOCUMENT_POSITION_FOLLOWING)""")
+            pair = [tab.evaluate(box, f'#liveCol button[data-label="{b}"]') for b in ("Race start", "Formation Lap")]
+            start_tip = tab.get_attribute('#liveCol button[data-label="Race start"]', "title")
+            ev_shots = tab.locator('.area[data-area="race"] .evpart > .tbl').count()   # `full` takes its DC images there
             in_live = tab.locator('#liveCol button[data-label="Race start"]').count()
             if shot:
                 tab.screenshot(path=os.path.join(shot, "desk-red-flag.png"))
@@ -1739,6 +1743,7 @@ def t_the_race_control_desk_keeps_what_is_needed_under_pressure_in_view():
             tab.click('.navbtn[data-area="race"]')
             tab.locator('#liveCol button[data-label="Race start"]').wait_for()
             start = tab.evaluate(box, '#liveCol button[data-label="Race start"]')
+            tab.wait_for_function("() => document.querySelector('.dd .hud-msg button').textContent === 'Formation Lap'")
             tab.wait_for_function("() => !document.querySelector('.dd .evpart').nextSibling")
             if shot:
                 tab.screenshot(path=os.path.join(shot, "desk-grid.png"))
@@ -1749,6 +1754,9 @@ def t_the_race_control_desk_keeps_what_is_needed_under_pressure_in_view():
             browser.close()
     assert go["left"] >= work["right"], f"the GO window lies over the chats, not over the work: {go} {work}"
     assert torn == 0, "its rows fit the narrow window"
+    assert pair[0]["top"] == pair[1]["top"] and pair[0]["right"] < pair[1]["left"] and "grid" in start_tip, \
+        f"under the red flag Race start and Formation Lap share a line, the note is the tooltip: {pair} {start_tip!r}"
+    assert ev_shots == 1, "one events table for the simulation's images"
     assert below_ask, "Race start never pushes the red flag's question out of view"
     assert in_live == 1 and start["shown"] and start["bottom"] <= 900, f"Race start stays in the live column: {start}"
     assert events["bottom"] <= order["top"], "under the red flag the events come before the restart order"

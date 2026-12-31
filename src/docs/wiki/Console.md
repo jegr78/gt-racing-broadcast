@@ -116,7 +116,8 @@ so the race controls never scroll away:
   dashboard delay; in qualifying each car with a live sender. It stays hidden until the relay has the
   line for the picked layout, and dims with the tables while the relay does not answer.
   On a phone it sits in the **Chat** tab above the chats.
-- **Race start** in the live column takes two clicks. Pressed once the cars stand on the
+- **Race start** in the live column takes two clicks. While the red flag is out it shares a
+  line with **Formation Lap**, and its note is the tooltip. Pressed once the cars stand on the
   grid, it clears the lobby laps and arms the race timer, which then starts by itself
   on the first race lap. It is locked, with the reason, while the race timer has
   started (**Reset** of the timer or the director's unlock releases it), while a
