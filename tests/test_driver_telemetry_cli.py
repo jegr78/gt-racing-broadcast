@@ -112,6 +112,17 @@ def t_turned_on_between_events_makes_no_link():
     assert timing_link.current(timing_link.path_in(runtime)) is None, "without a running event no link is made"
 
 
+def t_turned_on_beside_a_relay_without_an_event_starts_no_event():
+    for change in ({"choice": "on"}, {"league": True}):
+        rc, runtime = _league("off")
+        d = m.driver_telemetry_data(rc=rc, runtime=runtime, alive=True, **change)
+        assert d["on"] is True, d
+        assert driver_invite.current(os.path.join(runtime, "driver-invite.json")) is None, \
+            f"{change}: the invite marks a running event, only event start and takeover create it"
+        assert timing_link.current(timing_link.path_in(runtime)) is None, f"{change}: no event, no timing link"
+        assert not os.path.exists(os.path.join(runtime, "session.json")), f"{change}: nothing was taken over"
+
+
 def t_a_bad_flag_value_stops_event_start():
     for argv in (["--driver-telemetry", "maybe"], ["--driver-telemetry=1"]):
         try:

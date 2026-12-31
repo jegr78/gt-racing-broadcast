@@ -7170,8 +7170,9 @@ def driver_telemetry_data(choice=None, league=None, rc=None, runtime=None, alive
     """The driver telemetry switch (#1572): {ok, on, league, event}. `event` is the
     running event's own choice (None: the league's value counts). `choice` 'on' or 'off'
     sets it, 'league' drops it; `league` True or False writes DRIVER_TELEMETRY to
-    profile.env. Turned on while the relay runs, the event gets its timing link; off, the
-    relay refuses the invite and timing routes."""
+    profile.env. Turned on while the relay runs, a running event gets its timing link; off,
+    the relay refuses the invite and timing routes."""
+    import driver_invite
     import driver_telemetry
     rc = _active_config() if rc is None else rc
     env = _driver_telemetry_env(rc)
@@ -7192,8 +7193,10 @@ def driver_telemetry_data(choice=None, league=None, rc=None, runtime=None, alive
     elif choice is not None:
         driver_telemetry.set_event(runtime, choice == "on")
     on = driver_telemetry.effective(env, runtime)
-    if on and not before and (_relay_is_alive() if alive is None else alive):
-        _start_driver_invite(False, path=os.path.join(runtime, "driver-invite.json"), race_data=False)
+    invite = os.path.join(runtime, "driver-invite.json")
+    if (on and not before and driver_invite.current(invite) is not None   # the invite marks a running event
+            and (_relay_is_alive() if alive is None else alive)):
+        _start_driver_invite(False, path=invite, race_data=False)
     return {"ok": True, "on": on, "league": driver_telemetry.league_on(env),
             "event": driver_telemetry.event_choice(runtime)}
 
