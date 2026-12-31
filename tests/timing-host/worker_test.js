@@ -117,7 +117,7 @@ function makeEnv() {
 }
 
 function req(path, headers = {}) {
-  return new Request("https://racecast-timing-demo.example.workers.dev" + path, { headers });
+  return new Request("https://timing-demo.example.workers.dev" + path, { headers });
 }
 const WS = { Upgrade: "websocket" };
 const PUB = { ...WS, Authorization: `Bearer ${KEY}` };
@@ -231,7 +231,7 @@ Deno.test("the page CSP names the wss origin", async () => {
   await publish(room, ws, state(1));
   const page = await worker.fetch(req(`/t/${LINK}`), env);
   const csp = page.headers.get("content-security-policy");
-  assert(csp.includes("wss://racecast-timing-demo.example.workers.dev"), csp);
+  assert(csp.includes("wss://timing-demo.example.workers.dev"), csp);
 });
 
 Deno.test("a closing socket is closed by the room", async () => {
@@ -552,6 +552,14 @@ Deno.test("the desk and the timing of one link id stay apart", async () => {
   eq((await worker.fetch(req(`/t/${LINK}/d/lap.a`), env)).status, 404, "timing has no items");
 });
 
+Deno.test("each of the league's two Workers answers its own route only", async () => {
+  for (const [serves, other] of [["t", "e"], ["e", "t"]]) {
+    const env = { ...makeEnv(), RACECAST_SERVES: serves };
+    eq((await worker.fetch(req(`/${serves}/${LINK}/publish?v=1`, PUB), env)).status, 101, serves);
+    eq((await worker.fetch(req(`/${other}/${LINK}/publish?v=1`, PUB), env)).status, 404, other);
+  }
+});
+
 Deno.test("a guest who joins in the middle of a lap gets all of it", async () => {
   const env = makeEnv();
   const { room, ws } = await deskPublisher(env);
@@ -597,7 +605,7 @@ Deno.test("a guest that sends anything is cut off, and nothing it sent counts", 
   eq(g.closed.code, 1008, "closed");
   eq(Object.keys(room.items), [], "nothing stored");
   for (const method of ["POST", "PUT", "DELETE"]) {
-    const r = new Request(`https://racecast-timing-demo.example.workers.dev/e/${LINK}/d/history`, { method });
+    const r = new Request(`https://timing-demo.example.workers.dev/e/${LINK}/d/history`, { method });
     eq((await worker.fetch(r, env)).status, 405, method);
   }
 });

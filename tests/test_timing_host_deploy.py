@@ -103,6 +103,16 @@ def t_deploy_enables_workers_dev_and_returns_url():
     assert enable and json.loads(enable[0][2]) == {"enabled": True, "previews_enabled": False}
 
 
+def t_the_public_desk_gets_a_worker_of_its_own():
+    api = _Api(scripts=[(d.script_name("Demo League"), "v1")])
+    r = d.deploy(ACC, TOKEN, "Demo League", WORKER, PAGE, "k" * 32, request=api, kind=d.TELEMETRY)
+    assert r["url"] == "https://telemetry-demo-league.league-sub.workers.dev", r
+    meta = _meta(api.upload()[0])
+    assert {b["name"]: b for b in meta["bindings"]}["RACECAST_SERVES"]["text"] == "e" and "migrations" in meta, meta
+    _deploy(api)
+    assert {b["name"]: b for b in _meta(api.upload()[1])["bindings"]}["RACECAST_SERVES"]["text"] == "t"
+
+
 def t_every_api_call_carries_the_token_header():
     api = _Api()
     _deploy(api)

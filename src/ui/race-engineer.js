@@ -41,7 +41,7 @@
   }
   function deskStatus(d) {
     if (!d.on) return 'Closed.';
-    if (!d.configured) return 'No timing host yet: set one up under Profile, Public timing host.';
+    if (!d.configured) return 'No host yet: press Deploy under Profile, Public timing host.';
     if (!d.active) return 'Open once an event runs: Start event creates the link, Stop event ends it.';
     const host=d.host;
     if (!host) return 'The relay is not running.';

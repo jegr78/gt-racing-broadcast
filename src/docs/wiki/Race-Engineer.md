@@ -209,7 +209,9 @@ A league can open this desk to anyone with a link, without a login. It is off by
 and runs only on the league's [timing host](Race-Timing#hosted-live-timing-optional), a
 Cloudflare Worker on the free plan. The relay sends the data there once, and Cloudflare
 serves every guest, so the number of guests changes nothing for the streaming PC. Without a
-timing host there is no public desk, and it has no Funnel page to fall back to.
+timing host there is no public desk, and it has no Funnel page to fall back to. The desk has
+a Worker and an address of its own, `telemetry-<profile>.<subdomain>.workers.dev`, apart from
+the public timing's.
 
 1. Set up the timing host once, or run `racecast timing-host deploy` again after an update.
 2. Turn on **Telemetry → Race Engineer access → Open the desk to the public** in the Control

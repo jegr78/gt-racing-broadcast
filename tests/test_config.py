@@ -374,11 +374,11 @@ def t_timing_host_keys_resolve():
         _mkprofile(root, "demo",
                    "NAME=Demo\nSHEET_ID=abc\nTIMING_HOST_ACCOUNT_ID=acc\n"
                    "TIMING_HOST_API_TOKEN=tok\nTIMING_HOST_PUBLISH_KEY=key\n"
-                   "TIMING_HOST_URL=https://racecast-timing-demo.example.workers.dev\n")
+                   "TIMING_HOST_URL=https://timing-demo.example.workers.dev\n")
         rc = m.resolve_config(root, override="demo", environ={})
         assert (rc.timing_host_account_id, rc.timing_host_api_token, rc.timing_host_publish_key,
                 rc.timing_host_url) == ("acc", "tok", "key",
-                                        "https://racecast-timing-demo.example.workers.dev")
+                                        "https://timing-demo.example.workers.dev")
 
 
 def t_league_service_keys_resolve():

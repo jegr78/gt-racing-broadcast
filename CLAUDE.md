@@ -294,7 +294,7 @@ Security boundaries that apply everywhere:
   Cloudflare Worker over an authenticated WebSocket. Nothing new is funnelled, and the
   host never reaches back into the relay.
 - The public Race Engineer desk (#1714, solo POV, `RACE_ENGINEER_PUBLIC`, off by default)
-  uses the same host and is the one public view without a delay: `public_desk.Feed` sends an
+  uses the same Cloudflare account with a Worker of its own and is the one public view without a delay: `public_desk.Feed` sends an
   allowlist of the Engineer desk's data (no OBS picture, crew chat, notes, shared recordings or the name
   behind the pin) under the event's own link. This machine serves no guest: `/console/race-engineer`
   still asks for the role, and there is no Funnel fallback.

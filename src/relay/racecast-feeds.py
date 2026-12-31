@@ -13952,13 +13952,13 @@ def control_port(value, environ):
     return value
 
 
-def _timing_host_settings():
-    """The timing host of the league's profile.env, in simulation only the loopback
+def _timing_host_settings(kind=timing_host.TIMING):
+    """The Worker of `kind` of the league's profile.env, in simulation only the loopback
     stand-in; None without one."""
     if simulation.active():
         host = simulation.timing_host()
         return timing_host.Settings(*host) if host else None
-    return timing_host.read_settings(os.environ.get("RACECAST_PROFILE_ENV_FILE", ""))
+    return timing_host.read_settings(os.environ.get("RACECAST_PROFILE_ENV_FILE", ""), kind)
 
 
 def _start_timing_publisher(go, stop, enabled=lambda: True, **fns):
@@ -13990,7 +13990,7 @@ def _start_public_desk(go, stop, runtime, engineer):
         if not public_desk.league_on(env) or not driver_invite.event_running(events.get(), time.time()):
             return None
         return (links.get() or {}).get("id")
-    pub = public_desk_publish.DeskPublisher(_timing_host_settings, link_id, lambda: feed)
+    pub = public_desk_publish.DeskPublisher(lambda: _timing_host_settings(timing_host.TELEMETRY), link_id, lambda: feed)
     pub.link_id = link_id
     pub.thread = _run_publisher(pub, go, stop, "public-desk")
     return pub

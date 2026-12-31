@@ -5947,11 +5947,12 @@ def _timing_host_sources():
     return worker_src, {"page.js": text("console", "timing.html"), "desk-page.js": desk}
 
 
-def timing_host_deploy_data(deploy_fn=None, env=None, nudge=None):
+def timing_host_deploy_data(deploy_fn=None, env=None, nudge=None, desk=None):
     """Deploy or update the active league's timing host (#1161) and store its URL and
     publish key in profile.env. {ok, url} or {ok: False, error}. Seams: `deploy_fn`,
     `env` (profile name, profile.env path), `nudge`."""
     import secrets as _secrets
+    import timing_host
     import timing_host_deploy
     active, path = env or _active_profile_env_strict()
     if not active:
@@ -5974,17 +5975,27 @@ def timing_host_deploy_data(deploy_fn=None, env=None, nudge=None):
         worker_src, pages = _timing_host_sources()
     except OSError as e:
         return {"ok": False, "error": str(e)}
-    r = (deploy_fn or timing_host_deploy.deploy)(account, token, active, worker_src, pages, key)
-    if not r.get("ok"):
-        return r
-    written = _set_env_key(path, "TIMING_HOST_URL", r["url"])
-    if not written.get("ok"):
-        return {"ok": False, "error": written.get("error") or "could not store the host URL"}
+    urls = {}
+    for kind in _timing_host_kinds(desk):
+        r = (deploy_fn or timing_host_deploy.deploy)(account, token, active, worker_src, pages, key, kind=kind)
+        if not r.get("ok"):
+            return r
+        written = _set_env_key(path, timing_host.URL_KEYS[kind], r["url"])
+        if not written.get("ok"):
+            return {"ok": False, "error": written.get("error") or "could not store the host URL"}
+        urls[kind] = r["url"]
     (nudge or _nudge_relay_timing_host)()
-    return {"ok": True, "url": r["url"]}
+    return {"ok": True, "url": urls[timing_host.TIMING], "desk_url": urls.get(timing_host.TELEMETRY)}
 
 
-def timing_host_status_data(status_fn=None, env=None):
+def _timing_host_kinds(desk=None):
+    """The Workers the league needs: the public timing's, and for solo POV the desk's (#1714)."""
+    import timing_host
+    has_desk = _profile_has_telemetry() if desk is None else desk
+    return (timing_host.TIMING, timing_host.TELEMETRY) if has_desk else (timing_host.TIMING,)
+
+
+def timing_host_status_data(status_fn=None, env=None, desk=None):
     """The active league's timing host as Cloudflare and the relay see it. Never raises."""
     import timing_host_deploy
     try:
@@ -5996,9 +6007,11 @@ def timing_host_status_data(status_fn=None, env=None):
             with open(path, encoding="utf-8") as fh:
                 values = parse_env_text(fh.read())
         worker_src, pages = _timing_host_sources()
-        r = (status_fn or timing_host_deploy.status)(
+        found = [(status_fn or timing_host_deploy.status)(
             values.get("TIMING_HOST_ACCOUNT_ID", ""), values.get("TIMING_HOST_API_TOKEN", ""),
-            active, worker_src, pages)
+            active, worker_src, pages, kind=kind) for kind in _timing_host_kinds(desk)]
+        failed = next((r for r in found if not r.get("ok")), None)
+        r = failed or (dict(found[0], desk=found[1]) if len(found) > 1 else found[0])
         live = _relay_timing_link()
         return dict(r, relay=(live or {}).get("host"))
     except Exception as exc:
@@ -6013,6 +6026,8 @@ def timing_host_deploy_cmd(rest):
     if not r["ok"]:
         sys.exit(f"racecast: {r['error']}")
     print(f"Timing host deployed: {r['url']}")
+    if r.get("desk_url"):
+        print(f"Public Race Engineer desk deployed: {r['desk_url']}")
     print("A running relay publishes to it now; `racecast event timing` shows the hosted link.")
 
 
@@ -6031,6 +6046,10 @@ def timing_host_status_cmd(rest):
         return
     print(f"Timing host: {r['url']}")
     print("  code:  " + ("current" if r["up_to_date"] else "update needed: run `racecast timing-host deploy`"))
+    desk = r.get("desk")
+    if desk:
+        print("  Race Engineer desk: " + (f"{desk['url']}, " if desk["deployed"] else "") + (
+            "current" if desk["up_to_date"] else "update needed: run `racecast timing-host deploy`"))
     relay = r.get("relay")
     if relay is None:
         print("  relay: not running")
@@ -7472,7 +7491,7 @@ def event_desk_data(choice=None, new=False, env=None, runtime=None, relay=None, 
         _sync_public_desk(runtime, on=on and running)
     if new or choice is not None:
         (nudge or _nudge_relay_timing_host)()
-    settings, link = timing_host.read_settings(env), public_desk.current(path)
+    settings, link = timing_host.read_settings(env, timing_host.TELEMETRY), public_desk.current(path)
     return {"ok": True, "available": available, "on": on, "configured": settings is not None,
             "active": link is not None, "created": link["created"] if link else None,
             "url": timing_host.desk_viewer_url(settings.url, link["id"]) if settings and link else None,
@@ -10236,7 +10255,7 @@ def _timing_host_values(path):
     if not os.path.exists(path):
         return {}
     with open(path, encoding="utf-8") as fh:
-        return {k: v for k, v in parse_env_text(fh.read()).items() if k.startswith("TIMING_HOST_")}
+        return {k: v for k, v in parse_env_text(fh.read()).items() if k.startswith(("TIMING_HOST_", "TELEMETRY_HOST_"))}
 
 
 def _league_url_problem(entries):

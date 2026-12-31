@@ -92,6 +92,7 @@ export default {
     if (url.pathname === "/version") return text(env.RACECAST_VERSION || "", 200);
     const m = url.pathname.match(ROUTE);
     if (!m || !LINK_ID.test(m[2])) return text("not found", 404);
+    if (env.RACECAST_SERVES && env.RACECAST_SERVES !== m[1]) return text("not found", 404); // the league's other Worker has it
     const isData = (m[3] || "").startsWith("/d/");
     if (isData && m[1] !== "e") return text("not found", 404);
     const isSocket = m[3] !== undefined && !isData;

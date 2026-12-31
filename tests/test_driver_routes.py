@@ -3021,7 +3021,7 @@ class _FakePublisher:
                 "quota_low": self.quota_low}
 
     def host_url(self):
-        return "https://racecast-timing-demo.example.workers.dev"
+        return "https://timing-demo.example.workers.dev"
 
     def reload(self):
         self.reloads += 1
@@ -3113,7 +3113,7 @@ def t_timing_link_route_reports_host():
     try:
         d = json.loads(_req(port, "/drivers/timing-link")[1])
         assert d["served"] == "hosted" and d["host"]["viewers"] == 4, d
-        assert d["hosted_url"] == f"https://racecast-timing-demo.example.workers.dev/t/{link}", d
+        assert d["hosted_url"] == f"https://timing-demo.example.workers.dev/t/{link}", d
         body, age = pub.fns["body_fn"]()
         assert json.loads(body)["v"] == 1 and isinstance(age, float)
         assert pub.fns["link_fn"]() == link and pub.fns["served_fn"]() == "hosted"
@@ -3189,7 +3189,7 @@ def t_funnel_data_moved_to_when_hosted():
     srv, port, _lp, link, _hub = _timing_server(timing_publisher=pub.make, funnel_host=FUNNEL_HOST)
     try:
         data = json.loads(_req(port, f"/console/timing/data?l={link}")[1])
-        assert data.get("moved_to") == f"https://racecast-timing-demo.example.workers.dev/t/{link}", data
+        assert data.get("moved_to") == f"https://timing-demo.example.workers.dev/t/{link}", data
     finally:
         srv.shutdown()
 

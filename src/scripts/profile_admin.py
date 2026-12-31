@@ -282,6 +282,7 @@ def _solo_profile_env_text(display, template):
         "TIMING_HOST_API_TOKEN=\n"
         "TIMING_HOST_PUBLISH_KEY=\n"
         "TIMING_HOST_URL=\n"
+        "TELEMETRY_HOST_URL=\n"
         "# on opens the Race Engineer desk to anyone with the event's link, read-only and\n"
         "# live, on the timing host above. Only with TEMPLATE=pov.\n"
         "RACE_ENGINEER_PUBLIC=\n"

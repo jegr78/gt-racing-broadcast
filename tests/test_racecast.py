@@ -8885,10 +8885,10 @@ def _timing_rig():
 def t_event_timing_reports_hosted_link_and_default_path():
     path, link, tlinks = _timing_rig()
     saved = os.environ.get("RACECAST_TIMING_HOST_URL")
-    os.environ["RACECAST_TIMING_HOST_URL"] = "https://racecast-timing-demo.example.workers.dev"
+    os.environ["RACECAST_TIMING_HOST_URL"] = "https://timing-demo.example.workers.dev"
     try:
         d = m.event_timing_data(path=path, links=tlinks, relay=lambda: None)
-        assert d["hosted"] == f"https://racecast-timing-demo.example.workers.dev/t/{link}", d
+        assert d["hosted"] == f"https://timing-demo.example.workers.dev/t/{link}", d
         assert d["served"] == "hosted" and d["host"] is None, d
         os.environ["RACECAST_TIMING_HOST_URL"] = ""
         d = m.event_timing_data(path=path, links=tlinks, relay=lambda: None)
@@ -9051,18 +9051,25 @@ def t_cli_deploy_writes_url_and_generates_key_once():
     path = _host_profile("NAME=Demo\nTIMING_HOST_ACCOUNT_ID=acc\nTIMING_HOST_API_TOKEN=tok\n")
     calls, nudged = [], []
 
-    def fake(account, token, profile, worker, page, key, request=None):
+    def fake(account, token, profile, worker, page, key, request=None, kind=None):
         calls.append((account, token, profile, key))
-        return {"ok": True, "url": "https://racecast-timing-demo.sub.workers.dev"}
+        return {"ok": True, "url": f"https://{kind}-demo.sub.workers.dev"}
     r = m.timing_host_deploy_data(deploy_fn=fake, env=("demo", path), nudge=lambda: nudged.append(1))
     env = _read_env(path)
-    assert r["ok"] and env["TIMING_HOST_URL"] == "https://racecast-timing-demo.sub.workers.dev", (r, env)
+    assert r["ok"] and env["TIMING_HOST_URL"] == "https://timing-demo.sub.workers.dev", (r, env)
     key = env["TIMING_HOST_PUBLISH_KEY"]
     assert len(key) >= 32 and calls[0] == ("acc", "tok", "demo", key), calls
     assert env["NAME"] == "Demo", "other keys stay"
     m.timing_host_deploy_data(deploy_fn=fake, env=("demo", path), nudge=lambda: nudged.append(1))
     assert _read_env(path)["TIMING_HOST_PUBLISH_KEY"] == key and calls[1][3] == key, "the key is kept"
     assert nudged == [1, 1], "a running relay picks the host up at once"
+    assert "TELEMETRY_HOST_URL" not in _read_env(path), "only solo POV has a public desk"
+    r = m.timing_host_deploy_data(deploy_fn=fake, env=("demo", path), nudge=lambda: None, desk=True)
+    assert r["desk_url"] == _read_env(path)["TELEMETRY_HOST_URL"] == "https://telemetry-demo.sub.workers.dev", r
+    st = m.timing_host_status_data(env=("demo", path), desk=True, status_fn=lambda *a, kind=None: {
+        "ok": True, "configured": True, "deployed": True, "up_to_date": kind == "timing", "url": kind})
+    assert st["up_to_date"] and st["desk"] == {"ok": True, "configured": True, "deployed": True,
+                                               "up_to_date": False, "url": "telemetry"}, st
 
 
 def t_cli_deploy_failure_keeps_url_unset():
@@ -9118,7 +9125,7 @@ def t_timing_host_sources_exist():
 def t_public_desk_link_follows_the_switch_and_the_event():
     import driver_invite
     import public_desk
-    env, runtime = _host_profile("NAME=Demo\nTIMING_HOST_URL=https://h\nTIMING_HOST_PUBLISH_KEY=" + "k" * 32 + "\n"), \
+    env, runtime = _host_profile("NAME=Demo\nTELEMETRY_HOST_URL=https://h\nTIMING_HOST_PUBLISH_KEY=" + "k" * 32 + "\n"), \
         tempfile.mkdtemp()
     nudged = []
 

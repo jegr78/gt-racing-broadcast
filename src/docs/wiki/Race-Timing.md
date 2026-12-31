@@ -667,6 +667,12 @@ Set it up once per league:
    again after a racecast update; `racecast timing-host status` (**Check**) says when
    the code is out of date.
 
+The address is `timing-<profile>.<subdomain>.workers.dev`. A solo POV league gets a second
+Worker with the same click, `telemetry-<profile>.<subdomain>.workers.dev`, for the
+[public Race Engineer desk](Race-Engineer#public-desk). Until version 2.0 the Worker was
+called `racecast-timing-<profile>`: after the next **Deploy** links use the new address, and
+the old Worker can be deleted in the Cloudflare dashboard.
+
 ![Control Center. Profile view: the Public timing host section with Check and Deploy](images/cc-profile-timing-host.png)
 
 With a host, both pages run side by side. The Home row and the desks show the link to

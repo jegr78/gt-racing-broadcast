@@ -15,16 +15,17 @@ import simulation
 
 PROTOCOL_V = 1
 LINK_ID_RE = re.compile(r"[A-Za-z0-9_-]{16,64}")
-SCRIPT_PREFIX = "racecast-timing-"
+TIMING, TELEMETRY = "timing", "telemetry"       # a league's two Workers, named <kind>-<profile>
+URL_KEYS = {TIMING: "TIMING_HOST_URL", TELEMETRY: "TELEMETRY_HOST_URL"}
 
 Settings = collections.namedtuple("Settings", "url key")
 
 
-def script_name(profile):
-    """The Worker script name for a league: lowercase, [a-z0-9-], at most 63 chars."""
+def script_name(profile, kind=TIMING):
+    """The name of a league's Worker of `kind`: lowercase, [a-z0-9-], at most 63 chars."""
     ascii_name = unicodedata.normalize("NFKD", profile).encode("ascii", "ignore").decode()
     slug = re.sub(r"[^a-z0-9]+", "-", ascii_name.lower()).strip("-")
-    return SCRIPT_PREFIX + (slug[:47].rstrip("-") or "league")
+    return f"{kind}-" + (slug[:47].rstrip("-") or "league")
 
 
 def _host(host_url):
@@ -48,7 +49,7 @@ def viewer_url(host_url, link_id):
 
 
 def desk_publish_url(host_url, link_id):
-    """The room of the public Race Engineer desk (#1714) on the same host."""
+    """The room of the public Race Engineer desk (#1714), on the league's telemetry Worker."""
     return publish_url(host_url, link_id).replace("/t/", "/e/", 1)
 
 
@@ -105,8 +106,8 @@ def _parse_env(text):
     return out
 
 
-def read_settings(profile_env_path):
-    """Host URL and publish key from the league's profile.env, None unless both are set."""
+def read_settings(profile_env_path, kind=TIMING):
+    """URL and publish key of the league's Worker of `kind` from the league's profile.env, None unless both are set."""
     if not profile_env_path:
         return None
     try:
@@ -114,5 +115,5 @@ def read_settings(profile_env_path):
             env = _parse_env(fh.read())
     except OSError:
         return None
-    url, key = env.get("TIMING_HOST_URL", ""), env.get("TIMING_HOST_PUBLISH_KEY", "")
+    url, key = env.get(URL_KEYS[kind], ""), env.get("TIMING_HOST_PUBLISH_KEY", "")
     return Settings(url, key) if url and key else None
