@@ -97,6 +97,26 @@ def t_the_products_publisher_comes_back_after_a_drop():
         assert timing_host_sim.TimingHostSim().drop() == 0, "nothing to cut"
 
 
+def t_a_cut_ends_the_connection_even_when_shutdown_wakes_no_reader():
+    class Deaf:   # select on Windows does not report a local shutdown
+        def shutdown(self, _how):
+            pass
+
+    with timing_host_sim.TimingHostSim(key=KEY) as sim:
+        conn = _connect(sim)
+        _wait(lambda: sim.snapshot()["connected"] == 1, "the connection")
+        with sim.lock:
+            sim._open = dict.fromkeys(sim._open, Deaf())
+        assert sim.drop() == 1
+        try:
+            conn.recv_text(5)
+        except ConnectionError:
+            pass  # closed by the host
+        else:
+            raise AssertionError("the host must close a cut connection")
+        assert sim.snapshot()["connected"] == 0
+
+
 def _bodies(sim, *items):
     sim.bodies = [{"time": t, "connection": 1, "data": d} for t, d in items]
 

@@ -94,6 +94,7 @@ class TimingHostSim(loopback_http.LoopbackServer):
         """Cut the open publisher connections, as a lost network does; returns how many."""
         with self.lock:
             socks = list(self._open.values())
+            self._open.clear()              # ends the read loops: on Windows a shutdown wakes no select
         for sock in socks:
             try:
                 sock.shutdown(socket.SHUT_RDWR)
@@ -158,7 +159,8 @@ class TimingHostSim(loopback_http.LoopbackServer):
 
     def _read_frames(self, sock, link, number):
         buf = b""
-        while not self._stopping.is_set():
+        me = threading.current_thread()
+        while me in self._open and not self._stopping.is_set():
             parsed = obs_ws.decode_frame(buf)
             if parsed is None:
                 if len(buf) > MAX_FRAME:
