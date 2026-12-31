@@ -386,8 +386,25 @@ def _box_call(usable, left, finish, limits):
     return 'this' if after < limits['fuel_urgent_laps'] else 'next' if after < limits['fuel_warning_laps'] else None
 
 
+def _time_left(snapshot, setup, entered_left_s=None):
+    """Seconds left of a race on time. The minutes are its whole length when racecast saw it from
+    lap 1, else `entered_left_s` counts. None while the lap just closed still waits for its time."""
+    current = snapshot.get('current') or {}
+    minutes, lap = number(setup.get('duration_min'), True), number(current.get('lap'), True)
+    if minutes is None or lap is None:
+        return None
+    first = next((r['lap'] for r in snapshot.get('laps') or [] if r.get('session_id') == snapshot.get('session_id')
+                  and not r.get('non_race') and number(r.get('lap'), True) is not None), lap)
+    if first > 1:
+        return entered_left_s
+    rows, elapsed = _race_rows(snapshot) or [], number(current.get('elapsed_s'))
+    if elapsed is None or len(rows) != lap - 1 or not current.get('observed_from_line'):
+        return None
+    return minutes*60 - elapsed - sum(r['time_s'] for r in rows)
+
+
 def _finish(snapshot, setup, left, consumption, usable, rows, race_left_s=None):
-    """`race_left_s`: what is left of a race on time racecast did not see from its first lap."""
+    """`race_left_s`: what is left of a race on time (`_time_left`)."""
     current = snapshot.get('current') or {}
     lap = current.get('lap')
     result = dict(finish='unknown', remaining_race_laps=None, finish_assumption=None, estimated_to_go=None)
@@ -402,10 +419,7 @@ def _finish(snapshot, setup, left, consumption, usable, rows, race_left_s=None):
         remaining = max(0, total - lap + left)
         estimated, assumption = False, 'progress estimated from completed comparable lap lengths'
     elif number(setup.get('duration_min'), True) is not None:
-        all_rows = _race_rows(snapshot)
         elapsed = number(current.get('elapsed_s'))
-        if all_rows and len(all_rows) == lap - 1 and elapsed is not None:
-            race_left_s = setup['duration_min'] * 60 - elapsed - sum(r['time_s'] for r in all_rows)
         # Right after a tyre change no lap compares yet: the pace before it stands in.
         times = [r['time_s'] for r in rows if number(r.get('time_s'), True) is not None] or [
             r['time_s'] for r in snapshot.get('laps') or []
@@ -526,6 +540,7 @@ def assess(snapshot, session=None, limits=None, dismissed_stops=(), start_span_s
     physical = number(fuel / consumption) if fuel is not None and consumption else None
     usable = number(max(0, fuel - reserve) / consumption) if fuel is not None and consumption else None
     left = _lap_left(snapshot, rows)
+    race_left_s = _time_left(snapshot, race_setup, race_left_s) if live else None
     finish = _finish(snapshot, race_setup, left, consumption, usable, rows, race_left_s)
     box = _box_call(usable, left, finish['finish'], limits)
     severity = {None: 'normal', 'now': 'urgent'}.get(box, 'warning')
@@ -630,7 +645,7 @@ def assess(snapshot, session=None, limits=None, dismissed_stops=(), start_span_s
                                    fuel_result, number(race_setup.get('duration_min'), True) is not None, limits)
     return dict(version=1, binding=binding(snapshot), live=live, fuel=fuel_result, pace=pace,
                 tyres=tyres, laps=lap_facts, uncertainties=uncertainty, limits=limits, latest_lap_id=lap['id'] if lap else None,
-                position=position, rank=_rank(snapshot, live) if position else None, race_laps=total, race_minutes=number(race_setup.get('duration_min'), True), race_finished=race_laps and completed >= total or timed == 'finished', race_finish_open=timed == 'open', race_final_ask=timed == 'ask', completed_laps=completed, before_line=before_line, start_kind=(snapshot.get('before_line') or {}).get('kind') if before_line else None,
+                position=position, rank=_rank(snapshot, live) if position else None, race_laps=total, race_minutes=number(race_setup.get('duration_min'), True), race_left_s=race_left_s if not skip else None, race_finished=race_laps and completed >= total or timed == 'finished', race_finish_open=timed == 'open', race_final_ask=timed == 'ask', completed_laps=completed, before_line=before_line, start_kind=(snapshot.get('before_line') or {}).get('kind') if before_line else None,
                 finish_text=_finish_text(position, best['time_s'] if best else None),
                 lap_text=_lap_text(lap, usable, fastest, position, _to_go(total, completed, True) if race_laps else timed_go, total,
                                    mandatory['text'], box) if lap else None, session=kind, mandatory=mandatory,

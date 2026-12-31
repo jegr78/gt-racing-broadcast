@@ -209,6 +209,9 @@ GT7 rolled it to the line. Practice and qualifying show a position at counter 0 
 there the driver drives out of the pit lane, so they get no start report even with a race
 length declared. A rolling start shows in the pedal inputs, so a telemetry stream another
 tool opened without them gets a start report only from a standing grid.
+In a race on time the switch also calls the time left at every full hour and at 30, 15, 10 and
+5 minutes, for example `2 hours to go.` A call that falls into a pit stop follows after it, with
+the time left by then.
 A race on time gets `Starting P5, 60 minutes. Let's go!`. Its finish is the first line
 crossing more than 2 seconds after the time ran out, counted in the lap times since the start,
 because GT7 still grants another lap up to about there; the lap before it is called `final lap`.
