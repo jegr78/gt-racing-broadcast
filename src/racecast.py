@@ -5992,7 +5992,7 @@ def _timing_host_kinds(desk=None):
     """The Workers the league needs: the public timing's, and for solo POV the desk's (#1714)."""
     import timing_host
     has_desk = _profile_has_telemetry() if desk is None else desk
-    return (timing_host.TIMING, timing_host.TELEMETRY) if has_desk else (timing_host.TIMING,)
+    return [timing_host.TIMING] + ([timing_host.TELEMETRY] if has_desk else [])
 
 
 def timing_host_status_data(status_fn=None, env=None, desk=None):

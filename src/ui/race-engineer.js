@@ -71,5 +71,5 @@
   el('public-desk-new').onclick=()=>desk({new:true});
   el('public-desk-copy').onclick=()=>navigator.clipboard.writeText(el('public-desk-url').value);
   setInterval(()=>{ if (document.visibilityState==='visible' && !el('public-desk').hidden) desk(); },5000);
-  window.RacecastEngineer={reset,settings:()=>{request();desk();}};reset(tmState.profile);
+  window.RacecastEngineer={reset,settings:()=>{desk();return request();}};reset(tmState.profile);
 })();

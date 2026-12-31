@@ -114,16 +114,19 @@ async def verify(pw,fixture,ui,console,shots=False):
     # A delayed producer response cannot restore the previous profile's grants.
     await page.evaluate('() => showView("telemetry")')
     await page.wait_for_function('() => !document.getElementById("engineer-save").disabled')
-    captured=asyncio.Event();release=asyncio.Event()
+    captured=asyncio.Event();release=asyncio.Event();answers=[]
     async def delayed(route):
+        answers.append(asyncio.Event());answered=answers[-1]
         response=await route.fetch();data=await response.json();captured.set();await release.wait()
-        await route.fulfill(json=data)
+        await route.fulfill(json=data);answered.set()
         return None
     await page.route('**/api/engineer?*',delayed)
     pending=asyncio.create_task(page.evaluate('() => RacecastEngineer.settings()'))
     await captured.wait();await page.evaluate('() => useProfile("other")')
     await page.wait_for_function('() => tmState.profile==="other"')
-    release.set();assert await pending is None;await page.unroute_all(behavior='wait')
+    release.set();assert await pending is None
+    for answered in answers:await answered.wait()       # the new profile's own request passes here too
+    await page.unroute_all(behavior='wait')
     assert await page.locator('#engineer-grants li').count()==0
     await page.evaluate('() => useProfile("profile")')
     await page.wait_for_function('() => tmState.profile==="profile"')
