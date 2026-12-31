@@ -115,7 +115,7 @@ TELEMETRY_RECORD=
   signed `racecast links` are the only entry path. Setup: [Console & cockpit setup](Console-Setup).
 - **`DISCORD_WEBHOOK_URL`** *(optional)*, a Discord **channel webhook** (not the OAuth app).
   When set, the relay posts commentator stream-link submissions and health alerts to that
-  channel; when absent those notifications are simply no-ops. Setup:
+  channel while an event runs (`event start` or `event takeover` to `event stop`); when absent those notifications are simply no-ops. Setup:
   [Console & cockpit setup](Console-Setup).
 - **`DISCORD_VOICE_URL`** *(optional)*, the link of the league's Discord voice channel that
   `racecast discord join` joins. A `Discord Voice` column in the Sheet's Configuration tab

@@ -44,7 +44,7 @@ class Clock:
 
 def _relay_post(url, payload):
     """The relay's own best-effort Discord POST, `Relay._discord_post`."""
-    m.Relay._discord_post(types.SimpleNamespace(discord_webhook_url=url), payload, "test")
+    m.Relay._discord_post(types.SimpleNamespace(discord_webhook_url=url, _discord_open=lambda: True), payload, "test")
 
 
 def _post_json(url, payload):

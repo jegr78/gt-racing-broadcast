@@ -2,7 +2,7 @@
 """Stdlib unit checks for live-failure-visibility: cookie_health, resolve_hls
 error propagation, Feed phases, Relay.status() contract.
 Run: python3 tests/test_health.py"""
-import importlib.util, logging, os, tempfile, time
+import contextlib, importlib.util, inspect, io, json, logging, os, tempfile, time
 
 # resolve_hls/probe_manifest take a logger, not a path. A plain logging.Logger with no
 # handlers is the stand-in: its calls are no-ops without a handler.
@@ -1000,6 +1000,7 @@ def t_send_health_webhook_sets_user_agent():
     with tempfile.TemporaryDirectory() as td:
         r = _mk_relay(td, ["https://youtu.be/a"])
         r.discord_webhook_url = "https://discord.test/api/webhooks/1/abc"
+        r.event_running = lambda: True
         captured = {}
 
         class _Resp:
@@ -1723,6 +1724,96 @@ def t_health_reads_each_feeds_own_reserve():
     bare = types.SimpleNamespace(fanout_server=None)
     assert m.Relay._prebuffer_of(stub, local) == 0.5
     assert m.Relay._prebuffer_of(stub, bare) == 3.0
+
+
+def _posting_relay(td, running):
+    """A relay with a webhook; `running` is {"on": bool}, whether an event runs."""
+    r = _mk_relay(td, ["https://youtu.be/a"])
+    r.discord_webhook_url = "https://discord.test/api/webhooks/1/abc"
+    r.event_running = lambda: running["on"]
+    return r
+
+
+@contextlib.contextmanager
+def _captured_posts():
+    sent, orig = [], m.urlopen
+
+    def fake(req, timeout=None):
+        sent.append(json.loads(req.data))
+        return io.BytesIO(b"")
+
+    m.urlopen = fake
+    try:
+        yield sent
+    finally:
+        m.urlopen = orig
+
+
+def t_no_discord_post_without_a_running_event():
+    running = {"on": False}
+    with tempfile.TemporaryDirectory() as td, _captured_posts() as sent:
+        r = _posting_relay(td, running)
+        r._discord_post({"content": "x"}, "auto-failover")
+        r._send_health_webhook("red", ["Feed A down"], None)
+        r._on_stream_transition("started", 1000)
+        assert sent == [], "without an event nothing reaches Discord"
+        running["on"] = True
+        r._discord_post({"content": "x"}, "auto-failover")
+        assert len(sent) == 1, "a running event posts"
+        running["on"] = False
+        r._discord_post({"content": "x"}, "auto-failover")
+        assert len(sent) == 1, "event stop ends the posts of a relay that keeps running"
+
+
+def t_a_relay_without_an_event_check_posts_nothing():
+    with tempfile.TemporaryDirectory() as td, _captured_posts() as sent:
+        r = _mk_relay(td, ["https://youtu.be/a"])
+        r.discord_webhook_url = "https://discord.test/api/webhooks/1/abc"
+        r._discord_post({"content": "x"}, "test")
+        assert sent == []
+
+
+def t_event_start_reports_the_health_of_that_event():
+    running, level = {"on": False}, {"now": "red"}
+    with tempfile.TemporaryDirectory() as td, _captured_posts() as sent:
+        r = _posting_relay(td, running)
+        for name in ("_maybe_probe_obs", "_sample_connectivity", "_sample_inbound_gaps",
+                     "_sample_consumer_backlogs", "_backlog_shed_tick", "record_health_sample",
+                     "_record_render_counts", "_record_consumer_overflows"):
+            setattr(r, name, lambda *a: None)
+        r._refresh_health = lambda now: {"notify_level": level["now"]}
+        r._heartbeat_tick(1)
+        assert sent == []
+        level["now"], running["on"] = "green", True
+        r._heartbeat_tick(2)
+        assert sent == [], "a recovery from before the event is not announced in it"
+        level["now"] = "red"
+        r._heartbeat_tick(3)
+        assert len(sent) == 1
+        running["on"] = False
+        r._heartbeat_tick(4)
+        running["on"] = True
+        r._heartbeat_tick(5)
+        assert len(sent) == 2, "a fault still there at the next event start is announced again"
+
+
+def t_the_event_check_is_wired_before_the_relay_starts():
+    src = inspect.getsource(m.main)
+    assert src.index("relay.event_running = ") < src.index("relay.start()"), \
+        "the first heartbeat of a running event must already see that event"
+
+
+def t_the_log_says_once_that_posts_are_off():
+    with tempfile.TemporaryDirectory() as td, _captured_posts():
+        r = _posting_relay(td, {"on": False})
+        lines, orig = [], m.LOG.info
+        m.LOG.info = lambda msg, *a: lines.append(msg % a if a else msg)
+        try:
+            for _ in range(3):
+                r._discord_open()
+        finally:
+            m.LOG.info = orig
+        assert len([x for x in lines if "no event is running" in x]) == 1, lines
 
 
 if __name__ == "__main__":

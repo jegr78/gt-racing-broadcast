@@ -179,8 +179,8 @@ start/stop up against the metrics.
 | **Stream start** | OBS started streaming to the broadcast platform. |
 | **Stream stop** | OBS stopped streaming (the broadcast went off air). |
 
-The same three events are also pushed to the league's **Discord** webhook (if
-configured): a takeover and an unplanned stream stop carry an `@here` ping; a stream start is a
+While an event runs, the same three events are also pushed to the league's **Discord**
+webhook (if configured): a takeover and an unplanned stream stop carry an `@here` ping; a stream start is a
 quiet informational post. Every post footer names the producer, so the crew can see at
 a glance which host raised it. Events ride along with the health history on
 [producer handover](#export-import-and-producer-handover), so the incoming producer's

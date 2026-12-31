@@ -214,7 +214,7 @@ def t_payloads_carry_event_title():
 
 def _client(secret=SECRET, rows=None, live_idx=0,
             submission_path=None, audit_path=None, setup_ctl="default",
-            webhook=None):
+            webhook=None, event=True):
     """make_handler over a real server, wired with a submission store + a
     recording setup_ctl stub. Returns (server, get, post, calls)."""
     import threading as _t
@@ -243,7 +243,12 @@ def _client(secret=SECRET, rows=None, live_idx=0,
             self.mode = "race"
             self.feeds = {"A": _Feed(live_idx), "B": _Feed(live_idx + 1)}
             self.discord_webhook_url = webhook
+            self.event_running = lambda: event
+            self._event_was_running = None
             self._desync = {"active": False}   # mirrors Relay.__init__ (#494)
+
+        _discord_open = m.Relay._discord_open
+        _discord_post = m.Relay._discord_post
 
         def live_feed(self):
             return "A"
@@ -562,6 +567,23 @@ def t_submissions_list_is_not_under_cockpit_prefix():
             assert code == 200, code
             assert json.loads(body)["pending"] == []
         finally:
+            srv.shutdown()
+
+
+def t_submission_without_a_running_event_posts_nothing():
+    with tempfile.TemporaryDirectory() as d:
+        p = os.path.join(d, "p.json")
+        hook_url, captured, hook_stop = _recording_webhook()
+        srv, _get, post, _c = _client(submission_path=p, webhook=hook_url, event=False)
+        try:
+            tok = ca.mint_token(SECRET, "alpha-racing")
+            post("/cockpit/submit", {"url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "stint": "S3"},
+                 cookie="rc_console=" + tok)
+            sid = cs.list_pending(p)[0]["id"]
+            assert post("/submissions/approve", {"id": sid})[0] == 200, "the link still works"
+            assert captured == []
+        finally:
+            hook_stop()
             srv.shutdown()
 
 

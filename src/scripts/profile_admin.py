@@ -251,7 +251,7 @@ def _solo_profile_env_text(display, template):
         "EVENT_TITLE=\n"
         "\n"
         "# OPTIONAL: a Discord channel webhook. When set, the relay posts live\n"
-        "# broadcast-health alerts there (each @here-pings the channel) and\n"
+        "# broadcast-health alerts there while an event runs (each @here-pings the channel) and\n"
         "# `event stop` sends the post-event report. Blank = no Discord push.\n"
         "DISCORD_WEBHOOK_URL=\n"
         "\n"

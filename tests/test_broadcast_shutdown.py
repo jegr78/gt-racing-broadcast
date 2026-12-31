@@ -37,6 +37,7 @@ def _event(*, qualifying=False, count=1):
         relay._stream_active_prev = True
         relay._stream_started_ts = 1000
         relay._notified_level = "green"
+        relay.event_running = lambda: True
         for name in ("_maybe_probe_obs", "_sample_connectivity", "_sample_inbound_gaps",
                      "_sample_consumer_backlogs", "_backlog_shed_tick", "_maybe_auto_failover",
                      "_record_render_counts", "_record_consumer_overflows"):

@@ -28,6 +28,7 @@ MAX_CODE = 1024
 NAME = re.compile(r"[A-Za-z0-9 _.\-]{1,24}\Z")   # short and plain enough for the tower and the desks
 KNOWN_NAME = re.compile(r"[A-Za-z0-9 _.\-]{1,32}\Z")   # names registered before the 24 character cap
 MAX_ENTRY = 120
+EVENT_MAX_AGE_S = 36 * 3600   # an event nobody stopped counts as over
 
 
 def path_in(runtime_dir):
@@ -70,6 +71,14 @@ def clear(path):
         atomic_replace.retry_windows_file_operation(lambda: os.remove(path))
     except FileNotFoundError:
         pass  # no invite: nothing to revoke
+
+
+def event_running(invite, now):
+    """Whether `invite` marks an event running at `now`: started or taken over, not
+    stopped, and younger than EVENT_MAX_AGE_S. Pure."""
+    created = (invite or {}).get("created")
+    return (isinstance(created, (int, float)) and not isinstance(created, bool)
+            and 0 <= now - created < EVENT_MAX_AGE_S)
 
 
 class Cache:

@@ -126,6 +126,21 @@ def t_a_name_registered_before_the_cap_still_verifies():
     assert reg is not None and reg["name"] == "Alexander Fitzgerald-Smith", "a code issued with 32 characters stays valid"
 
 
+def t_event_runs_from_start_to_stop():
+    now = 1_795_000_000.0
+    with tempfile.TemporaryDirectory() as td:
+        path = di.path_in(td)
+        assert di.event_running(di.current(path), now) is False, "no invite: no event"
+        di.create(path, now=now)
+        assert di.event_running(di.current(path), now + 24 * 3600) is True, "a 24 h race stays running"
+        assert di.event_running(di.current(path), now + di.EVENT_MAX_AGE_S) is False, \
+            "an event nobody stopped ends by age"
+        assert di.event_running(di.current(path), now - 3600) is False, "a start in the future is no event"
+        di.clear(path)
+        assert di.event_running(di.current(path), now + 1) is False, "event stop clears the invite"
+    assert di.event_running({"id": "x", "created": None, "key": "y"}, now) is False
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):
