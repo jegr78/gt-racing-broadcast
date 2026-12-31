@@ -12387,6 +12387,7 @@ def run_ui(rest, fail=sys.exit, open_browser=True, destination="/"):
         "event_track_read": event_track_read_data,
         "event_invite": event_invite_data,
         "event_timing": event_timing_data,
+        "event_desk": event_desk_data,
         "event_race_read": event_race_read_data,
         "event_race_write": event_race_write_data,
         "event_track_write": event_track_write_data,

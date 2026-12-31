@@ -436,13 +436,16 @@ def line_problem(note, track, record):
     return f"{finding}; run `racecast gt7-data update` in the main checkout first" if finding else None
 
 
-def make_home(home, src=SRC, profile=None, track=None, host=None, name=PROFILE, telemetry=True, flag_images=False):
+def make_home(home, src=SRC, profile=None, track=None, host=None, name=PROFILE, telemetry=True, flag_images=False,
+              public_desk=False):
     """A throwaway app home: src/, profiles/<name>, an empty YouTube cookie jar, one
     placeholder graphic and, for `track` (id, length), that layout's line: the `host`
     runtime's downloaded one when it fits (`drive.write_track_data`), else a simulated lap."""
     shutil.copytree(src, os.path.join(home, "src"), ignore=shutil.ignore_patterns("__pycache__"))
     shutil.copytree(profile or PROFILES[name].directory, os.path.join(home, "profiles", name))
     lines = [] if telemetry else ["DRIVER_TELEMETRY=off\n"]   # the last line of a key counts
+    if public_desk:
+        lines.append("RACE_ENGINEER_PUBLIC=on\n")
     if name != PROFILE:
         lines.append("SIMULATION=1\n")   # the relay's simulation mode takes demo or a profile marked so
     if lines:
@@ -731,6 +734,7 @@ class Stack:
         track = event_track(self.scn.event)
         racecast = make_home(os.path.join(self.work, "app"), track=track, host=host_runtimes(), name=self.profile,
                              telemetry=self.scn.event.get("driver_telemetry", True),
+                             public_desk=self.scn.event.get("public_desk", False),
                              flag_images=self.scn.event.get("flag_images", False))
         add_event_css(app_profile(os.path.join(self.work, "app"), self.profile), self.scn.event)
         place_league_widgets(app_profile(os.path.join(self.work, "app"), self.profile),

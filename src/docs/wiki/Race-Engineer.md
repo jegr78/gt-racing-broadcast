@@ -203,6 +203,41 @@ download full recordings, invoke AI or change broadcast controls. Use existing
 **Crew chat** and your team's voice channel for feedback. No driver-message channel,
 shared Engineer notes, video monitor or extra driver ingestion is added.
 
+## Public desk
+
+A league can open this desk to anyone with a link, without a login. It is off by default
+and runs only on the league's [timing host](Race-Timing#hosted-live-timing-optional), a
+Cloudflare Worker on the free plan. The relay sends the data there once, and Cloudflare
+serves every guest, so the number of guests changes nothing for the streaming PC. Without a
+timing host there is no public desk, and it has no Funnel page to fall back to.
+
+1. Set up the timing host once, or run `racecast timing-host deploy` again after an update.
+2. Turn on **Telemetry → Race Engineer access → Open the desk to the public** in the Control
+   Center, or run `racecast event public-desk on`. Both set `RACE_ENGINEER_PUBLIC=on` in the
+   league profile.
+3. **Start event** creates the link, **Stop event** ends it. **New link** or
+   `racecast event public-desk --new` replaces it, and the old one stops working.
+
+Guests see the live values, the input trace, the shift points, the track map, a still of
+the OBS program every five seconds, the running lap and up to 60 completed laps. Every lap
+is compared with the engineer's pin, or with the best lap while nothing is pinned. Guests
+choose the lap, the chart channel and the zoom, but not the reference lap.
+
+**The public desk is live.** Fuel, tyres, compound and lap comparisons show before the
+stream does, so opponents can read them too.
+
+Guests never see the Crew chat, notes, shared reference recordings or the name of the person
+who pinned a lap, and the page has no way to send anything. A guest's connection that sends
+data is closed.
+
+The relay holds the desk to 300 kbit/s of upload and leaves out the OBS still first when that
+gets tight. A measured race on a 6 km track needed about 125 kbit/s, the same with one guest
+and with 500. Without a guest it sends far less.
+
+Each guest costs two requests of the free plan's 100,000 a day, plus two for every completed
+lap they open. If the league also hosts the public timing on the same account, both share
+the plan's daily limits.
+
 ## Smaller screens
 
 Desktop and tablet place the charts beside the map. Smartphone stacks them while

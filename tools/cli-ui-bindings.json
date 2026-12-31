@@ -39,6 +39,10 @@
     "handler": "fetchEventInvite",
     "surface": "ui/control-center.html"
   },
+  "event public-desk": {
+    "handler": "desk",
+    "surface": "ui/race-engineer.js"
+  },
   "event timing": {
     "handler": "fetchEventTiming",
     "surface": "ui/control-center.html"

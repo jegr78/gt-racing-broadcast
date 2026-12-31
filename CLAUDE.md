@@ -293,6 +293,11 @@ Security boundaries that apply everywhere:
   block) and the roster's brand logos to the league's own
   Cloudflare Worker over an authenticated WebSocket. Nothing new is funnelled, and the
   host never reaches back into the relay.
+- The public Race Engineer desk (#1714, solo POV, `RACE_ENGINEER_PUBLIC`, off by default)
+  uses the same host and is the one public view without a delay: `public_desk.Feed` sends an
+  allowlist of the Engineer desk's data (no crew chat, notes, shared recordings or the name
+  behind the pin) under the event's own link. This machine serves no guest: `/console/race-engineer`
+  still asks for the role, and there is no Funnel fallback.
 - The optional league service (#1252, `src/scripts/league_service.py`) is the second
   outbound path and the first that carries the undelayed standings off the machine: the
   live-state allowlist (`league_service.live_state`, no fuel, compound or stream URL; of
