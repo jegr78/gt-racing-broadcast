@@ -35,6 +35,8 @@ NESTED = {
     "dash": ("speed_mps", "gear", "rpm", "throttle", "brake", "lap_clock_s", "predicted_s", "best_s",
              "delta_s", "delta_trend", "ref_id", "ref_s", "tyre_now", "tyre_bands"),
 }
+FAST_DASH = ("speed_mps", "gear", "rpm", "throttle", "brake", "lap_clock_s", "predicted_s", "delta_s", "delta_trend")
+FAST_INSTRUMENTS = ("position", "steer_rad")
 DASH_REFERENCE = ("predicted_s", "best_s", "delta_s", "delta_trend", "ref_id", "ref_s")
 FUEL = ("level", "per_lap", "laps_left", "time_left_s")
 SESSION = ("id", "car_id", "car", "track_id", "track", "laps")
@@ -165,6 +167,18 @@ class Feed:
         data = {"snap": public_snapshot(self._without_private(full)), "trace": self._service.trace(since)}
         return QUIET if self._replaying() else _rounded(data)
 
+    def fast(self, since=None):
+        """What moves between two `live` readings, or None during a replay."""
+        snap = self._live.snapshot(compact=True)
+        pin = self._without_private(snap)["pin"]
+        current = snap.get("current")
+        dash = self._service.dash(current, pin["lap_id"], self._refuse) if pin else self._service.dash(current)
+        shown = self._without_private(dict(snap, dash=dash))["dash"]
+        data = {"dash": shown and project(shown, FAST_DASH),
+                "instruments": project(self._live.instruments_now(), FAST_INSTRUMENTS),
+                "trace": self._service.trace(since)}
+        return None if self._replaying() else _rounded(data)
+
     def _replaying(self):
         return bool((self._live.snapshot(compact=True).get("replay") or {}).get("active"))
 
@@ -242,6 +256,15 @@ class Feed:
             out.update({f"run.{part}{i}": item for i, item in enumerate(sections)})
             doc[part] = {"parts": [item.v for item in sections], "tail": points[len(sections) * CHUNK_ROWS:]}
         return {**out, "run": encode(doc, True)}
+
+    def running(self):
+        """The running lap's items alone, for the readings between two `items`."""
+        if self._replaying():
+            return {}
+        snap = self._without_private(self._live.snapshot(compact=True))
+        private = self._live.laps_begun_before(self._since_fn())
+        return self._running([r for r in self._live.history()["laps"]
+                              if r.get("state") == "confirmed" and r["id"] not in private], snap)
 
     def _track_outline(self, snap):
         """The downloaded racing line, for the map before the first complete lap."""

@@ -233,6 +233,9 @@ Guests never see the OBS program, the Crew chat, notes, shared reference recordi
 who pinned a lap, and the page has no way to send anything. A guest's connection that sends
 data is closed.
 
+Speed, gear, inputs, delta and the car on the map move five times a second, the running
+lap's charts follow every one to two seconds.
+
 The relay holds the desk to 300 kbit/s of upload. A measured race on a 6 km track needed about 70 kbit/s, the same with one guest
 and with 500. Without a guest it sends far less.
 

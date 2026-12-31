@@ -584,6 +584,21 @@ Deno.test("a race of a thousand laps fits into the room", async () => {
   for (const key of ["lap.0", "cmp.999"]) eq((await worker.fetch(req(`/e/${LINK}/d/${key}`), env)).status, 200, key);
 });
 
+Deno.test("fast values reach the guests and are never kept", async () => {
+  const env = makeEnv();
+  const { room, ws } = await deskPublisher(env);
+  const fast = JSON.stringify({ t: "fast", dash: { gear: 4 } });
+  await publish(room, ws, live(1));
+  const g = await guest(env);
+  const acks = ws.sent.length;
+  await publish(room, ws, fast);
+  eq(g.sent.at(-1), JSON.parse(fast), "passed on");
+  eq(ws.sent.length, acks, "without an answer");
+  await publish(room, ws, JSON.stringify({ t: "fast", pad: "x".repeat(20000) }));
+  eq(g.sent.at(-1), JSON.parse(fast), "an oversized one is dropped");
+  assert(!(await guest(env)).sent.some((m) => m.t === "fast"), "who joins gets the live values instead");
+});
+
 Deno.test("a room that lost its memory still names and serves what it stored", async () => {
   const env = makeEnv();
   const { room, ws } = await deskPublisher(env);

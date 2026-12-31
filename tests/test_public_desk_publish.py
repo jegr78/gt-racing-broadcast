@@ -47,6 +47,13 @@ class _Feed:
         self.since.append(since)
         return {"snap": {"pad": self.pad}, "trace": {"samples": [{"t": (since or 0) + 1}]}}
 
+    def fast(self, since):
+        self.since.append(since)
+        return {"dash": {"gear": 4}, "trace": {"samples": [{"t": (since or 0) + 1}]}}
+
+    def running(self):
+        return {k: i for k, i in self.items({}).items() if k.startswith("run")}
+
     def items(self, held):
         return {k: pd.Item(json.dumps(v)[:40], v if isinstance(v, str) else "z", True) for k, v in self.data.items()}
 
@@ -100,14 +107,15 @@ def t_a_reconnect_sends_only_what_the_room_lacks():
     assert r.sent("drop")[0]["keys"] == ["old"]
 
 
-def t_live_values_flow_twice_a_second_only_while_someone_watches():
+def t_live_values_flow_five_times_a_second_only_while_someone_watches():
     r = _Rig(viewers=3)
     r.run(10)
-    assert 18 <= len(r.sent("live")) <= 21, len(r.sent("live"))
+    assert 9 <= len(r.sent("live")) <= 12, len(r.sent("live"))
+    assert 47 <= len(r.sent("live")) + len(r.sent("fast")) <= 53, len(r.sent("fast"))
     assert r.feed.since[1] == 1, "each frame carries only the input samples since the last"
     r = _Rig(viewers=0)
     r.run(30)
-    assert len(r.sent("live")) <= 8, "without guests only a sign of life"
+    assert len(r.sent("live")) <= 8 and not r.sent("fast"), "without guests only a sign of life"
 
 
 def t_the_upload_never_passes_the_budget():
@@ -122,7 +130,7 @@ def t_the_upload_never_passes_the_budget():
         assert used <= 10 * pp.BUDGET_BYTES_S + pp.BURST_BYTES + 40000, (at, used)
     total = sum(n for _t, n, _d in frames)
     assert total <= 120 * pp.BUDGET_BYTES_S + pp.BURST_BYTES, total
-    assert len(r.sent("live")) > 200, "the live values keep their pace beside a large backlog"
+    assert len(r.sent("live")) + len(r.sent("fast")) > 500, "the live values keep their pace beside a large backlog"
     assert len(r.sent("put")) == 60
 
 
@@ -140,8 +148,8 @@ def t_a_long_lap_goes_out_while_guests_watch():
     r.run(20)
     assert [p["key"] for p in r.sent("put")][-1] == "lap.long", "a lap larger than the burst never waits forever"
     r.run(10)
-    at = [t for t, _n, d in r.rooms[0].frames if d["t"] == "live"]
-    assert max(b - a for a, b in zip(at, at[1:], strict=False)) <= 1, "the live values keep flowing meanwhile"
+    at = [t for t, _n, d in r.rooms[0].frames if d["t"] in ("live", "fast")][5:]
+    assert max(b - a for a, b in zip(at, at[1:], strict=False)) <= 0.3, "the live values keep flowing meanwhile"
 
 
 def t_a_new_link_never_stalls_the_running_lap():

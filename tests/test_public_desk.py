@@ -69,6 +69,17 @@ def _keys(value, out=None):
     return out
 
 
+def t_the_moving_values_are_a_small_part_of_the_live_ones():
+    with _Rig() as r:
+        r.service.dash = lambda *a: dict.fromkeys((*pd.NESTED["dash"], "new_field"), SECRET)
+        fast = r.feed.fast()
+        assert set(fast) == {"dash", "instruments", "trace"} and set(fast["dash"]) == set(pd.FAST_DASH)
+        assert set(fast["instruments"]) == set(pd.FAST_INSTRUMENTS) and fast["instruments"]["position"]
+        items = r.settle()
+        run = r.feed.running()
+        assert run and {k: i.v for k, i in run.items()} == {k: i.v for k, i in items.items() if k.startswith("run")}
+
+
 def t_the_switch_is_off_until_the_league_sets_it():
     with tempfile.TemporaryDirectory() as d:
         env = os.path.join(d, "profile.env")
@@ -196,6 +207,9 @@ def t_laps_begun_before_the_event_stay_private():
         assert snap["pin"] is None and snap["best_s"] is None and snap["theoretical_s"] is None, "nor their times"
         real = r.service.snapshot
         r.service.snapshot = lambda *a: dict(real(*a), dash=dict.fromkeys(pd.NESTED["dash"], 7))
+        r.service.dash = lambda *a: dict.fromkeys(pd.NESTED["dash"], 7)
+        moving = r.feed.fast()["dash"]
+        assert moving["gear"] == 7 and moving["delta_s"] is None and moving["predicted_s"] is None, moving
         dash = r.feed.live()["snap"]["dash"]
         assert {k for k in pd.NESTED["dash"] if dash[k] is None} == set(pd.DASH_REFERENCE), dash
         r.feed = pd.Feed(r.service, lambda: None)
@@ -212,6 +226,7 @@ def t_a_replayed_recording_never_reaches_a_guest():
         r.store._source_replay = {"active": True, "label": SECRET, "speed": 1.0}
         assert r.store.flush()
         assert r.feed.live() == pd.QUIET and r.feed.items({}) == {}
+        assert r.feed.fast() is None and r.feed.running() == {}
 
 
 def t_the_running_lap_puts_together_again():

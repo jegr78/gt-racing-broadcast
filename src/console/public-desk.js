@@ -42,10 +42,20 @@
     samples.push(...m.data.trace.samples);
     if (samples.length > 600) samples = samples.slice(-300);
     live = snap; liveAt = performance.now() - age * 1000;
+    guest.changed?.();
+  }
+
+  // The moving values between two live readings.
+  function onFast(m) {
+    if (!live) return;
+    samples.push(...m.trace.samples);
+    live = {...live, dash: live.dash && m.dash ? {...live.dash, ...m.dash} : live.dash, instruments: {...live.instruments, ...m.instruments}};
+    guest.changed?.();
   }
 
   function onMessage(m) {
     if (m.t === 'live') onLive(m);
+    else if (m.t === 'fast') onFast(m);
     else if (m.t === 'put') return put(m);
     else if (m.t === 'drop') { for (const k of m.keys) items.delete(k); }
     else if (m.t === 'end') guest.ended = 'This desk link has ended.';
@@ -107,6 +117,8 @@
 
   const guest = window.DeskGuest = {
     ended: '',
+    changed: null,              // the page redraws its moving values
+    values: () => live,
     async request(route, query) { return routes[route.split('/').pop()](query); },
     // [lap id, 'pinned' | 'best'] the relay compares lap `b` with.
     reference(b) {

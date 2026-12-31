@@ -1280,6 +1280,10 @@ class Store:
             )
         return result
 
+    def instruments_now(self):
+        """The newest packet's instruments, ahead of the next publication."""
+        return dict(self._values)
+
     def laps_begun_before(self, wall):
         """{lap id: session id} of the laps begun before `wall`, the running one included;
         every lap when `wall` is no time."""

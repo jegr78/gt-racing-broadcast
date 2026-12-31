@@ -8,9 +8,12 @@ import timing_publish
 
 BUDGET_BYTES_S = 37500           # 300 kbit/s for everything together
 BURST_BYTES = 2 * BUDGET_BYTES_S
-LIVE_S = 0.5
+FAST_S = 0.2                     # the moving values while someone watches
+LIVE_S = 1.0                     # all live values
 IDLE_S = 5.0                     # without a guest only a sign of life
+RUN_S = 1.5                      # the running lap
 ITEMS_S = 3.0
+WAIT_S = 0.5
 MAX_ITEM_BYTES = 1024 * 1024     # Cloudflare's storage takes 2 MB per value
 FRAME_BYTES = 60                 # a frame's own header and its TLS record
 KEY_RE = re.compile(r"[a-z0-9.]{1,64}")
@@ -18,6 +21,10 @@ KEY_RE = re.compile(r"[a-z0-9.]{1,64}")
 
 def live_frame(seq, data):
     return json.dumps({"t": "live", "seq": seq, "data": data}, separators=(",", ":"))
+
+
+def fast_frame(data):
+    return json.dumps(dict(data, t="fast"), separators=(",", ":"))
 
 
 def put_frame(key, item):
@@ -80,7 +87,7 @@ class DeskPublisher(timing_publish.Publisher):
         self._held = None               # {key: version} in the room, None until it says so
         self._owed = {}
         self._since = None              # newest input sample sent
-        self._items_at = self._live_at = None
+        self._items_at = self._run_at = self._live_at = self._fast_at = None
 
     def _publish_url(self, link):
         return timing_host.desk_publish_url(self._settings.url, link)
@@ -97,7 +104,7 @@ class DeskPublisher(timing_publish.Publisher):
         return self._budget.fits(len(text) + FRAME_BYTES)
 
     def _due(self, at, every, now):
-        return at is None or now - at >= every
+        return at is None or now - at >= every - 0.01
 
     def _deliver(self, now):
         feed = self._feed_fn()
@@ -106,13 +113,20 @@ class DeskPublisher(timing_publish.Publisher):
         # A guest's page is empty without the live values: they go first.
         if self._due(self._live_at, LIVE_S if self._viewers else IDLE_S, now):
             self._send_live(feed, now)
-        if self._conn is None or self._held is None:
-            return LIVE_S
-        if self._due(self._items_at, ITEMS_S if self._viewers else IDLE_S, now):
-            self._items_at = now
-            self._plan(feed)
-        self._send_owed()
-        return LIVE_S
+        elif self._viewers and self._due(self._fast_at, FAST_S, now):
+            self._send_fast(feed, now)
+        if self._conn is not None and self._held is not None:
+            if self._due(self._items_at, ITEMS_S if self._viewers else IDLE_S, now):
+                self._items_at = self._run_at = now
+                self._plan(feed)
+            elif self._viewers and self._due(self._run_at, RUN_S, now):
+                self._run_at = now
+                self._plan_running(feed)
+            self._send_owed()
+        if not self._viewers or self._fast_at is None:
+            return WAIT_S
+        # Reading the host's answers waits as well, and what was sent took its time.
+        return max(0.01, self._fast_at + FAST_S - self._clock() - timing_publish.RECV_POLL_S)
 
     def _send_live(self, feed, now):
         try:
@@ -121,12 +135,32 @@ class DeskPublisher(timing_publish.Publisher):
             self._error(f"building the public desk failed: {e!r}")
             return
         text = live_frame(self._seq + 1, data)
-        self._live_at = now
+        self._live_at = self._fast_at = now
         if self._send(text):            # small, so it also goes out while a large lap is paid back
             self._seq += 1
             self._last_sent = now
             samples = data["trace"]["samples"]
             self._since = samples[-1]["t"] if samples else self._since
+
+    def _send_fast(self, feed, now):
+        self._fast_at = now
+        try:
+            data = feed.fast(self._since)
+        except Exception as e:  # noqa: BLE001  see _send_live
+            self._error(f"building the public desk failed: {e!r}")
+            return
+        if data is not None and self._send(fast_frame(data)):
+            samples = data["trace"]["samples"]
+            self._since = samples[-1]["t"] if samples else self._since
+
+    def _plan_running(self, feed):
+        try:
+            items = feed.running()
+        except Exception as e:  # noqa: BLE001  see _send_live
+            self._error(f"building the public desk failed: {e!r}")
+            return
+        new = {k: i for k, i in items.items() if self._held.get(k) != i.v and len(i.z) <= MAX_ITEM_BYTES}
+        self._owed = {**new, **{k: i for k, i in self._owed.items() if k not in items}}
 
     def _plan(self, feed):
         try:

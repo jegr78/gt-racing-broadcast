@@ -157,6 +157,8 @@ function instruments(snap){const v=snap.instruments||{},d=snap.dash||{},f=d.fuel
  $('source-state').textContent=snap.current?`${snap.current.track||(snap.track_recognition===false?`${NA} · track recognition data not loaded`:NA)} · ${snap.current.car||NA} · lap ${snap.current.lap} · lap in progress`:'Waiting for a lap';
  $('history-state').textContent=snap.replay?.active?'Replay pool. Live laps received during replay are absent here.':snap.replay?.live_gap?'Live laps driven during replay are absent from this pool. Recorded laps can be recovered from their recording; unrecorded laps are lost.':snap.history==='recording-backed'?'Recorded history available. Older lap details are loaded when selected.':'History is kept while the relay runs.';
 }
+if(GUEST)GUEST.changed=()=>{const now=GUEST.values(),snap=state.snapshot;if(!snap||state.stopped||!state.connected||now.generation!==state.generation)return;
+ state.snapshot={...snap,dash:now.dash,instruments:now.instruments};instruments(state.snapshot);renderMarker();};
 function age(){if(state.stopped||!state.snapshot)return;const r=state.snapshot.receipt||{},since=(performance.now()-state.received)/1000,packetAge=r.packet_age_s==null?null:r.packet_age_s+since;
  const disconnected=!state.connected||since>=5,stale=packetAge!=null&&packetAge>=5;
  const packets=state.snapshot.packets,lossy=!!packets?.lossy;

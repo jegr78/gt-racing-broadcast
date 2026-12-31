@@ -22,6 +22,7 @@ const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 // The desk's caps; the relay stays far below them (public_desk.py, public_desk_publish.py).
 const ITEM_KEY = /^[a-z0-9.]{1,64}$/;
 const ITEM_MAX_CHARS = 1024 * 1024;
+const FAST_MAX_CHARS = 16 * 1024;
 const MAX_ITEMS = 10000; // two per lap: no race reaches it
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 const RUNNING = "run"; // replaced every few seconds, so it is never stored
@@ -323,7 +324,9 @@ export class TimingRoom {
     }
     if (this.desk) {
       if (msg.t === "live") await this.onState(ws, message, msg);
-      else if (msg.t === "put") await this.onPut(msg);
+      else if (msg.t === "fast") {
+        if (this.phase === "live" && message.length <= FAST_MAX_CHARS) this.broadcast(message); // never kept
+      } else if (msg.t === "put") await this.onPut(msg);
       else if (msg.t === "drop") await this.onDrop(msg);
       else if (msg.t === "end") await this.end();
     } else if (msg.t === "state") {
