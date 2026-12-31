@@ -9,7 +9,6 @@ PRESETS = ('fuel', 'pace', 'tyres', 'status')
 DEFAULTS = dict(fuel_warning_laps=2.0, fuel_urgent_laps=1.0,
                 baseline_laps=3, recent_laps=3, pace_min_s=.5, pace_fraction=.005,
                 noise_multiplier=3.0)
-MAX_ROWS = 512
 MIN_PACE_LAPS = 3
 TO_GO_MARKS = (10, 5, 4, 3, 2, 1)
 # GT7 telemetry does not say which session runs; the driver declares it.
@@ -66,11 +65,11 @@ def _cohort(snapshot, service):
     rows = snapshot.get('laps') or []
     if current.get('after_service'):
         return []
-    service_lap = next((r.get('lap') for r in rows[-MAX_ROWS:] if r.get('id') == service.get('lap_id')), None)
+    service_lap = next((r.get('lap') for r in rows if r.get('id') == service.get('lap_id')), None)
     if service.get('lap_id') == current.get('id'):
         service_lap = current.get('lap')
     selected = []
-    for row in reversed(rows[-MAX_ROWS:]):
+    for row in reversed(rows):
         if row.get('session_id') != snapshot.get('session_id'):
             break
         if not _same_context(current, row) or any(not _same_context(old, row) for old in selected):
@@ -132,7 +131,7 @@ def _pace(rows, limits):
 def _latest_lap(snapshot):
     """The newest confirmed timed lap of this session, comparable or not: a lap update
     also reports the out lap, which never enters the pace comparison."""
-    for row in reversed((snapshot.get('laps') or [])[-MAX_ROWS:]):
+    for row in reversed((snapshot.get('laps') or [])):
         if row.get('session_id') != snapshot.get('session_id'):
             return None
         if row.get('state') == 'confirmed' and number(row.get('time_s'), True) is not None:
@@ -163,7 +162,7 @@ def _is_fastest(latest, snapshot):
     beat, and a lap outside the comparison (out lap, pit, cut) never counts."""
     if not _counts_for_fastest(latest):
         return False
-    times = [r['time_s'] for r in (snapshot.get('laps') or [])[-MAX_ROWS:]
+    times = [r['time_s'] for r in (snapshot.get('laps') or [])
              if r.get('session_id') == snapshot.get('session_id') and r.get('id') != latest.get('id') and _counts_for_fastest(r)]
     return bool(times) and latest['time_s'] < min(times)
 
@@ -184,20 +183,37 @@ COMPOUND_NAMES = dict(CH='comfort hard', CM='comfort medium', CS='comfort soft',
                       W='wet', D='dirt', S='snow')
 
 
+def _box_in(usable, fuel, limits):
+    """The lap to box in for fuel, counted from the running lap, by the same limit as `_box_call`."""
+    left = fuel.get('lap_left')
+    if fuel.get('box') == 'now':
+        return BOX_CALLS['now']
+    laps = max(0, math.floor(usable-(1 if left is None else left)-limits['fuel_urgent_laps'])+1)
+    return 'box in 1 lap' if laps == 1 else f'box in {laps} laps' if laps else BOX_CALLS['this']
+
+
 def _quick_answers(snapshot, live, position, total, completed, usable, consumption, compound, tyre_age, eligible, service,
-                   kind=None):
+                   kind=None, fuel=None, on_time=False, limits=DEFAULTS):
     """Fixed answers for frequent driver questions: no agent, so they come at once."""
     def sentence(text):
         return text[0].upper()+text[1:]+'.'
     answers = dict(position=f'{position}.' if position else 'Position is not available.')
     if kind in ('practice', 'qualifying'):
         answers['to_go'] = f'No race distance in {"practice" if kind == "practice" else "qualifying"}.'
-    elif total is None:
-        answers['to_go'] = 'Race length is not set.'
-    elif completed is not None and completed >= total:
+    elif total is not None and completed is not None and completed >= total:
         answers['to_go'] = 'The race is complete.'
     else:
-        answers['to_go'] = sentence(_to_go(total, completed or 0))
+        go = total-(completed or 0) if total is not None else (fuel or {}).get('estimated_to_go')
+        flag = (_to_go(total, completed or 0) if total is not None
+                else 'about 1 lap to go' if go == 1 else f'about {go} laps to go' if go
+                else 'laps to the flag not known yet' if on_time else 'race length is not set')
+        if usable is None:
+            answers['to_go'] = sentence(flag)
+        elif go and ((fuel or {}).get('finish') in ('supported', 'estimated_supported') or usable >= go):
+            answers['to_go'] = sentence(flag if flag == 'final lap' else f'{flag}, no fuel stop needed')
+        else:
+            box = '' if (snapshot.get('pit') or {}).get('visiting') else ', '+_box_in(usable, fuel or {}, limits)
+            answers['to_go'] = sentence(f'fuel for {usable:.1f} laps{box}') + ' ' + sentence(flag)
     if usable is None:
         answers['fuel_finish'] = 'Fuel range is not measured yet.'
     else:
@@ -219,7 +235,7 @@ def _quick_answers(snapshot, live, position, total, completed, usable, consumpti
     else:
         age = f'{tyre_age:g} lap{"" if tyre_age == 1 else "s"} old'
         answers['tyre_age'] = sentence(f'{name}, {age}' if name else f'tyres are {age}')
-    rows = [r for r in (snapshot.get('laps') or [])[-MAX_ROWS:] if r.get('session_id') == snapshot.get('session_id')]
+    rows = [r for r in (snapshot.get('laps') or []) if r.get('session_id') == snapshot.get('session_id')]
     # A stop across the line marks two laps; the later one, where the box is, starts the stint.
     stops = [number(r.get('lap'), True) for r in rows if r.get('analysis_role') == 'pit' or r.get('id') == service.get('lap_id')]
     stops = [lap for lap in stops if lap is not None]
@@ -262,7 +278,7 @@ def _mandatory(snapshot, setup, service, dismissed=()):
     """What the declared mandatory rules still require: each pit stop counts
     once, also across the line, compounds count once declared as fitted.
     `dismissed` are the entry laps of stops the driver answered with no."""
-    rows = [r for r in (snapshot.get('laps') or [])[-MAX_ROWS:] if r.get('session_id') == snapshot.get('session_id')]
+    rows = [r for r in (snapshot.get('laps') or []) if r.get('session_id') == snapshot.get('session_id')]
     current = snapshot.get('current') or {}
     pits = {r.get('id') if r.get('pit_entry_lap') is None else r['pit_entry_lap'] for r in [*rows, current]
             if 'pit' in (r.get('lap_role'), r.get('analysis_role')) and not r.get('non_race')
@@ -348,7 +364,7 @@ def _lap_left(snapshot, rows):
     current = snapshot.get('current') or {}
     # The track is as long after a tyre change as before it.
     lengths = _lengths(rows) or _lengths(
-        r for r in (snapshot.get('laps') or [])[-MAX_ROWS:]
+        r for r in (snapshot.get('laps') or [])
         if r.get('session_id') == snapshot.get('session_id') and r.get('track_id') == current.get('track_id')
         and r.get('state') == 'confirmed' and r.get('capture_complete') is not False
         and r.get('analysis_role') not in ('warmup', 'partial'))
@@ -370,10 +386,11 @@ def _box_call(usable, left, finish, limits):
     return 'this' if after < limits['fuel_urgent_laps'] else 'next' if after < limits['fuel_warning_laps'] else None
 
 
-def _finish(snapshot, setup, left, consumption, usable, rows):
+def _finish(snapshot, setup, left, consumption, usable, rows, race_left_s=None):
+    """`race_left_s`: what is left of a race on time racecast did not see from its first lap."""
     current = snapshot.get('current') or {}
     lap = current.get('lap')
-    result = dict(finish='unknown', remaining_race_laps=None, finish_assumption=None)
+    result = dict(finish='unknown', remaining_race_laps=None, finish_assumption=None, estimated_to_go=None)
     total = number(setup.get('laps'), True)
     if total is not None and number(lap, True) is not None and lap > total:
         return dict(result, finish='complete', remaining_race_laps=0)
@@ -387,13 +404,19 @@ def _finish(snapshot, setup, left, consumption, usable, rows):
     elif number(setup.get('duration_min'), True) is not None:
         all_rows = _race_rows(snapshot)
         elapsed = number(current.get('elapsed_s'))
-        if not all_rows or len(all_rows) != lap - 1 or elapsed is None:
+        if all_rows and len(all_rows) == lap - 1 and elapsed is not None:
+            race_left_s = setup['duration_min'] * 60 - elapsed - sum(r['time_s'] for r in all_rows)
+        # Right after a tyre change no lap compares yet: the pace before it stands in.
+        times = [r['time_s'] for r in rows if number(r.get('time_s'), True) is not None] or [
+            r['time_s'] for r in snapshot.get('laps') or []
+            if r.get('session_id') == snapshot.get('session_id') and _counts_for_fastest(r)][-3:]
+        if race_left_s is None or not times:
             return result
-        times = [r['time_s'] for r in rows if number(r.get('time_s'), True) is not None]
-        if not times:
-            return result
-        elapsed += sum(r['time_s'] for r in all_rows)
-        remaining = max(0, setup['duration_min'] * 60 - elapsed) / statistics.median(times) + 1
+        pace = statistics.median(times)
+        ahead = max(0, race_left_s) / pace
+        remaining = ahead + 1
+        driven = 1 - left if left is not None else min(1, (elapsed or 0) / pace)
+        result['estimated_to_go'] = max(1, math.ceil(driven + ahead))
         estimated, assumption = True, 'one extra lap after timer expiry'
     else:
         return result
@@ -406,7 +429,7 @@ def _finish(snapshot, setup, left, consumption, usable, rows):
 
 def _race_rows(snapshot):
     """Every race lap of the session since its first line crossing, each with its time; None with a gap."""
-    rows = [r for r in (snapshot.get('laps') or [])[-MAX_ROWS:]
+    rows = [r for r in (snapshot.get('laps') or [])
             if r.get('session_id') == snapshot.get('session_id') and not r.get('non_race')
             and number(r.get('lap'), True) is not None]
     if (not rows or any(r.get('lap') != n for n, r in enumerate(rows, 1))
@@ -466,10 +489,12 @@ def _counted_in_race_laps(snapshot, skip):
     return dict(snapshot, laps=[shift(r) for r in snapshot.get('laps') or []], current=shift(snapshot.get('current')))
 
 
-def assess(snapshot, session=None, limits=None, dismissed_stops=(), start_span_s=None, final_lap=None):
+def assess(snapshot, session=None, limits=None, dismissed_stops=(), start_span_s=None, final_lap=None,
+           race_left_s=None):
     """Return allowlisted facts/English text for one immutable shared snapshot. `start_span_s`:
     the seconds from the session's first position at lap counter 0 to its first line crossing.
-    `final_lap`: the driver's (race lap, whether it is the final lap) in a race on time."""
+    `final_lap`: the driver's (race lap, whether it is the final lap) in a race on time.
+    `race_left_s`: its remaining time where the first laps were not seen."""
     limits = settings(limits)
     session = session or {}
     stale_declarations = bool(session.get('setup') or session.get('service')) and (
@@ -501,12 +526,12 @@ def assess(snapshot, session=None, limits=None, dismissed_stops=(), start_span_s
     physical = number(fuel / consumption) if fuel is not None and consumption else None
     usable = number(max(0, fuel - reserve) / consumption) if fuel is not None and consumption else None
     left = _lap_left(snapshot, rows)
-    finish = _finish(snapshot, race_setup, left, consumption, usable, rows)
+    finish = _finish(snapshot, race_setup, left, consumption, usable, rows, race_left_s)
     box = _box_call(usable, left, finish['finish'], limits)
     severity = {None: 'normal', 'now': 'urgent'}.get(box, 'warning')
     if not live:
         severity, box = 'normal', None
-        finish = dict(finish, finish='unknown', remaining_race_laps=None)
+        finish = dict(finish, finish='unknown', remaining_race_laps=None, estimated_to_go=None)
     fuel_result = dict(current_l=fuel, consumption_l=round(consumption, 3) if consumption else None,
                        range_laps=round(physical, 3) if physical is not None else None,
                        usable_laps=round(usable, 3) if usable is not None else None,
@@ -586,7 +611,7 @@ def assess(snapshot, session=None, limits=None, dismissed_stops=(), start_span_s
                                finish['finish'] in ('short', 'estimated_short'), (snapshot.get('current') or {}).get('lap'),
                                mandatory['text'], box)
                    if live else None) or 'Live telemetry is unavailable.'
-    eligible = [r for r in (snapshot.get('laps') or [])[-MAX_ROWS:]
+    eligible = [r for r in (snapshot.get('laps') or [])
             if r.get('session_id') == snapshot.get('session_id') and _counts_for_fastest(r)]
     best=min(eligible,key=lambda r:r['time_s'],default=None)
     last=eligible[-1] if eligible else None
@@ -596,12 +621,13 @@ def assess(snapshot, session=None, limits=None, dismissed_stops=(), start_span_s
         lap_facts[label+'_lap']=number(row.get('lap'),True) if live and row else None
     answers = dict(fuel=fuel_text, pace=pace_text, tyres=tyre_text, status=status_text)
     lap_answers=dict(fastest_lap=_lap_answer(best,True,live),last_lap=_lap_answer(last,False,live))
-    service_lap = next((number(r.get('lap'), True) for r in (snapshot.get('laps') or [])[-MAX_ROWS:]
+    service_lap = next((number(r.get('lap'), True) for r in (snapshot.get('laps') or [])
                         if service and r.get('id') == service.get('lap_id')), None)
     tyre_age = (completed-service_lap if service_lap is not None and completed is not None
                 else number(tyres['age_laps'], True) if not service else None)
     quick_answers = _quick_answers(snapshot, live, asked_position, total, completed, usable, consumption,
-                                   compound, tyre_age, eligible if live else [], service, kind)
+                                   compound, tyre_age, eligible if live else [], service, kind,
+                                   fuel_result, number(race_setup.get('duration_min'), True) is not None, limits)
     return dict(version=1, binding=binding(snapshot), live=live, fuel=fuel_result, pace=pace,
                 tyres=tyres, laps=lap_facts, uncertainties=uncertainty, limits=limits, latest_lap_id=lap['id'] if lap else None,
                 position=position, rank=_rank(snapshot, live) if position else None, race_laps=total, race_minutes=number(race_setup.get('duration_min'), True), race_finished=race_laps and completed >= total or timed == 'finished', race_finish_open=timed == 'open', race_final_ask=timed == 'ask', completed_laps=completed, before_line=before_line, start_kind=(snapshot.get('before_line') or {}).get('kind') if before_line else None,

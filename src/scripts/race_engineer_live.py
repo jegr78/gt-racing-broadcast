@@ -588,6 +588,7 @@ class Store:
         self._epoch, self._sequence, self._revision = 0, 0, 0
         self._dropped, self._seen_drops = 0, 0
         self._details_max, self._summaries_max = details_max, summaries_max
+        self._race_clock, self._clock_at = 0.0, None   # seconds the game ran, across sessions
         self._theory = (None, None, None)       # (pool, theoretical best, mini-sector sum)
         self._archive, self._archive_max = {}, archive_max     # lap id -> compressed older detail
         self._details, self._summaries = (
@@ -670,6 +671,7 @@ class Store:
             "shifts": None,
             "after_line": None,
             "before_line": None,
+            "race_clock_s": self._race_clock,
             "theoretical_s": None,
             "theoretical_confirmed": False,
             "theoretical_sectors": None,
@@ -837,6 +839,9 @@ class Store:
             self._mapping_known = abs(wall - self._recording_started) <= 0.2
             self._session_offset = 0
         replay._feed(wall, pkt)
+        if self._clock_at is not None and not pkt.paused and not self._clock_at[1]:
+            self._race_clock += max(0.0, wall - self._clock_at[0])
+        self._clock_at = (wall, pkt.paused)
         self._receipt = (
             mono,
             wall,

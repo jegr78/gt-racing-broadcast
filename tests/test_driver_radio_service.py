@@ -156,6 +156,19 @@ def t_without_lap_updates_the_fuel_warning_speaks_once_after_the_line():
             assert [m['text'] for m in f.service.history()['messages']]==want,(updates,[m['text'] for m in f.service.history()['messages']])
 
 
+def t_declared_minutes_count_from_their_entry():
+    service=radio.Service.__new__(radio.Service);service._entered=None
+    def left(clock,lap,minutes=60,session='a'):
+        return service._race_left(dict(session_id=session,race_clock_s=clock,current=dict(lap=lap)),{'duration_min':minutes})
+    assert left(100,302)==3600 and left(700,305)==3000
+    assert left(760,305,session='b')==2940,'a new recording renames the session of the same race'
+    assert left(800,306,minutes=45)==2700,'other minutes start over'
+    service._entered=None
+    assert left(900,306,minutes=45)==2700,'the same minutes said again start over'
+    assert left(1000,1,minutes=45)==2700,'the next race has its whole length'
+    assert left(1000,1,minutes=None) is None
+
+
 def t_context_pause_revocation_and_late_attachment():
     with tempfile.TemporaryDirectory() as d:
         f=Fixture(d);f.poll();message=f.request();ticket=f.service.take_playback()

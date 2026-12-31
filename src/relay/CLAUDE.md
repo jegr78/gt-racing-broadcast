@@ -188,6 +188,10 @@ the confirmed tyre change, and a completed lap makes the next session ask for a 
 (`Service._session_setup`). What the radio writes into the prepared recording context carries
 `origin: radio` and is dropped at relay start, because session numbers begin again there.
 
+**Laps to go in a race on time.** `_finish` estimates them from the declared minutes. When the
+race was not seen from lap 1, `Service._race_left` counts the minutes down from their entry on the
+live store's `race_clock_s`, which stands still in a game pause; saying the minutes again restarts it.
+
 **After a pit stop (#1660).** The live store publishes `pit` from the shared detector:
 `visiting` from the first sign of the pit lane, `stop` once the car has left it.
 `Service._after_stop` holds lap status, position calls and non-urgent warnings back from

@@ -6,6 +6,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src/scripts'))
 from test_driver_radio_service import Fixture
 import driver_radio_questions as q
 import driver_radio_access as access
+import driver_radio_assessment as radio
 from test_driver_radio_assessment import snapshot,review,lap
 
 
@@ -13,7 +14,7 @@ def t_quick_questions_route_in_english_and_german():
     data=review(snapshot())
     for preset,texts in (
             ('position',("What's my position?",'Where am I?','Welche Position habe ich?','Wo liege ich?')),
-            ('to_go',('How many laps to go?','laps left','How many laps to the finish?','Wie viele Runden noch?','Runden übrig')),
+            ('to_go',('How many laps to go?','laps left','How many laps to the finish?','Wie viele Runden noch?','Runden übrig','laps','Laps?','estimated laps','geschätzte Runden','laps to the flag','laps until the pit stop','Runden bis zur Box')),
             ('fuel_finish',('Do I have enough fuel?','Will I make it to the end?','Reicht der Sprit?','Sprit bis ins Ziel')),
             ('consumption',("What's my fuel per lap?",'consumption','Verbrauch','Sprit pro Runde')),
             ('tyre_age',('How old are my tyres?','tyre age','Wie alt sind die Reifen?','Reifenalter')),
@@ -31,7 +32,7 @@ def t_quick_answers_use_the_measured_facts():
     data=review(snap,{'setup':{'laps':10,'starting_compound':'RM'}})
     quick=data['quick_answers']
     assert quick['position']=='P3.',quick
-    assert quick['to_go']=='4 to go.',quick
+    assert quick['to_go']=='4 to go, no fuel stop needed.',quick
     # 15 litres at 3 per lap, 91 s laps: 5 laps, about 8 minutes, for 4 laps left.
     assert quick['fuel_finish']=='Fuel for 5.0 laps, about 8 minutes, 4 to go, you are fine.',quick
     assert quick['consumption']=='3.0 litres per lap.',quick
@@ -39,6 +40,41 @@ def t_quick_answers_use_the_measured_facts():
     assert quick['stint']=='6 laps since the start.',quick
     short=review(snap,{'setup':{'laps':20}})['quick_answers']['fuel_finish']
     assert short=='Fuel for 5.0 laps, about 8 minutes, 14 to go, 9.0 laps short.',short
+
+
+def t_laps_names_the_box_and_the_flag():
+    def said(times,setup,fuel=15,left=None,**current):
+        snap=snapshot(times);snap['instruments']['fuel_l']=fuel;snap['current'].update(current)
+        return radio.assess(snap,{'setup':setup,'binding':radio.binding(snap)},race_left_s=left)['quick_answers']['to_go']
+    six=(90,)*6
+    assert said(six,{'laps':20})=='Fuel for 5.0 laps, box in 4 laps. 14 to go.',said(six,{'laps':20})
+    assert said(six,{'laps':20},fuel=6)=='Fuel for 2.0 laps, box in 1 lap. 14 to go.'
+    assert said(six,{'laps':20},fuel=4)=='Fuel for 1.3 laps, box this lap. 14 to go.'
+    assert said(six,{'laps':7})=='Final lap.'
+    snap=snapshot(six);snap['pit']={'visiting':True,'stop':None};snap['instruments']['fuel_l']=1
+    assert review(snap,{'setup':{'laps':20}})['quick_answers']['to_go']=='Fuel for 0.3 laps. 14 to go.','no box call in the pit lane'
+    # 30 minutes at 90 s are 20 laps; the clock runs out exactly at the line, 6.5 are driven.
+    assert said(six,{'duration_min':30})=='Fuel for 5.0 laps, box in 4 laps. About 14 laps to go.'
+    assert said(six,{'duration_min':30.1})=='Fuel for 5.0 laps, box in 4 laps. About 15 laps to go.','the lap running at zero is finished'
+    assert said(six,{'duration_min':12})=='About 2 laps to go, no fuel stop needed.',said(six,{'duration_min':12})
+    assert said(six,{'duration_min':5})=='About 1 lap to go, no fuel stop needed.','the clock ran out'
+
+
+def t_a_race_joined_late_counts_the_time_left():
+    snap=snapshot((90,)*6)
+    for row in snap['laps']:row['lap']+=301
+    snap['current']['lap']=308
+    def said(**args):return radio.assess(snap,{'setup':{'duration_min':465},'binding':radio.binding(snap)},**args)['quick_answers']['to_go']
+    assert said().endswith('Laps to the flag not known yet.'),said()
+    assert said(race_left_s=3600)=='Fuel for 5.0 laps, box in 4 laps. About 41 laps to go.',said(race_left_s=3600)
+    snap['current']['after_service']=True
+    assert said(race_left_s=3600).endswith('About 41 laps to go.'),'the pace before a tyre change stands in after it'
+
+
+def t_a_race_of_820_laps_is_counted_to_the_end():
+    snap=snapshot((90,)*700)
+    said=radio.assess(snap,{'setup':{'duration_min':820*1.5},'binding':radio.binding(snap)})['quick_answers']['to_go']
+    assert said.endswith('About 120 laps to go.'),said
 
 
 def t_quick_answers_say_what_is_missing():

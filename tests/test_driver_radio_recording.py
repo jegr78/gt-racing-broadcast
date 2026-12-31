@@ -166,7 +166,7 @@ def t_radio_messages_are_journalled_with_the_question():
         r.service.request('fuel',binding)
         events=recording.read_journal(r.capture)
         assert [(e['kind'],e['preset']) for e in events]==[('question','to_go'),('requested','fuel')],events
-        assert events[0]['question']=='How many laps to go?' and events[0]['text']=='Race length is not set.'
+        assert events[0]['question']=='How many laps to go?' and events[0]['text'].endswith('Race length is not set.')
         assert events[0]['lap']==6 and events[0]['source']=='engineer' and isinstance(events[0]['at'],float)
         json.dumps(events)
 

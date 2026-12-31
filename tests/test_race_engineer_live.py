@@ -268,6 +268,16 @@ def t_auto_drive_after_the_line_is_a_closed_throttle_under_a_held_pedal():
         assert store.snapshot()['after_line'] == {'lap': 2, 'autopilot': True}
 
 
+def t_the_race_clock_stands_still_in_a_game_pause():
+    from test_gt7_laps import _pkt
+    with live.Store(lambda: True) as store:
+        p = tm.parse_packet(_pkt(5, 30, 0))
+        for wall, paused in ((100, False), (110, False), (110, True), (400, True), (400, False), (415, False)):
+            store.put(p._replace(paused=paused), float(wall))
+        assert store.flush()
+        assert store.snapshot()['race_clock_s'] == 25
+
+
 def t_stale_pause_generation_and_collection_switch():
     from test_gt7_laps import _pkt
     clock = [10.0]

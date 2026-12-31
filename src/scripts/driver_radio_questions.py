@@ -3,6 +3,8 @@ import re
 from driver_radio_assessment import number
 
 
+LAPS = (r'(?:(?:the|my|die|meine) )?(?:(?:estimated|remaining|projected|geschätzte|verbleibende|restliche) )?'
+        r'(?:laps|lap estimate|runden)[.?!]*')
 QUICK = ('position','to_go','fuel_finish','consumption','tyre_age','stint')
 
 
@@ -25,7 +27,10 @@ def plan(text, previous=None):
     elif re.search(r'\b(?:tyre age|tire age|how old (?:are )?(?:my |the )?(?:tyres|tires)|reifenalter'
                    r'|wie alt (?:sind )?(?:die |meine )?reifen)\b',clean):preset='tyre_age'
     elif (re.search(r'\blaps? to (?:the )?(?:finish|end)\b',clean)
-          and not re.search(r'\b(?:fuel|sprit|benzin|tank)\b',clean)):preset='to_go'
+          and not re.search(r'\b(?:fuel|sprit|benzin|tank)\b',clean)
+          or re.fullmatch(LAPS,clean.strip())
+          or re.search(r'\b(?:laps? (?:to|until|till) (?:the |my )?(?:next )?(?:flag|box|pit|stop|pit ?stop)'
+                       r'|runden bis (?:zum|zur|ins) (?:ziel|flagge|zielflagge|box|stopp|boxenstopp))\b',clean)):preset='to_go'
     elif re.search(r'\b(?:fuel|range|reserve|finish|sprit|benzin|tank|treibstoff|reichweite)\b',clean):preset='fuel'
     elif re.search(r'\b(?:laps? (?:to go|left|remaining)|how many laps|runden (?:noch|übrig|verbleibend)|wie viele runden)\b',clean):preset='to_go'
     elif re.search(r'\b(?:tyres?|tires?|temperature|temperatures|reifen|reifentemperatur|reifentemperaturen)\b',clean):preset='tyres'

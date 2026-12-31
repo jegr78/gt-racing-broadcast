@@ -414,12 +414,20 @@ Frequent questions get fixed answers at once, without the live agent:
 | Question (examples) | Answer (example) |
 |---|---|
 | `What's my position?` / `Wo liege ich?` | `P3.` |
-| `How many laps to go?` / `Wie viele Runden noch?` | `4 to go.` (needs the race length) |
+| `Laps`, `estimated laps`, `How many laps to go?` / `Wie viele Runden noch?` | `Fuel for 8.7 laps, box in 8 laps. About 134 laps to go.` |
 | `Do I have enough fuel?` / `Reicht der Sprit?` | `Fuel for 5.0 laps, about 8 minutes, 4 to go, you are fine.` |
 | `What's my fuel per lap?` / `Verbrauch` | `3.0 litres per lap.` |
 | `How old are my tyres?` / `Wie alt sind die Reifen?` | `Racing medium, 7 laps old.` |
 | `How long is my stint?` / `seit dem letzten Stopp` | `2 laps since your last stop.` |
 | `What's my fastest lap?` / `schnellste Runde` | `Your fastest recorded lap is 1:23.250, lap 1.` |
+
+The laps to the box follow the fuel range less the reserve, not the tyres, because GT7 sends no
+tyre wear. In a race in laps the laps to go are exact. In a race on time they are an estimate: the
+time left at the pace of the comparable laps, plus the lap that is finished after the clock ran
+out. Stops still to come are not counted in, so it can be a little less. A game pause stops the
+clock. When racecast saw the race from lap 1, the minutes are the race's whole length. When it
+joins later, enter the **time left**: it counts down from the moment you enter it, and
+`race 90 minutes` sets it again at any time. After a restart of the relay enter it once more.
 
 The fuel per lap is the one the HUD and the Race Engineer desk show: every lap driven from the line, pit laps too. The fuel time comes from the median of the last three comparable laps. Tyre age and stint
 count from the confirmed tyre change; the stint also counts from a pit lap. Any other

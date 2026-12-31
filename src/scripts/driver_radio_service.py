@@ -86,6 +86,7 @@ class Service:
         self._queue = []
         self._audio = {}
         self._ticket = None
+        self._entered = None      # the declared minutes, and where race clock and lap stood then
         self._assessment = None
         self._binding = None
         self._live = False
@@ -398,7 +399,7 @@ class Service:
                 result = assessment.assess(snapshot, declared, config.get('limits'),
                                            [lap for (_session, lap), counts in self._stops.items() if not counts],
                                            span[2] if span and span[0] == snapshot.get('session_id') else None,
-                                           self._final)
+                                           self._final, self._race_left(snapshot, declared['setup']))
                 self._assessment = result
                 if self._live and not result['live']:
                     self._cancel()
@@ -418,6 +419,20 @@ class Service:
                     self._announcements(result, now)
                 self._gridless = not (self._live and result.get('before_line') and result.get('position'))
             return self._state()
+
+    def _race_left(self, snapshot, setup):
+        """What is left of the declared minutes, counted from their entry while the game runs.
+        Only a race racecast joined later is measured by it: the first laps are missing there."""
+        minutes, clock = setup.get('duration_min'), assessment.number(snapshot.get('race_clock_s'))
+        lap = (snapshot.get('current') or {}).get('lap')
+        if snapshot.get('replay', {}).get('active') or clock is None or type(lap) is not int:
+            return None
+        entered = self._entered
+        # A new recording renames the session; only a lap counter that fell back is another race.
+        if entered is None or entered['minutes'] != minutes or lap < entered['lap'] or clock < entered['clock']:
+            entered = dict(minutes=minutes, clock=clock)
+        self._entered = dict(entered, lap=lap)
+        return minutes*60-(clock-entered['clock']) if minutes else None
 
     def _finish_at_session_end(self, snapshot, result, now):
         """A crossing that may have ended a race on time was the finish once the car has left the track."""
@@ -1001,6 +1016,8 @@ class Service:
             readback = 'No telemetry session yet. Say it again once you are on track.'
         else:
             self._voice_declared = declared['revision']
+            if (command.get('setup') or {}).get('duration_min'):
+                self._entered = None  # said again, the same minutes count from now
             readback = command['readback']
             self.declared(snapshot, command.get('setup'), command.get('service'), 'radio voice')
         self.refresh(force=True)
