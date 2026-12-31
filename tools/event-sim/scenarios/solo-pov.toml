@@ -290,7 +290,7 @@ role = "api"
 do = "get"
 args = { path = "/engineer/public-desk" }
 expect = ["result('public_desk').active", "result('public_desk').host.connected",
-          "timing_host.desk.live > 200", "timing_host.desk.peak_kbps <= 300",
+          "timing_host.desk.live > 200", "timing_host.desk.fast > 600", "timing_host.desk.peak_kbps <= 300",
           "'history' in timing_host.desk.items", "'run' in timing_host.desk.items",
           "len(having(timing_host.desk.items, 'lap.')) >= 6", "len(having(timing_host.desk.items, 'cmp.')) >= 5",
           "timing_host.desk.internal == []", "timing_host.problems == []"]

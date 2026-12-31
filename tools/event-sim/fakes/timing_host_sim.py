@@ -46,7 +46,8 @@ MAX_FRAME = 1 << 20                                # Cloudflare's limit for one 
 READ_POLL_S = 0.5
 FRAMES = {"state": {"t", "seq", "age_s", "fallback", "data"}, "brand": {"t", "key", "png"},
           "moved": {"t", "to"}, "end": {"t"}}
-DESK_FRAMES = {"live": {"t", "seq", "data"}, "put": {"t", "key", "v", "z", "push"}, "drop": {"t", "keys"}, "end": {"t"}}
+DESK_FRAMES = {"live": {"t", "seq", "data"}, "fast": {"t", "dash", "instruments", "trace"},
+               "put": {"t", "key", "v", "z", "push"}, "drop": {"t", "keys"}, "end": {"t"}}
 INTERNAL = {"by", "notes", "references", "messages", "recording_session", "rec"}   # never on the public desk
 
 
@@ -102,13 +103,13 @@ class TimingHostSim(loopback_http.LoopbackServer):
                     "brands": sorted(self.brands), "last": self.bodies[-1]["data"] if self.bodies else None}
 
     def desk(self):
-        """The public desk's room: `live` frames, the `items` it holds, the worst ten
+        """The public desk's room: `live` and `fast` frames, the `items` it holds, the worst ten
         seconds of upload in kbit/s, internal field names it was sent, and whether it ended."""
         with self.lock:
             sent = list(self.desk_sent)
             worst = max((sum(n for t, n, _k in sent if at <= t < at + 10) for at, _n, _k in sent[::20]), default=0)
             kinds = [k for _t, _n, k in sent]
-            return {"live": kinds.count("live"), "items": sorted(self.desk_items),
+            return {"live": kinds.count("live"), "fast": kinds.count("fast"), "items": sorted(self.desk_items),
                     "peak_kbps": round(worst * 8 / 10000), "internal": sorted(self.desk_internal),
                     "ended": self.desk_ended}
 
@@ -124,6 +125,8 @@ class TimingHostSim(loopback_http.LoopbackServer):
                     self.desk_items.pop(key, None)
             elif kind == "end":
                 self.desk_ended = True
+            elif kind == "fast":
+                self.desk_internal |= names_in(msg) & INTERNAL
             elif kind == "live":
                 self.desk_internal |= names_in(msg["data"]) & INTERNAL
                 return {"t": "ack", "seq": msg["seq"], "viewers": 1, "requests_today": 0}
