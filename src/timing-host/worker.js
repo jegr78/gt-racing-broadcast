@@ -128,6 +128,10 @@ export class TimingRoom {
     this.values = new Map(); // desk: the pushed values held in memory
   }
 
+  endedText() {
+    return `this ${this.desk ? "desk" : "timing"} link has ended`;
+  }
+
   now() {
     return Date.now();
   }
@@ -177,7 +181,7 @@ export class TimingRoom {
     if (this.phase === "live") {
       return text(this.desk ? DESK_PAGE : PAGE, 200, "text/html; charset=utf-8", url.host);
     }
-    if (this.phase === "ended") return text("this timing link has ended", 410);
+    if (this.phase === "ended") return text(this.endedText(), 410);
     return text("unknown timing link", 404);
   }
 
@@ -198,7 +202,7 @@ export class TimingRoom {
   }
 
   async acceptPublisher() {
-    if (this.phase === "ended") return text("this timing link has ended", 410);
+    if (this.phase === "ended") return text(this.endedText(), 410);
     for (const old of this.publishers()) old.close(1000, "replaced by a newer publisher");
     const pair = new WebSocketPair();
     this.ctx.acceptWebSocket(pair[1], ["publisher"]);
@@ -212,7 +216,7 @@ export class TimingRoom {
   }
 
   async acceptViewer() {
-    if (this.phase === "ended") return text("this timing link has ended", 410);
+    if (this.phase === "ended") return text(this.endedText(), 410);
     if (this.phase !== "live") return text("unknown timing link", 404);
     const pair = new WebSocketPair();
     const ws = pair[1];
@@ -382,7 +386,7 @@ export class TimingRoom {
 
   async end() {
     this.broadcast(JSON.stringify({ t: "end" }));
-    for (const ws of this.viewers()) ws.close(1000, "this timing link has ended");
+    for (const ws of this.viewers()) ws.close(1000, this.endedText());
     this.phase = "ended";
     this.state = null;
     this.stateAt = null;

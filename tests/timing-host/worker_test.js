@@ -618,7 +618,8 @@ Deno.test("malformed items are ignored and the end empties the room", async () =
   eq(Object.keys(room.items), [], "refused");
   await publish(room, ws, put("ok", "a"));
   await publish(room, ws, JSON.stringify({ t: "end" }));
-  eq((await worker.fetch(req(`/e/${LINK}`), env)).status, 410, "the link has ended");
+  const gone = await worker.fetch(req(`/e/${LINK}`), env);
+  eq([gone.status, await gone.text()], [410, "this desk link has ended"], "the link has ended");
   eq((await worker.fetch(req(`/e/${LINK}/d/ok`), env)).status, 410, "and its items with it");
   eq([...room.ctx.storage.data.keys()], ["phase"], "nothing stays stored");
 });

@@ -167,6 +167,8 @@ def t_a_guest_sees_the_running_and_the_completed_laps():
                 browser = p.chromium.launch()
                 tab = browser.new_page(viewport={"width": 1440, "height": 900})
                 problems = []
+                asked = []
+                tab.on("request", lambda r: asked.append(r.url))
                 tab.on("pageerror", lambda e: problems.append(str(e)))
                 tab.on("console", lambda m: problems.append(m.text) if m.type == "error" else None)
                 tab.goto(f"{host.url}/e/{LINK}")
@@ -192,6 +194,7 @@ def t_a_guest_sees_the_running_and_the_completed_laps():
                 _wait(lambda: tab.evaluate("document.querySelector('#status').textContent.includes('has ended')"), "the end of the link")
                 assert tab.locator("#protected").is_hidden(), "nothing stays on screen after the event"
                 assert not problems, problems
+                assert not [u for u in asked if "favicon" in u], "each guest costs no request for an icon"
                 browser.close()
         finally:
             host.close()
