@@ -22,6 +22,7 @@ CONFIRM_S = 10.0
 LEAGUE_GRAPHIC_S = 120.0  # CTC renders the graphic after the draft; the relay asks again every 5 s
 SLOW_S = 2.0             # the spec's soft threshold for a page showing a new state
 JOB_S = 240.0
+SIMULCAST_START_S = 30.0  # Start Part of a simulcast answers once YouTube is live, after at most 20 s
 FEED_S = 120.0
 POLL_MS = 100
 DESK = selectors.DESK
@@ -218,15 +219,16 @@ class Surface(builtin.PageRole):
                 raise StepError(f"{what}: not shown within {timeout:g}s" + (f" ({detail})" if detail else ""))
             self.pg.wait_for_timeout(POLL_MS)
 
-    def answered(self, act, path, what, method=None, page=None):
+    def answered(self, act, path, what, method=None, page=None, timeout=CONTROL_MS / 1000, budget=...):
         """Run `act` and return the page's own request to a route ending in `path` once
         it is answered (a console page sends it below `/console`). The answer may come
         during `act` or up to CONTROL_MS after it; `act` keeps its own timeouts. `method`
-        tells a write from the page's poll of the same route, `page` names a tab the role opened."""
-        with self.timed("request", what):
-            return self._answered(act, path, what, method, page)
+        tells a write from the page's poll of the same route, `page` names a tab the role opened.
+        `timeout` replaces CONTROL_MS for a route that is slow by nature, `budget` its slow threshold."""
+        with self.timed("request", what, budget=budget):
+            return self._answered(act, path, what, method, page, timeout)
 
-    def _answered(self, act, path, what, method=None, page=None):
+    def _answered(self, act, path, what, method=None, page=None, timeout=CONTROL_MS / 1000):
         got, page = [], page or self.pg
 
         def seen(resp):
@@ -237,7 +239,7 @@ class Surface(builtin.PageRole):
         try:
             act()
             begin = self.clock()
-            while not got and self.clock() - begin < CONTROL_MS / 1000:
+            while not got and self.clock() - begin < timeout:
                 self.pg.wait_for_timeout(POLL_MS)
         except StepError:
             raise
@@ -247,7 +249,7 @@ class Surface(builtin.PageRole):
         finally:
             page.remove_listener("response", seen)
         if not got:
-            raise StepError(f"{what}: the page sent no request to {path} within {CONTROL_MS / 1000:g}s "
+            raise StepError(f"{what}: the page sent no request to {path} within {timeout:g}s "
                             "of the action")
         resp = got[0]
         if resp.status >= 400:
@@ -607,7 +609,7 @@ class ProducerRole(Surface):
             out.update({kind: any(before[key].get(name) != stamp for name, stamp in after[key].items())
                         for kind, key in (("report", "reports"), ("review", "reviews"))})
             out["report_sent"] = after["report_messages"] > before["report_messages"]
-            out.update({key: after[key] for key in ("relay_pid", "invite", "timing")})
+            out.update({key: after[key] for key in ("relay_pid", "invite", "timing", "simulcast")})
         if obs is not None:
             state = self.ctx.obs.state
             snap = state.snapshot()
@@ -1087,7 +1089,8 @@ class DirectorRole(LiveColumn, CrewChat, Surface):
         self.click(button, label)
         phrase = self.until(lambda: self.shown(self.sel("part_phrase")), "the confirmation phrase")
         self.fill(self.sel("part_input"), phrase, "confirmation phrase")
-        self.answered(lambda: self.click(self.sel("part_confirm"), f"{label}: Confirm"), route, label)
+        slow = {"timeout": SIMULCAST_START_S, "budget": None} if self.ctx.event.get("simulcast") else {}
+        self.answered(lambda: self.click(self.sel("part_confirm"), f"{label}: Confirm"), route, label, **slow)
         status = self.sel("part_status")
         self.until(lambda: any(word in self.text(status) for word in shows), f"{label}: the Part status")
         return {"part": label, "status": self.text(status)}
@@ -1178,7 +1181,9 @@ class DirectorRole(LiveColumn, CrewChat, Surface):
                 "next_ready": bool(self.count(self.sel("next_ready"))),
                 "next_step": self.text(self.sel("next_step")),
                 "banners": self.texts(self.sel("banner")), "health": self.attr(self.sel("health"), "title"),
-                "red_flag": "on" in self._classes(self.sel("red_flag"))}
+                "red_flag": "on" in self._classes(self.sel("red_flag")),
+                "simulcast": self.texts(self.sel("simulcast")),
+                "league_result": self.text(self.sel("league_state"))}
 
 
 @register
@@ -1186,7 +1191,7 @@ class DirectorBRole(DirectorRole):
     """The director on the Director Panel of producer B's relay, after a takeover."""
     kind = "director_b"
     service = "relay_b"
-    needs_second_producer = True
+    needs_event = "second_producer"
 
 
 TAKING_OVER = re.compile(r"^Taking over at stint (\d+) \(from A's (\w+)\)", re.M)
@@ -1199,7 +1204,7 @@ class ProducerBRole(Role):
     `stop_event`. The Control Center's takeover names no port, so it cannot reach a second
     relay on one machine."""
     kind = "producer_b"
-    needs_second_producer = True
+    needs_event = "second_producer"
 
     def act_takeover(self, args):
         port = urlsplit(self.ctx.url("relay")).port

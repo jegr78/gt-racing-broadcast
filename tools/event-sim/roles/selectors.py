@@ -79,6 +79,7 @@ DIRECTOR = {
     "pov": '#scnVisBus button.k:has-text("POV")',
     "telemetry": '#scnVisBus button.k:has-text("TELEMETRY")', "rec": '#scnVisBus button.k:has-text("REC")',
     "hud_field": 'select[data-setup="{field}"]',
+    "simulcast": "#partSimulcast .simchip", "league_state": "#leagueState",
     "league_graphic": "#leagueGfx", "league_take": "#leagueTake",
     "league_widget": '#leagueWidgets .lwrow:has(.lwname:has-text("{title} (")) button',
     "mode_switch": "#modeSwitch", "mode_chip": "#modeChip",

@@ -222,7 +222,10 @@ never the real one.
   of the platform, for a real OBS in a simulation; a value off loopback raises instead of
   falling back; `RACECAST_SIM_SHEET_PUSH_URL` and `RACECAST_SIM_DISCORD_WEBHOOK_URL` replace the
   league values in `config.resolve_config` (`config_overrides`), which also blanks Discord
-  OAuth/voice and the timing host keys; `RACECAST_SIM_LEAGUE_SERVICE_URL` (loopback http)
+  OAuth/voice and the Cloudflare account; `RACECAST_SIM_TIMING_HOST_URL` (loopback http) and
+  `_KEY` replace `TIMING_HOST_URL`/`TIMING_HOST_PUBLISH_KEY` (`timing_host`, read by the relay's
+  `_timing_host_settings`), off when either is unset, and the only host `timing_host.publish_url`
+  reaches over `ws://` instead of `wss://`; `RACECAST_SIM_LEAGUE_SERVICE_URL` (loopback http)
   and `_KEY` replace `LEAGUE_SERVICE_URL`/`_KEY`, off when unset; `RACECAST_SIM_BROADCAST_CHAT_URL`
   (loopback http, `youtube_origin`) replaces `https://www.youtube.com` for the relay's broadcast
   chat reader, off when unset, and a `sim://` Channel row reaches the yt-dlp stand-in as it is;

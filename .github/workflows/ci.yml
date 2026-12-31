@@ -266,9 +266,11 @@ jobs:
       - name: Event-sim fakes with a real ffmpeg
         env:
           OBS_SIM_REQUIRE_FFMPEG: "1"
+          SIMULCAST_REQUIRE_FFMPEG: "1"
         run: |
           python tests/test_obs_sim.py
           python tests/test_stream_stub.py
+          python tests/test_ingest_sim.py
       - name: Solo simulcast fan-out with a real ffmpeg
         env:
           SIMULCAST_REQUIRE_FFMPEG: "1"
@@ -360,7 +362,7 @@ jobs:
           - shard: red-flag
             scenarios: red-flag red-flag-next red-flag-end takeover gt7-cases
           - shard: disconnect
-            scenarios: hand-dc change-hiccup relay-crash outages arm-pov
+            scenarios: hand-dc change-hiccup relay-crash outages arm-pov league simulcast
           - shard: formats
             scenarios: multiclass late-link sprint probe-stage2 no-telemetry feed-loss flag-signals solo-pov
           - shard: desks

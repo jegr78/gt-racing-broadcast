@@ -36,6 +36,8 @@ on:
           - flag-signals
           - solo-pov
           - takeover
+          - league
+          - simulcast
           - deck-moments
       profile:
         description: "Time budget: quick = 30 min, full = 120 min (the full scenario always gets 120)"

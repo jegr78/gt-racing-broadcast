@@ -1,0 +1,254 @@
+# League event: one stint, one lobby, one commentator. The producer loads the league service's
+# event and puts its widgets on the public timing; the live state goes to the service, the
+# delayed public timing to the league's timing host, both stand-ins on loopback. The director
+# shows a league widget, the timing host's connection drops and comes back, and at the finish the
+# service stores the result and its graphic goes on air as Race Results.
+description = "A league's own service and public timing host: live state, widget, result graphic, a lost host connection."
+max_minutes = 10
+
+[event]
+stints = 1
+track = "6e378b"
+track_length_m = 1200
+cars = 4
+seed = 7
+league_graphic = true
+timing_host = true
+
+[[event.commentators]]
+name = "Comms 1"
+channel = "comms1"
+scheduled = true
+
+[[event.league_widgets]]
+id = "match-score"
+title = "Match"
+form = "score"
+left = 1452
+top = 590
+width = 420
+height = 150
+
+[[step]]
+id = "relay_up"
+role = "api"
+do = "get"
+args = { path = "/status" }
+expect = ["relay.up"]
+
+[[step]]
+id = "track"
+at = "after:relay_up"
+role = "producer"
+do = "pick_track"
+
+[[step]]
+id = "race_settings"
+at = "after:track"
+role = "producer"
+do = "race_settings"
+args = { formation = false, finish_mode = "laps", laps = 3 }
+expect = ["race.settings.lap_count == 3"]
+
+[[step]]
+id = "start_event"
+at = "after:race_settings"
+role = "producer"
+do = "start_event"
+expect = ["obs.scene == 'Standby'", "relay.up", "timing_host.connected == 1", "league.live_count == 0"]
+timeout = "20s"
+
+[[step]]
+id = "league"
+at = "after:start_event"
+role = "producer"
+do = "league"
+args = { ref = "SIM-MATCH-1", timing_page = true }
+expect = ["result('league').title != ''", "result('league').timing_page", "league.live_count > 0"]
+timeout = "10s"
+
+[[step]]
+id = "warm_a"
+at = "after:league"
+role = "director"
+do = "view"
+args = { area = "handover" }
+expect = ["relay.status.feeds.A.state == 'serving'"]
+timeout = "90s"
+
+[[step]]
+id = "on_air"
+at = "after:warm_a"
+role = "director"
+do = "scene"
+args = { scene = "Stint" }
+expect = ["'comms1' in obs.program_channels"]
+timeout = "90s"
+
+[[step]]
+id = "hud"
+at = "after:on_air"
+role = "page:hud"
+do = "open"
+args = { path = "/hud", viewport = [1920, 1080] }
+expect = ["relay.get('/league-widgets/data').widgets == []"]
+
+[[step]]
+id = "register"
+at = "after:hud"
+role = "drivers"
+do = "register"
+args = { stints = 1, positions = true }
+expect = ["result('register').registered == 4"]
+
+[[step]]
+id = "approve_drivers"
+at = "after:register"
+role = "race_control"
+do = "approve_drivers"
+expect = ["result('approve_drivers').approved == 4"]
+
+[[step]]
+id = "green"
+at = "after:approve_drivers"
+role = "drivers"
+do = "start"
+expect = ["race.state == 'racing'"]
+timeout = "60s"
+
+[[step]]
+id = "widget_on"
+at = "after:green"
+role = "director"
+do = "league_widget"
+args = { title = "Match", on = true }
+expect = ["pluck(relay.get('/league-widgets/data').widgets, 'id') == ['match-score']"]
+timeout = "10s"
+
+[[step]]
+id = "widget_shown"
+at = "after:widget_on"
+role = "page:hud"
+do = "wait"
+args = { selector = "#league-widget-match-score:not([hidden]) .lw-value", seconds = 20 }
+shot = "league-widget-hud"
+
+[[step]]
+id = "host_lost"
+at = "after:widget_shown"
+role = "timing_host"
+do = "drop"
+
+[[step]]
+id = "host_back"
+at = "after:host_lost"
+role = "api"
+do = "get"
+args = { path = "/status" }
+expect = ["timing_host.connections == result('host_lost').connections + 1", "timing_host.connected == 1",
+          "timing_host.brands == ['audi', 'bmw', 'ferrari', 'porsche']"]
+timeout = "30s"
+
+[[step]]
+id = "widget_off"
+at = "after:host_back"
+role = "director"
+do = "league_widget"
+args = { title = "Match", on = false }
+expect = ["relay.get('/league-widgets/data').widgets == []"]
+timeout = "10s"
+
+[[step]]
+id = "finished"
+at = "after:widget_off"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["race.state == 'finished'", "obs.shown('Stint', 'Live Timing')"]
+timeout = "4m"
+
+[[step]]
+id = "chequered"
+at = "after:finished"
+role = "drivers"
+do = "stop"
+
+# The service answers pending first; the relay asks again and reads stored with the graphic.
+[[step]]
+id = "result_graphic"
+at = "after:chequered"
+role = "director"
+do = "league_take"
+args = { timeout = 30 }
+expect = ["'League service: stored' in page('director').league_result",
+          "pluck(league.result('leg-1').entries, 'entry') == pluck(race.entries, 'entry')",
+          "pluck(league.result('leg-1').entries, 'laps') == [3, 3, 3, 3]"]
+timeout = "10s"
+
+[[step]]
+id = "table_off"
+at = "after:result_graphic"
+role = "director"
+do = "live_timing"
+args = { on = false }
+expect = ["not obs.shown('Stint', 'Live Timing')"]
+timeout = "20s"
+
+[[step]]
+id = "race_results"
+at = "after:table_off"
+role = "director"
+do = "graphic"
+args = { name = "RACE RESULTS", on = true }
+expect = ["obs.shown('Stint', 'Race Results')"]
+timeout = "15s"
+shot = { name = "league-results-panel", role = "director" }
+
+# Every field the service ever got, against src/docs/design/league-service.openapi.yaml.
+[[step]]
+id = "live_allowlist"
+at = "after:race_results"
+role = "api"
+do = "get"
+args = { path = "/status" }
+expect = ["league.unauthorized == 0", "league.rejected == 0",
+          "outside(league.paths(''), ['v', 'ref', 'race', 'mode', 'state', 'red_flag', 'stint', 'lap', 'remaining', 'track_name', 'fastest', 'fastest.entry', 'fastest.driver', 'fastest.team', 'fastest.ms']) == []",
+          "outside(league.paths('entries'), ['pos', 'game_pos', 'entry', 'number', 'driver', 'driver_ref', 'team', 'class', 'class_pos', 'laps', 'gap_s', 'interval_s', 'gap_ms', 'interval_ms', 'lapped', 'status', 'pit_stops', 'last_lap_ms', 'best_ms', 'finished']) == []",
+          "'game_pos' in league.paths('entries')"]
+
+# The host sees the finish only once the public delay of 30 s has passed. A live state that was
+# sent 2 s late, or again after a failed post, shortens the measured lag.
+[[step]]
+id = "public_finish"
+at = "after:live_allowlist"
+role = "api"
+do = "get"
+args = { path = "/drivers/race" }
+expect = ["timing_host.last.state == 'finished'", "timing_host.last.delay_s == 30",
+          "pluck(timing_host.last.entries, 'entry') == pluck(race.entries, 'entry')",
+          "pluck(timing_host.last.league, 'id') == ['match-score', 'standings']",
+          "timing_host.lag > 24"]
+timeout = "60s"
+
+[[step]]
+id = "public_allowlist"
+at = "after:public_finish"
+role = "api"
+do = "get"
+args = { path = "/status" }
+expect = ["timing_host.unauthorized == 0", "timing_host.problems == []",
+          "outside(timing_host.paths(''), ['v', 'mode', 'state', 'red_flag', 'stint', 'lap', 'lap.leader', 'remaining', 'remaining_running', 'delay_s', 'track_name', 'grid', 'fastest', 'fastest.entry', 'fastest.driver', 'fastest.team', 'fastest.ms', 'moved_to']) == []",
+          "outside(timing_host.paths('league'), ['id', 'form', 'title', 'value', 'value.provisional', 'value.values', 'value.values.label', 'value.values.value', 'value.value_title', 'value.rows', 'value.rows.rank', 'value.rows.name', 'value.rows.value']) == []",
+          "outside(timing_host.paths('entries'), ['pos', 'entry', 'number', 'driver', 'team', 'brand', 'brand_name', 'color', 'text_color', 'compound', 'fuel_l', 'laps', 'stint_laps', 'gap_s', 'interval_s', 'lapped', 'status', 'pit_stops', 'last_lap_ms', 'best_ms', 'finished', 'quali_ms']) == []"]
+
+[[step]]
+id = "stop_event"
+at = "after:public_allowlist"
+role = "producer"
+do = "stop_event"
+expect = ["not relay.up", "result('stop_event').report", "result('stop_event').report_sent",
+          "result('stop_event').review", "not result('stop_event').relay_pid",
+          "not result('stop_event').invite", "not result('stop_event').timing",
+          "result('stop_event').feeds_released == ['Feed A', 'Feed B', 'Feed POV']",
+          "result('stop_event').scene_kept", "timing_host.ended == 1", "timing_host.connected == 0"]
+timeout = "30s"

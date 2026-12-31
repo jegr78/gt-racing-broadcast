@@ -167,7 +167,8 @@ do = "final_lap"
   `gt7-cases` plays GT7 behaviours the race events do not show: a race loading from the grid
   on a sender's dashboard and a start line past the finish line. `outages` takes the Sheet, the
   on-air stream (with auto-failover) and OBS away and back, `arm-pov` plays manual arm and the
-  driver POV.
+  driver POV. `league` plays a league's own service and public timing host, `simulcast` a solo
+  stream to YouTube and Twitch.
 
 ## Checks and findings
 

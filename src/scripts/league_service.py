@@ -496,7 +496,7 @@ def fetch_result(cfg, ref, race, **kw):
     return status
 
 
-LIVE_TOP = ("state", "red_flag", "lap", "remaining", "track_name")
+LIVE_TOP = ("state", "red_flag", "remaining", "track_name")
 LIVE_ROW = ("pos", "entry", "number", "driver", "team", "class", "class_pos", "laps", "gap_s",
             "interval_s", "gap_ms", "interval_ms", "lapped", "status", "pit_stops", "last_lap_ms",
             "best_ms", "finished")
@@ -529,6 +529,9 @@ def live_state(ref, race, snap):
     out.update(_present(snap, LIVE_TOP))
     out.update({k: snap.get(k) for k in ("state", "track_name")})   # null until known
     out["red_flag"] = bool(snap.get("red_flag"))
+    if "lap" in snap:
+        lap = snap["lap"]               # the dashboard's {leader, count}
+        out["lap"] = _int(lap.get("leader") if isinstance(lap, dict) else lap)
     stint = snap.get("stint")
     out["stint"] = stint if _int(stint) is not None else None
     fl = snap.get("fastest")

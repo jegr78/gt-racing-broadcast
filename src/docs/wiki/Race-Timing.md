@@ -452,7 +452,8 @@ It never carries connection ids, corrections or who made them.
   tab is live, the relay reads its playlist every 30 seconds and the Dashboard area names
   its latency under the delays: the public delay should be at least the tower's delay
   plus that latency plus 5 seconds of buffer, and the line turns amber when it is lower.
-  It only advises; the public delay stays what you set. Race Control, the director and the Commentator
+  It only advises; the public delay stays what you set. After a relay start or a new event the
+  public table stays empty until its first data is as old as that delay. Race Control, the director and the Commentator
   Cockpit keep the live race. **Show dashboard**, **Hide dashboard** and the display
   switches act at once, never after a delay.
 - **Qualifying**: in qualifying mode the dashboard ranks the running segment by GT7's

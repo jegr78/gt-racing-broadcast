@@ -4,7 +4,7 @@
 A rehearsal of the product against simulated parties. Event start, stop and takeover
 launch no OBS app and skip Discord, Companion, Tailscale and the Funnel; OBS itself is
 simulated: its WebSocket, the Sheet, the Sheet push webhook, Discord webhooks and stream
-pulls come from the `RACECAST_SIM_*` loopback endpoints below. An unset or non-loopback
+pulls, the league service and the timing host come from the `RACECAST_SIM_*` loopback endpoints below. An unset or non-loopback
 endpoint is off, never the real one, and `install_network_guard` refuses every other
 outbound connection. Code that
 calls the C-level `_socket.socket` directly bypasses that guard and is out of scope.
@@ -28,6 +28,8 @@ DISCORD_WEBHOOK_URL = "RACECAST_SIM_DISCORD_WEBHOOK_URL"
 LEAGUE_SERVICE_URL = "RACECAST_SIM_LEAGUE_SERVICE_URL"  # stands in for the league LEAGUE_SERVICE_URL
 LEAGUE_SERVICE_KEY = "RACECAST_SIM_LEAGUE_SERVICE_KEY"  # the key the simulated service accepts
 BROADCAST_CHAT_URL = "RACECAST_SIM_BROADCAST_CHAT_URL"  # stands in for https://www.youtube.com, the live chat's origin
+TIMING_HOST_URL = "RACECAST_SIM_TIMING_HOST_URL"        # stands in for the league TIMING_HOST_URL
+TIMING_HOST_KEY = "RACECAST_SIM_TIMING_HOST_KEY"        # the publish key the simulated host accepts
 STREAM_BIN = "RACECAST_SIM_STREAM_BIN"              # directory with yt-dlp and streamlink stand-ins
 RTMP = "RACECAST_SIM_RTMP"                          # rtmp://127.0.0.1:<port>/<app>, a real OBS's stream sink
 FORCE = "RACECAST_SIM_FORCE"                        # the one profile a --force run allowed
@@ -37,6 +39,7 @@ DEFAULT_RELAY_PORT = 8088
 
 SCHEMES = {OBS_WS: ("ws",), SHEET_URL: ("http",), SHEET_PUSH_URL: ("http",),
            DISCORD_WEBHOOK_URL: ("http",), LEAGUE_SERVICE_URL: ("http",), BROADCAST_CHAT_URL: ("http",),
+           TIMING_HOST_URL: ("http",),
            RTMP: ("rtmp",)}
 REQUIRED = (SHEET_URL, STREAM_BIN)
 STREAM_TOOLS = ("yt-dlp", "streamlink")
@@ -136,6 +139,15 @@ def youtube_origin(environ=None):
     if not active(environ):
         return YOUTUBE
     return endpoint(BROADCAST_CHAT_URL, environ).rstrip("/")
+
+
+def timing_host(environ=None):
+    """(url, publish key) of the simulated timing host, or None: the host is off outside
+    simulation, without a loopback URL or without a key."""
+    environ = os.environ if environ is None else environ
+    url = endpoint(TIMING_HOST_URL, environ).rstrip("/") if active(environ) else ""
+    key = (environ.get(TIMING_HOST_KEY) or "").strip()
+    return (url, key) if url and key else None
 
 
 def rtmp_target(environ=None):
@@ -350,19 +362,20 @@ def with_stream_bin(environ):
 
 def config_overrides(environ=None):
     """ResolvedConfig field -> value for simulation: the simulated webhooks, and every
-    other league endpoint (Discord OAuth and voice, the timing host) blank. The league
-    service is the simulated one, off without a loopback URL."""
+    other league endpoint (Discord OAuth and voice, the Cloudflare account) blank. The league
+    service and the timing host are the simulated ones, off without a loopback URL."""
     environ = os.environ if environ is None else environ
     if not active(environ):
         return {}
     league = endpoint(LEAGUE_SERVICE_URL, environ)
+    host_url, host_key = timing_host(environ) or ("", "")
     return {"sheet_push_url": endpoint(SHEET_PUSH_URL, environ),
             "league_service_url": league,
             "league_service_key": (environ.get(LEAGUE_SERVICE_KEY) or "").strip() if league else "",
             "discord_webhook_url": endpoint(DISCORD_WEBHOOK_URL, environ),
             "discord_client_id": "", "discord_client_secret": "", "discord_voice_url": "",
             "timing_host_account_id": "", "timing_host_api_token": "",
-            "timing_host_publish_key": "", "timing_host_url": ""}
+            "timing_host_publish_key": host_key, "timing_host_url": host_url}
 
 
 def env_overrides(environ=None):
@@ -374,7 +387,8 @@ def env_overrides(environ=None):
     return {"RACECAST_SHEET_PUSH_URL": endpoint(SHEET_PUSH_URL, environ),
             "RACECAST_DISCORD_WEBHOOK_URL": endpoint(DISCORD_WEBHOOK_URL, environ),
             "RACECAST_DISCORD_CLIENT_ID": "", "RACECAST_DISCORD_CLIENT_SECRET": "",
-            "RACECAST_DISCORD_VOICE_URL": "", "RACECAST_TIMING_HOST_URL": "",
+            "RACECAST_DISCORD_VOICE_URL": "",
+            "RACECAST_TIMING_HOST_URL": (timing_host(environ) or ("",))[0],
             "RACECAST_GCLOUD_TTS_KEY": "", "RACECAST_GCLOUD_STT_KEY": "",
             "RACECAST_TS_API_KEY": ""}
 

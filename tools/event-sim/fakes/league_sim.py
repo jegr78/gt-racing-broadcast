@@ -93,6 +93,9 @@ def live_problem(body, events):
         return "mode must be race or qualifying"
     if not isinstance(body["entries"], list):
         return "entries must be a list"
+    for key in ("lap", "stint"):
+        if body.get(key) is not None and type(body[key]) is not int:
+            return f"{key} must be an integer or null"
     for row in body["entries"]:
         if not isinstance(row, dict) or not isinstance(row.get("pos"), int) or "entry" not in row \
                 or "driver" not in row:

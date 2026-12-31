@@ -1187,6 +1187,69 @@ def t_a_part_is_started_and_ended_with_the_typed_phrase():
     assert role.do("end_part", {})["status"].startswith("Part 1 ended")
 
 
+def _slow_start(event, seconds):
+    role, page, _ = make(party.DirectorRole, event=event)
+    page.add('.navbtn[data-area="broadcast"]')
+    page.add("#partActionBtn", text="Start Part 1", on_click=lambda: page.add("#partModalPhrase", text="START PART 1"))
+    page.add("#partModalInput")
+    status = page.add("#partStatus", text="Part 1 of 2 — OFFLINE")
+
+    def answer():
+        status.text = "● LIVE — Part 1 of 2"
+        page.respond("/parts/start")
+    page.add("#partModalConfirm", on_click=lambda: page.after(seconds, answer))
+    return role
+
+
+def t_start_part_of_a_simulcast_waits_for_youtube():
+    role = _slow_start({"simulcast": True}, 19.0)
+    assert role.do("start_part", {})["status"].startswith("● LIVE"), "the relay answers once YouTube is live"
+    fails(lambda: _slow_start({}, 19.0).do("start_part", {}), "within 8s")
+    fails(lambda: _slow_start({"simulcast": True}, 31.0).do("start_part", {}), "within 30s")
+
+
+def t_the_panel_facts_name_the_simulcast_chips_and_the_league_result():
+    role, page, _ = make(party.DirectorRole)
+    role.do("open", {})
+    assert role.page()["simulcast"] == [] and role.page()["league_result"] == ""
+    page.add("#partSimulcast .simchip", texts=["YT live", "TW retrying"])
+    page.add("#leagueState", text="League service: stored")
+    assert role.page()["simulcast"] == ["YT live", "TW retrying"] and role.page()["league_result"] == "League service: stored"
+
+
+def t_the_stand_in_roles_cut_and_restore_what_the_event_reaches():
+    class Host:
+        up = 1
+
+        def drop(self):
+            cut, self.up = self.up, 0
+            return cut
+
+        def snapshot(self):
+            return {"connections": 3}
+
+    class Ingest:
+        calls = []
+
+        def drop(self, platform):
+            self.calls.append(("drop", platform))
+            return 1 if platform == "twitch" else 0
+
+        def restore(self, platform):
+            self.calls.append(("restore", platform))
+
+        def snapshot(self):
+            return {"twitch": {"frames": 9}}
+    ctx = engine.RunContext(timing_host=Host(), ingest=Ingest())
+    host, ingest = REG["timing_host"](ctx, "timing_host"), REG["ingest"](ctx, "ingest")
+    assert host.do("drop", {}) == {"dropped": 1, "connections": 3}
+    fails(lambda: host.do("drop", {}), "no connection to cut")
+    assert ingest.do("drop", {"platform": "twitch"}) == {"twitch": {"frames": 9}}
+    assert ingest.do("restore", {"platform": "twitch"}) == {"twitch": {"frames": 9}}
+    fails(lambda: ingest.do("drop", {"platform": "youtube"}), "youtube receives no stream")
+    assert Ingest.calls == [("drop", "twitch"), ("restore", "twitch"), ("drop", "youtube")]
+
+
 def t_a_screenshot_blacks_out_the_event_links():
     role, page, _ = make(party.RaceControlRole)
     fails_shot = None
@@ -1366,30 +1429,30 @@ def stopping(home, obs, stop):
 
 
 def t_stop_event_names_what_the_stop_left_behind():
-    home = {"reports": {"old.html": 1}, "reviews": {}, "relay_pid": True, "invite": True, "timing": True,
+    home = {"reports": {"old.html": 1}, "reviews": {}, "relay_pid": True, "invite": True, "timing": True, "simulcast": True,
             "report_messages": 1}
     obs = StopObs()
 
     def stop():
         home.update(reports={"old.html": 1, "event.html": 5}, reviews={"race.html": 6}, relay_pid=False,
-                    invite=False, timing=False, report_messages=2)
+                    invite=False, timing=False, simulcast=False, report_messages=2)
         obs.rebuild("Feed B", "Intro Video", "Feed A")
     assert stopping(home, obs, stop).do("stop_event", {}) == {
         "job": "done", "report": True, "review": True, "report_sent": True, "relay_pid": False, "invite": False,
-        "timing": False, "scene_kept": True, "feeds_released": ["Feed A", "Feed B"]}, \
+        "timing": False, "simulcast": False, "scene_kept": True, "feeds_released": ["Feed A", "Feed B"]}, \
         "a file written, the message sent, the pid and links gone, only the feed inputs rebuilt after the click"
 
 
 def t_stop_event_tells_a_stop_that_left_everything_as_it_was():
     home = {"reports": {"old.html": 1}, "reviews": {"race.html": 2}, "relay_pid": True, "invite": True,
-            "timing": True, "report_messages": 1}
+            "timing": True, "simulcast": True, "report_messages": 1}
     obs = StopObs()
 
     def stop():
         obs.scene = "Standby"
     assert stopping(home, obs, stop).do("stop_event", {}) == {
         "job": "done", "report": False, "review": False, "report_sent": False, "relay_pid": True, "invite": True,
-        "timing": True, "scene_kept": False, "feeds_released": []}, \
+        "timing": True, "simulcast": True, "scene_kept": False, "feeds_released": []}, \
         "an old file is no new report, an earlier rebuild no release, a changed scene is named"
     home["reports"] = {"event.html": 1}
     out = stopping(home, obs, lambda: home.update(reports={"event.html": 2})).do("stop_event", {})
@@ -1397,7 +1460,7 @@ def t_stop_event_tells_a_stop_that_left_everything_as_it_was():
 
 
 def t_stop_event_at_an_obs_without_a_request_log_names_no_release():
-    home = {"reports": {}, "reviews": {}, "relay_pid": False, "invite": False, "timing": False,
+    home = {"reports": {}, "reviews": {}, "relay_pid": False, "invite": False, "timing": False, "simulcast": False,
             "report_messages": 0}
     out = stopping(home, StopObs(log=False), lambda: None).do("stop_event", {})
     assert out["scene_kept"] and "feeds_released" not in out, f"a real OBS keeps no request log: {out}"
@@ -1411,7 +1474,7 @@ def t_the_stack_reads_what_an_event_left_in_the_app_home():
         st.work, st.profile = work, "demo"
         st.sink = type("Sink", (), {"count": lambda self, needle: {stack.REPORT_MESSAGE: 2}[needle]})()
         empty = st.event_state()
-        assert empty == {"reports": {}, "reviews": {}, "relay_pid": False, "invite": False, "timing": False,
+        assert empty == {"reports": {}, "reviews": {}, "relay_pid": False, "invite": False, "timing": False, "simulcast": False,
                          "report_messages": 2}, empty
         runtime = os.path.join(work, "app", "runtime")
         for folder, name in (("reports", "event.html"), ("reports", "notes.txt"), ("reviews", "race.html")):
@@ -3826,8 +3889,8 @@ def t_the_second_directors_panel_is_producer_b_s():
     director, second = REG["director"], REG["director_b"]
     assert second.service == "relay_b" and director.service == "relay", "each panel is its own relay's"
     assert (second.path, second.selectors, second.crew) == (director.path, director.selectors, director.crew)
-    assert second.needs_second_producer and REG["producer_b"].needs_second_producer \
-        and not getattr(director, "needs_second_producer", False)
+    assert second.needs_event == REG["producer_b"].needs_event == "second_producer" \
+        and not getattr(director, "needs_event", "")
 
 
 def t_the_takeover_scenario_plays_the_approved_flow():

@@ -66,10 +66,12 @@ def t_live_state_off_the_contract_gets_400():
         for body, reason in ((_live(v=2), "v must be 1"), (_live(race="leg-9"), "race"),
                              (_live(ref="X"), "unknown ref"), (_live(mode="practice"), "mode"),
                              (_live(entries=[{"pos": "1"}]), "pos"),
-                             (_live(entries=[{"pos": 1, "entry": "e1", "driver": "Ann", "game_pos": 17}]), "game_pos")):
+                             (_live(entries=[{"pos": 1, "entry": "e1", "driver": "Ann", "game_pos": 17}]), "game_pos"),
+                             (_live(lap={"leader": 3, "count": 10}), "lap"), (_live(stint="Stint 1"), "stint")):
             st, err = _req(sim, "POST", "/v1/live", body)
             assert st == 400 and reason in err["error"], (body, err)
-        assert sim.rejected == 6 and sim.calls() == []
+        assert _req(sim, "POST", "/v1/live", _live(lap=None, stint=1))[0] == 200, "null and numbers are the contract"
+        assert sim.rejected == 8 and len(sim.calls()) == 1
 
 
 def t_an_empty_live_state_is_a_keep_alive_that_keeps_the_standings():

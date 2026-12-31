@@ -251,9 +251,10 @@ None left. The maintainer answered start, failure, priority and chat on 2026-12-
   `event stop` after the relay died still stops an idle daemon.
 - The daemon records its mode (simulation or live); `ensure_running` replaces a daemon
   of the other mode unless OBS streams through it.
-- No event-sim case: the event simulation's single `RACECAST_SIM_RTMP` sink takes one
-  publisher at a time. `tests/test_simulcast.py` runs the fan-out against two real
-  loopback ffmpeg sinks in CI instead.
+- The event simulation's `simulcast` scenario plays the dual case against
+  `tools/event-sim/fakes/ingest_sim.py`, which takes both publishers on one
+  `RACECAST_SIM_RTMP` port. `tests/test_simulcast.py` runs the fan-out against two real
+  loopback ffmpeg sinks.
 
 ## Left to the builder
 

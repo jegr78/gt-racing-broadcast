@@ -191,6 +191,7 @@ class ObsState:
         `grabber.frames(urls)` returns {url: (rgb, w, h) or None}, each feed's newest
         frame; without a grabber, screenshots show the synthetic pattern."""
         self.strict, self.clock = strict, clock
+        self.publisher = None       # an obs_publish.RtmpPublisher: StartStream then really sends
         self.lock = threading.RLock()
         self.listeners = []
         self.events, self.requests = [], []
@@ -781,6 +782,11 @@ class ObsState:
         if active == self.stream["active"]:
             raise ObsError(OUTPUT_RUNNING if active else OUTPUT_NOT_RUNNING,
                            "The stream output is already " + ("running." if active else "stopped."))
+        if self.publisher is not None:
+            try:
+                self.publisher.start(self.stream["service"].get("settings")) if active else self.publisher.stop()
+            except ValueError as exc:
+                raise ObsError(INVALID_FIELD, str(exc)) from None
         self._emit("StreamStateChanged", {"outputActive": False,
                                           "outputState": STARTING if active else STOPPING})
         self.stream["active"] = active

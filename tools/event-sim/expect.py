@@ -111,7 +111,8 @@ def _number(value):
 
 BUILTINS = {"len": len, "sorted": sorted, "pluck": pluck, "row": row, "drift": drift, "swaps": swaps,
             "unchanged": unchanged, "having": having, "number": number, "outside": outside}
-ROOTS = ("obs", "relay", "relay_b", "sheet", "webhook", "race", "page", "result", "ctc", "standin")
+ROOTS = ("obs", "relay", "relay_b", "sheet", "webhook", "race", "page", "result", "ctc", "standin", "league",
+         "timing_host", "ingest")
 MAX_LENGTH = 500
 
 

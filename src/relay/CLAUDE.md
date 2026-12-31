@@ -467,7 +467,8 @@ stand-ins first on `PATH` (every argv names them by absolute path, `simulation.t
 installs the network guard. Every Sheet tab URL goes through
 `_sheet_tab_csv_url` (`simulation.sheet_csv_url`), `is_channel` also accepts `sim://<name>`
 and `channel_url` passes it unchanged to the stand-ins (`yt-dlp ... -- sim://<name>`),
-`_timing_host_env_file` returns "" so the timing host stays off, `resolve_bind_addresses`
+`_timing_host_settings` answers only the loopback stand-in of `RACECAST_SIM_TIMING_HOST_URL`
+and `_KEY` (unset: the timing host stays off), `resolve_bind_addresses`
 keeps `--bind auto` on 127.0.0.1 (never the Tailscale IP), and `_companion_off`
 answers `/console/buttons` with 503 instead of reaching the Companion on this machine. Details:
 `src/scripts/CLAUDE.md`, "Simulation mode".

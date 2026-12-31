@@ -697,18 +697,55 @@ def t_relay_simulation_startup_refuses_a_missing_endpoint():
     assert env["PATH"].split(os.pathsep)[0] == d, "the relay must pull through the stream stand-ins"
 
 
-def t_relay_timing_host_is_off_in_simulation():
+def _timing_settings(m, **env):
+    """What the relay's publisher reads with a real host in the profile.env."""
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "profile.env")
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write("TIMING_HOST_URL=https://real.example.workers.dev\nTIMING_HOST_PUBLISH_KEY=real-key\n")
+        restore = _patched_env(RACECAST_PROFILE_ENV_FILE=path, **env)
+        try:
+            return m._timing_host_settings()
+        finally:
+            restore()
+
+
+def t_relay_timing_host_is_the_simulated_one_or_off_in_simulation():
     m = _relay()
-    restore = _patched_env(RACECAST_SIMULATION="1", RACECAST_PROFILE_ENV_FILE="/x/profile.env")
-    try:
-        assert m._timing_host_env_file() == ""
-    finally:
-        restore()
-    restore = _patched_env(RACECAST_PROFILE_ENV_FILE="/x/profile.env")
-    try:
-        assert m._timing_host_env_file() == "/x/profile.env"
-    finally:
-        restore()
+    assert _timing_settings(m) == ("https://real.example.workers.dev", "real-key"), "outside simulation the profile's"
+    assert _timing_settings(m, RACECAST_SIMULATION="1") is None, "unset: off, never the league's own host"
+    host = dict(RACECAST_SIMULATION="1", RACECAST_SIM_TIMING_HOST_KEY="sim-key")
+    assert _timing_settings(m, RACECAST_SIM_TIMING_HOST_URL="http://127.0.0.1:9", **host) == \
+        ("http://127.0.0.1:9", "sim-key")
+    for bad in ("https://real.example.workers.dev", "http://192.0.2.1:9", "https://127.0.0.1:9",
+                "http://127.0.0.1:9@evil.example", "ws://127.0.0.1:9"):
+        assert _timing_settings(m, RACECAST_SIM_TIMING_HOST_URL=bad, **host) is None, bad
+    assert _timing_settings(m, RACECAST_SIMULATION="1", RACECAST_SIM_TIMING_HOST_URL="http://127.0.0.1:9") is None, \
+        "a host without its key publishes nothing"
+
+
+def t_the_simulated_timing_host_is_ignored_outside_simulation():
+    env = {"RACECAST_SIM_TIMING_HOST_URL": "http://127.0.0.1:9", "RACECAST_SIM_TIMING_HOST_KEY": "k"}
+    assert sim.timing_host(env) is None
+    assert sim.config_overrides(env) == {} and sim.env_overrides(env) == {}
+
+
+def t_a_timing_host_off_loopback_refuses_the_simulation():
+    env = dict(ON, **PORTS, RACECAST_SIM_SHEET_URL="http://127.0.0.1:1/s", RACECAST_SIM_STREAM_BIN=_stream_bin(),
+               RACECAST_SIM_TIMING_HOST_URL="https://real.example.workers.dev")
+    assert any("RACECAST_SIM_TIMING_HOST_URL" in p for p in sim.problems(env)), sim.problems(env)
+    env["RACECAST_SIM_TIMING_HOST_URL"] = "http://127.0.0.1:9"
+    assert not any("TIMING_HOST" in p for p in sim.problems(env)), sim.problems(env)
+    assert "RACECAST_SIM_TIMING_HOST_URL" in sim._port_problem("9", env), "its port is taken"
+
+
+def t_config_overrides_name_the_simulated_timing_host_and_no_cloudflare_account():
+    env = dict(ON, RACECAST_SIM_TIMING_HOST_URL="http://127.0.0.1:9", RACECAST_SIM_TIMING_HOST_KEY="sim-key")
+    o = sim.config_overrides(env)
+    assert (o["timing_host_url"], o["timing_host_publish_key"]) == ("http://127.0.0.1:9", "sim-key")
+    assert (o["timing_host_account_id"], o["timing_host_api_token"]) == ("", "")
+    assert sim.env_overrides(env)["RACECAST_TIMING_HOST_URL"] == "http://127.0.0.1:9"
+    assert sim.env_overrides(dict(ON))["RACECAST_TIMING_HOST_URL"] == ""
 
 
 def t_guarded_argv_runs_a_script_behind_the_network_guard():

@@ -1,0 +1,102 @@
+# Simulcast: a solo commentary event whose Channel tab names YouTube and Twitch. The director's
+# Start Part sends OBS to the simulcast service, which copies one stream to both platforms, both
+# stand-ins on loopback. Twitch goes away for longer than the health monitor's grace while YouTube
+# keeps receiving, comes back by itself, and End Part ends both streams.
+description = "A solo stream to YouTube and Twitch at once: Twitch drops and comes back while YouTube stays on air."
+max_minutes = 8
+
+[event]
+profile = "solo-commentary"
+stints = 1
+parts = 2
+simulcast = true
+driver_telemetry = false
+
+[[step]]
+id = "relay_up"
+role = "api"
+do = "get"
+args = { path = "/status" }
+expect = ["relay.up", "relay.status.solo"]
+
+[[step]]
+id = "start_event"
+at = "after:relay_up"
+role = "producer"
+do = "start_event"
+expect = ["obs.scene == 'Standby'", "relay.up", "not obs.streaming"]
+
+[[step]]
+id = "on_program"
+at = "after:start_event"
+role = "director"
+do = "scene"
+args = { scene = "Program" }
+expect = ["obs.scene == 'Program'", "not ingest.youtube.connected", "not ingest.twitch.connected"]
+timeout = "30s"
+
+[[step]]
+id = "go_live"
+at = "after:on_program"
+role = "director"
+do = "start_part"
+expect = ["obs.streaming", "page('director').simulcast == ['YT live', 'TW live']",
+          "ingest.youtube.frames > 0", "ingest.twitch.frames > 0"]
+timeout = "20s"
+shot = { name = "simulcast-live", role = "director" }
+
+[[step]]
+id = "twitch_lost"
+at = "after:go_live+3s"
+role = "ingest"
+do = "drop"
+args = { platform = "twitch" }
+expect = ["page('director').simulcast[0] == 'YT live'", "page('director').simulcast[1] == 'TW retrying'"]
+timeout = "40s"
+shot = { name = "simulcast-twitch-lost", role = "director" }
+
+# A pusher that reconnects within 15 s is no warning.
+[[step]]
+id = "warned"
+at = "after:twitch_lost"
+role = "api"
+do = "get"
+args = { path = "/status" }
+expect = ["having(relay.status.health.reasons, 'Twitch is not receiving the stream', 'YouTube stays on air') != []",
+          "having(relay.status.health.reasons, 'YouTube is not receiving') == []",
+          "ingest.twitch.refused > 0", "ingest.twitch.connections == 1",
+          "ingest.twitch.frames == result('twitch_lost').twitch.frames",
+          "ingest.youtube.frames > result('twitch_lost').youtube.frames", "ingest.youtube.connections == 1"]
+timeout = "45s"
+
+[[step]]
+id = "twitch_up"
+at = "after:warned"
+role = "ingest"
+do = "restore"
+args = { platform = "twitch" }
+expect = ["page('director').simulcast == ['YT live', 'TW live']", "ingest.twitch.connections == 2",
+          "ingest.twitch.frames > result('twitch_up').twitch.frames",
+          "having(relay.status.health.reasons, 'Twitch is not receiving') == []",
+          "ingest.youtube.connections == 1", "ingest.youtube.refused == 0"]
+timeout = "90s"
+
+[[step]]
+id = "off_air"
+at = "after:twitch_up"
+role = "director"
+do = "end_part"
+expect = ["not obs.streaming", "not ingest.youtube.connected", "not ingest.twitch.connected"]
+timeout = "20s"
+
+[[step]]
+id = "stop_event"
+at = "after:off_air"
+role = "producer"
+do = "stop_event"
+expect = ["not relay.up", "result('stop_event').report", "result('stop_event').report_sent",
+          "result('stop_event').review", "not result('stop_event').relay_pid",
+          "not result('stop_event').invite", "not result('stop_event').timing",
+          "not result('stop_event').simulcast",
+          "result('stop_event').feeds_released == ['Feed POV']", "result('stop_event').scene_kept"]
+timeout = "30s"
