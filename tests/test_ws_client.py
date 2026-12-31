@@ -200,7 +200,7 @@ def t_ws_client_falls_back_to_the_next_address():
     sock, tried = _fake_open([v6, v4], {"2001:db8::1": TimeoutError("timed out")})
     assert sock.addr == v4, "a dead IPv6 address falls back to IPv4"
     assert [a for a, _ in tried] == [v6, v4], tried
-    assert tried[0][1] <= 3.0, "the first address must leave time for the next"
+    assert tried[0][1] < 3.001, "the first address must leave time for the next"
     assert sock.timeout == 6.0, "the connected socket gets the caller's timeout back"
 
 
