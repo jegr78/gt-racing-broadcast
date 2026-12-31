@@ -9110,8 +9110,35 @@ def t_deploy_without_shipped_sources_is_a_clear_error():
 
 
 def t_timing_host_sources_exist():
-    worker, page = m._timing_host_sources()
-    assert b"TimingRoom" in worker and "timing-logic" in page
+    worker, pages = m._timing_host_sources()
+    assert b"TimingRoom" in worker and "timing-logic" in pages["page.js"]
+    assert "DeskGuest" in pages["desk-page.js"] and "/chat/send" not in pages["desk-page.js"]
+
+
+def t_public_desk_link_follows_the_switch_and_the_event():
+    import driver_invite
+    import public_desk
+    env, runtime = _host_profile("NAME=Demo\nTIMING_HOST_URL=https://h\nTIMING_HOST_PUBLISH_KEY=" + "k" * 32 + "\n"), \
+        tempfile.mkdtemp()
+    nudged = []
+
+    def desk(choice=None, available=True, **kw):
+        return m.event_desk_data(choice, env=env, runtime=runtime, relay=lambda: None,
+                                 nudge=lambda: nudged.append(1), available=available, **kw)
+    assert desk()["on"] is False and desk()["active"] is False, "off until the league turns it on"
+    assert desk("on", available=False)["ok"] is False, "only solo POV has the desk"
+    d = desk("on")
+    assert d["on"] and not d["active"], "without an event there is no link"
+    assert desk(new=True)["ok"] is False
+    invite = os.path.join(runtime, "driver-invite.json")
+    driver_invite.create(invite)
+    d = desk("on")
+    assert d["url"].startswith("https://h/e/"), d
+    assert desk(new=True)["url"] != d["url"], "a new link replaces the old one"
+    assert desk("off")["active"] is False and nudged, "off closes the desk at once"
+    desk("on")
+    m._stop_driver_invite(path=invite)
+    assert public_desk.current(public_desk.path_in(runtime)) is None, "Stop event ends the link"
 
 
 def t_gt7_discover_cmd_single_save(capsys=None):

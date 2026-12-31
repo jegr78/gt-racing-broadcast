@@ -20,6 +20,7 @@
   racecast event telemetry [on|off|league] [--league on|off]  # driver features for this event, or the league's DRIVER_TELEMETRY
   racecast event flags [graphic|chip|both|off]  # what Race Control's flag signals put on air (FLAG_ON_AIR)
   racecast event invite [--new]             # driver telemetry invite link (event start creates it, stop ends it)
+  racecast event public-desk [on|off] [--new]  # public read-only Race Engineer desk on the league's timing host (solo POV)
   racecast event timing [--new] [--serve hosted|funnel]  # public live timing link (event start creates it, stop ends it)
   racecast event race [--formation on|off] [--laps N|--time] [--restart keep|neutralise] [--last-lap-seconds N]  # driver telemetry race
   racecast event league [REF]                # load the event REF from the league service (LEAGUE_SERVICE_URL), or show the loaded one and the service's events; stop clears it
@@ -1314,7 +1315,7 @@ EXTRA_VERBS = {
 # Internal verbs: routed but never advertised (frozen feed children use run-feed).
 HIDDEN_VERBS = {"streams": ("run-feed",)}
 ONESHOTS = ("preflight", "speedtest", "cookies", "graphics", "media", "brands", "setup", "install-tools", "install-apps", "obs-browser", "update")
-EVENT_VERBS = ("status", "start", "stop", "takeover", "track", "invite", "telemetry", "timing", "race", "league",
+EVENT_VERBS = ("status", "start", "stop", "takeover", "track", "invite", "telemetry", "timing", "public-desk", "race", "league",
                "result", "review", "flags")
 TAILSCALE_VERBS = ("up", "down", "status", "logs")
 OBS_VERBS = ("refresh", "collection", "logs", "stream-target", "benchmark")
@@ -5927,17 +5928,23 @@ def gt7_data_update_data():
 
 
 def _timing_host_sources():
-    """(worker.js bytes, timing page text) from the checkout, the package or the binary."""
-    worker = resource_path("timing-host/worker.js")
-    page = next((p for p in (resource_path("console/timing.html"), resource_path("timing.html"))
-                 if os.path.exists(p)), None)
-    if page is None or not os.path.exists(worker):
-        raise FileNotFoundError("this install lacks the timing host files (timing-host/worker.js, "
-                                "timing.html): reinstall or update racecast")
-    with open(worker, "rb") as fh:
-        worker_src = fh.read()
-    with open(page, encoding="utf-8") as fh:
-        return worker_src, fh.read()
+    """(worker.js bytes, {module name: viewer page}) from the checkout, the package or the binary."""
+    import public_desk_page
+
+    def text(folder, name):
+        path = next((p for p in (resource_path(f"{folder}/{name}"), resource_path(name)) if os.path.exists(p)), None)
+        if path is None:
+            raise FileNotFoundError(f"this install lacks a timing host file ({name}): "
+                                    "reinstall or update racecast")
+        with open(path, encoding="utf-8") as fh:
+            return fh.read()
+    worker_src = text("timing-host", "worker.js").encode("utf-8")
+    try:
+        desk = public_desk_page.build(text("console", "race-engineer.html"), text("ui", "telemetry-widgets.js"),
+                                      text("console", "public-desk.js"))
+    except ValueError as e:
+        raise OSError(str(e)) from e
+    return worker_src, {"page.js": text("console", "timing.html"), "desk-page.js": desk}
 
 
 def timing_host_deploy_data(deploy_fn=None, env=None, nudge=None):
@@ -5964,10 +5971,10 @@ def timing_host_deploy_data(deploy_fn=None, env=None, nudge=None):
         if not written.get("ok"):
             return {"ok": False, "error": written.get("error") or "could not store the publish key"}
     try:
-        worker_src, page_src = _timing_host_sources()
+        worker_src, pages = _timing_host_sources()
     except OSError as e:
         return {"ok": False, "error": str(e)}
-    r = (deploy_fn or timing_host_deploy.deploy)(account, token, active, worker_src, page_src, key)
+    r = (deploy_fn or timing_host_deploy.deploy)(account, token, active, worker_src, pages, key)
     if not r.get("ok"):
         return r
     written = _set_env_key(path, "TIMING_HOST_URL", r["url"])
@@ -5988,10 +5995,10 @@ def timing_host_status_data(status_fn=None, env=None):
         if os.path.exists(path):
             with open(path, encoding="utf-8") as fh:
                 values = parse_env_text(fh.read())
-        worker_src, page_src = _timing_host_sources()
+        worker_src, pages = _timing_host_sources()
         r = (status_fn or timing_host_deploy.status)(
             values.get("TIMING_HOST_ACCOUNT_ID", ""), values.get("TIMING_HOST_API_TOKEN", ""),
-            active, worker_src, page_src)
+            active, worker_src, pages)
         live = _relay_timing_link()
         return dict(r, relay=(live or {}).get("host"))
     except Exception as exc:
@@ -7099,6 +7106,20 @@ def _start_driver_invite(fresh, path=None, race_data=True, links=True):
         timing_link.clear(timing)       # a new event also starts on the default served path
     if links and (fresh or timing_link.current(timing) is None):
         timing_link.create(timing)
+    _sync_public_desk(runtime, fresh=fresh)
+
+
+def _sync_public_desk(runtime, fresh=False, on=None):
+    """Give the running event its public desk link (#1714) when the league's switch is on,
+    else none. `fresh` replaces the last event's."""
+    import public_desk
+    path = public_desk.path_in(runtime)
+    if on is None:
+        on = _profile_has_telemetry() and public_desk.league_on(_driver_telemetry_env(_active_config()))
+    if not on:
+        public_desk.clear(path)
+    elif fresh or public_desk.current(path) is None:
+        public_desk.create(path)
 
 
 def _stopping_event_mode(alive):
@@ -7146,6 +7167,7 @@ def _stop_driver_invite(path=None):
     import driver_invite
     import driver_requests
     import league_service
+    import public_desk
     import timing_link
     path = path or _driver_invite_path()
     folder = os.path.dirname(os.path.abspath(path))
@@ -7153,6 +7175,7 @@ def _stop_driver_invite(path=None):
     for what, clear in (("driver invite", lambda: driver_invite.clear(path)),
                         ("driver requests", lambda: driver_requests.clear(driver_requests.path_in(folder))),
                         ("public timing link", lambda: timing_link.clear(timing_link.path_in(folder))),
+                        ("public desk link", lambda: public_desk.clear(public_desk.path_in(folder))),
                         ("league event", lambda: league_service.clear(league_service.path_in(folder)))):
         try:
             clear()
@@ -7316,11 +7339,11 @@ TIMING_END_WAIT_S = 6.0   # covers the publisher's own bounded connect to an old
 def _wait_timing_host_end(relay=None, sleep=time.sleep, clock=time.monotonic):
     """After the timing link was cleared: give a running relay's publisher a bounded
     moment to send `end` to the host before the relay stops."""
-    relay = relay or _relay_timing_link
+    reads = [relay] if relay else [_relay_timing_link, _relay_public_desk]
     deadline = clock() + TIMING_END_WAIT_S
     while True:
-        host = (relay() or {}).get("host") or {}
-        if not (host.get("configured") and host.get("room")):
+        hosts = [(read() or {}).get("host") or {} for read in reads]
+        if not any(host.get("configured") and host.get("room") for host in hosts):
             return
         if clock() >= deadline:
             return
@@ -7409,6 +7432,82 @@ def event_timing_cmd(rest):
             print(f"  host:    {state}, {host.get('viewers', 0)} viewers")
     print(f"  funnel:  {funnel}\n"
           f"  tailnet: {d['tailnet'] or 'unknown (is Tailscale up?)'}")
+
+
+def _relay_public_desk():
+    """The running relay's /engineer/public-desk (hosted link, host status), or None."""
+    try:
+        return _relay_fetch_json(f"http://127.0.0.1:{_relay_port()}/engineer/public-desk", timeout=2)
+    except Exception:  # noqa: BLE001  no relay, or one that is starting
+        return None
+
+
+def event_desk_data(choice=None, new=False, env=None, runtime=None, relay=None, nudge=None, available=None):
+    """The public read-only Race Engineer desk (#1714): {ok, available, on, configured,
+    active, url, created, host}. `choice` "on" or "off" writes the league's switch, `new`
+    replaces the running event's link. `env` to `available` are test seams."""
+    import driver_invite
+    import public_desk
+    import timing_host
+    env = env or _driver_telemetry_env(_active_config())
+    if not env:
+        return {"ok": False, "error": "no active profile"}
+    available = _profile_has_telemetry() if available is None else available
+    runtime = runtime or _runtime_dir()
+    path, event = public_desk.path_in(runtime), os.path.join(runtime, "driver-invite.json")
+    if choice not in (None, "on", "off"):
+        return {"ok": False, "error": "choose on or off"}
+    if choice == "on" and not available:
+        return {"ok": False, "error": "The public desk needs a solo POV profile with telemetry."}
+    if choice is not None:
+        written = _set_env_key(env, public_desk.KEY, choice)
+        if not written.get("ok"):
+            return {"ok": False, "error": written.get("error") or "could not write profile.env"}
+    on, running = public_desk.league_on(env), driver_invite.current(event) is not None
+    if new:
+        if not on or not running:
+            return {"ok": False, "error": "No public desk is open: turn it on and start the event first"}
+        public_desk.create(path)
+    elif choice is not None:
+        _sync_public_desk(runtime, on=on and running)
+    if new or choice is not None:
+        (nudge or _nudge_relay_timing_host)()
+    settings, link = timing_host.read_settings(env), public_desk.current(path)
+    return {"ok": True, "available": available, "on": on, "configured": settings is not None,
+            "active": link is not None, "created": link["created"] if link else None,
+            "url": timing_host.desk_viewer_url(settings.url, link["id"]) if settings and link else None,
+            "host": ((relay or _relay_public_desk)() or {}).get("host")}
+
+
+def event_desk_cmd(rest):
+    """racecast event public-desk [on|off] [--new]."""
+    import argparse
+    parser = argparse.ArgumentParser(
+        prog="racecast event public-desk",
+        description="Show the public read-only Race Engineer desk's link, for anyone, without a login. "
+                    "It runs on the league's timing host. on or off sets RACE_ENGINEER_PUBLIC in the "
+                    "league's profile.env; --new replaces the running event's link.")
+    parser.add_argument("choice", nargs="?", choices=("on", "off"))
+    parser.add_argument("--new", action="store_true", help="replace the link: the old one stops working")
+    args = parser.parse_args(rest)
+    _apply_active_profile_env()
+    d = event_desk_data(args.choice, new=args.new)
+    if not d["ok"]:
+        print(d["error"])
+        sys.exit(1)
+    print(f"Public Race Engineer desk: {'on' if d['on'] else 'off'}.")
+    if not d["on"]:
+        return
+    if not d["configured"]:
+        print("  No timing host: set it up first (`racecast timing-host deploy`).")
+    elif not d["active"]:
+        print("  No link: `racecast event start` creates one.")
+    else:
+        print(f"  link: {d['url']}")
+        host = d["host"] or {}
+        if host:
+            state = "connected" if host.get("connected") else (host.get("last_error") or "not connected")
+            print(f"  host: {state}, {host.get('viewers', 0)} viewers")
 
 
 NO_LEAGUE_SERVICE = "No league service: set LEAGUE_SERVICE_URL and LEAGUE_SERVICE_KEY in the profile."
@@ -9239,6 +9338,7 @@ DISPATCH = {
     ("event", "telemetry"): event_telemetry_cmd,
     ("event", "flags"): event_flags_cmd,
     ("event", "timing"): event_timing_cmd,
+    ("event", "public-desk"): event_desk_cmd,
     ("event", "race"): event_race_cmd,
     ("event", "league"): event_league_cmd,
     ("event", "result"): event_result_cmd,

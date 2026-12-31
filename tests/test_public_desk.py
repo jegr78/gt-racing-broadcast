@@ -153,6 +153,14 @@ def t_a_finished_section_keeps_its_version_while_the_lap_grows():
     assert pd.encode([dict(p) for p in points[:10]], True).v == first.v, "the room is never sent it again"
 
 
+def t_the_streaming_pc_serves_no_guest():
+    import console_policy as cp
+    for route in ("access", "snapshot", "history", "lap", "compare", "trace", "outline"):
+        assert cp.min_capability(["race-engineer", route]) == cp.Requirement(cp.RACE_ENGINEER, False), \
+            "the desk under /console still asks for the role"
+    assert cp.min_capability(["engineer", "public-desk"]) is None, "the link's status never leaves the tailnet"
+
+
 def t_the_engineers_comparison_queue_stays_empty():
     with _Rig() as r:
         def refuse(*_a):

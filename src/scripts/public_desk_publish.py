@@ -72,6 +72,7 @@ class Budget:
 class DeskPublisher(timing_publish.Publisher):
     """settings_fn() -> timing_host.Settings | None; link_fn() -> link id | None;
     feed_fn() -> public_desk.Feed | None; still_fn() -> JPEG bytes | None."""
+    RENEW = "racecast event public-desk --new"
 
     def __init__(self, settings_fn, link_fn, feed_fn, still_fn=lambda: None, **kw):
         super().__init__(settings_fn, link_fn, body_fn=None, served_fn=lambda: "hosted",

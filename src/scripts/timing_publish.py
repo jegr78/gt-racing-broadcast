@@ -33,11 +33,11 @@ LOG = logging.getLogger("racecast.timing_publish")
 REPLACED = "another relay publishes to this timing link and took it over"
 
 
-def _explain(error):
+def _explain(error, renew="racecast event timing --new"):
     """A refused or closed connection as the producer's next step."""
     text = str(error)
     if "410" in text:
-        return "this timing link has ended on the host: renew it with `racecast event timing --new`"
+        return f"this link has ended on the host: renew it with `{renew}`"
     if "404" in text:
         return "the host runs an older version: run `racecast timing-host deploy` again"
     if "401" in text:
@@ -51,6 +51,7 @@ class Publisher:
     """settings_fn() -> timing_host.Settings | None; link_fn() -> link id | None;
     body_fn() -> (public JSON bytes, age_s); served_fn() -> "hosted" | "funnel";
     fallback_fn() -> Funnel page URL | None; brands_fn() -> {brand key: PNG bytes}."""
+    RENEW = "racecast event timing --new"
 
     def __init__(self, settings_fn, link_fn, body_fn, served_fn, fallback_fn,
                  brands_fn=dict, connect=ws_client.WsClient.connect, clock=time.monotonic,
@@ -175,7 +176,7 @@ class Publisher:
             conn = self._connect(url, {"Authorization": f"Bearer {self._settings.key}"},
                                  timeout=SOCKET_TIMEOUT_S)
         except (OSError, ValueError) as e:
-            self._fail(_explain(e) or f"cannot reach the timing host: {e}", now)
+            self._fail(_explain(e, self.RENEW) or f"cannot reach the timing host: {e}", now)
             return False
         with self._lock:
             self._conn, self._conn_link, self._room, self._opened_at = conn, link, link, now
@@ -325,7 +326,7 @@ class Publisher:
                 text = self._conn.recv_text(timeout=RECV_POLL_S)
             except (OSError, ConnectionError) as e:
                 self._close()
-                self._fail(_explain(e) or f"the timing host closed the connection: {e}", self._clock())
+                self._fail(_explain(e, self.RENEW) or f"the timing host closed the connection: {e}", self._clock())
                 return
             if text is None:
                 return
