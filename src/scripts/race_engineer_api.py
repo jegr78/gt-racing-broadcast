@@ -197,17 +197,21 @@ class Service:
     def snapshot(self, ref=None, reference=None):
         """The live values; with `ref`, a lap id, the live delta measures against that lap."""
         result = self.live.snapshot(compact=True)
-        result["dash"] = None
-        if self._telemetry is not None:
-            chosen = self._chosen(ref, reference, result.get("current")) if ref is not None else None
-            dash = self._telemetry.dash(reference=chosen)
-            result["dash"] = dict(dash, ref_id=ref) if dash is not None and chosen is not None else dash
+        result["dash"] = self.dash(result.get("current"), ref, reference)
         if result.get("current"):
             result["current"] = public_lap(result["current"], False)
         packets = self._packets() if self._packets else None
         if packets is not None:
             result["packets"] = packets
         return result
+
+    def dash(self, current, ref=None, reference=None):
+        """The shared dashboard engine's values, measured against `ref` when it is given."""
+        if self._telemetry is None:
+            return None
+        chosen = self._chosen(ref, reference, current) if ref is not None else None
+        dash = self._telemetry.dash(reference=chosen)
+        return dict(dash, ref_id=ref) if dash is not None and chosen is not None else dash
 
     def _chosen(self, ref, reference, current):
         """(lap_s, dists, times) of a confirmed lap of the current car and track, or None.

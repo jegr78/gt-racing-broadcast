@@ -239,7 +239,8 @@ class LiveObserver:
     """Upshifts of the lap in progress against the vehicle's power-equality reference.
 
     Fed one packet at a time on one thread; `reader(car_id)` returns the machine-local
-    cached source (Cache.read) and is called once per vehicle. Never accesses the network."""
+    cached source (Cache.read) and is called once per vehicle and lap, so a reference fetched
+    meanwhile shows from the next lap on. Never accesses the network."""
 
     def __init__(self, reader):
         self._reader = reader
@@ -254,14 +255,9 @@ class LiveObserver:
     def feed(self, pkt, t, session=None):
         car, lap = getattr(pkt, 'car_id', None), getattr(pkt, 'lap', None)
         if car != self._car:
-            self._car, self._ratios, self._reference = car, None, None
-            self._external, self._warnings = None, []
-            if isinstance(car, int) and car > 0:
-                try:
-                    self._external = self._reader(car)
-                except (OSError, ValueError, TypeError) as exc:
-                    self._warnings = ['Shift reference cache unreadable: '+type(exc).__name__]
+            self._car, self._ratios = car, None
         if (car, lap, session) != self._key:
+            self._load(car)
             self._key, self._rows, self._events, self._scanned_t = (car, lap, session), [], [], None
         ratios = _live_ratios(pkt)
         if ratios is not None and ratios != self._ratios:
@@ -273,6 +269,14 @@ class LiveObserver:
                            'clutch_engagement': getattr(pkt, 'clutch_engagement', None)})
         if len(self._rows) > LIVE_ROWS:
             del self._rows[:len(self._rows)-LIVE_ROWS]
+
+    def _load(self, car):
+        self._external, self._warnings, self._reference = None, [], None
+        if isinstance(car, int) and car > 0:
+            try:
+                self._external = self._reader(car)
+            except (OSError, ValueError, TypeError) as exc:
+                self._warnings = ['Shift reference cache unreadable: '+type(exc).__name__]
 
     def _reference_doc(self):
         if self._reference is None:

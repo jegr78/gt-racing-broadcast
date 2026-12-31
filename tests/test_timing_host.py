@@ -46,7 +46,7 @@ def t_parse_host_frame_rejects_unknown():
 def t_script_name_is_valid():
     for profile in ("ERF Endurance_2", "demo", "x" * 200, "Ünïcode league"):
         name = th.script_name(profile)
-        assert re.fullmatch(r"racecast-timing-[a-z0-9-]{1,47}", name), (profile, name)
+        assert re.fullmatch(r"timing-[a-z0-9-]{1,47}", name), (profile, name)
         assert not name.endswith("-"), name
 
 
@@ -55,9 +55,9 @@ def t_script_name_differs_per_profile():
 
 
 def t_urls():
-    host = "https://racecast-timing-demo.example.workers.dev"
+    host = "https://timing-demo.example.workers.dev"
     assert th.publish_url(host, LINK) == \
-        f"wss://racecast-timing-demo.example.workers.dev/t/{LINK}/publish?v=1"
+        f"wss://timing-demo.example.workers.dev/t/{LINK}/publish?v=1"
     assert th.viewer_url(host + "/", LINK) == f"{host}/t/{LINK}"
 
 

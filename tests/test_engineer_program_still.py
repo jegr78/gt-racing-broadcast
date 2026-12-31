@@ -25,7 +25,7 @@ def _run_js(src):
     if not node:
         print("  (node not installed, JS check skipped)")
         return None
-    return subprocess.run([node, "-"], input=src, capture_output=True, text=True,
+    return subprocess.run([node, "-"], input="const GUEST = null;\n" + src, capture_output=True, text=True,
                           encoding="utf-8", errors="replace", check=True, timeout=30).stdout
 
 

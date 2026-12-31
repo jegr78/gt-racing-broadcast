@@ -10,6 +10,7 @@ import queue
 import threading
 import time
 import uuid
+import zlib
 
 import gt7_context
 import gt7_track_definitions
@@ -23,11 +24,12 @@ PACKETS_MAX = 2048
 SAMPLES_MAX = 20001
 PENDING_MAX = 4
 SESSIONS_MAX = 8
-SUMMARIES_MAX = 512
+SUMMARIES_MAX = 4096             # a 24 h race on the shortest tracks stays below it
 DETAILS_MAX = 16
 DETAIL_BYTES_MAX = 16 * 1024 * 1024
 ENTRY_BYTES_MAX = 1024 * 1024
 RECOVERY_MAX = 8
+ARCHIVE_BYTES_MAX = 256 * 1024 * 1024    # compressed older laps; 24 h need about 40 MB
 STALE_S = 5.0
 AUTOPILOT_ONSET_S = 2.0  # GT7's auto drive takes the car over at most this long after the finish line
 AUTOPILOT_HOLD_S = 1.0  # a gear change also cuts the throttle under a held pedal, far shorter
@@ -423,15 +425,19 @@ class _SteadyDefinitions:
                 self._kept.setdefault((definition["layout_id"], definition["reverse"]), definition)
 
 
-def _decorate(row, context, definitions, tracks):
-    result = dict(row)
-    result["notes"] = [
+def _notes(row, context):
+    return [
         note
         for note in context.get("notes", [])
         if note["scope"] == "recording"
         or note.get("session") == row.get("recording_session", row["session"])
         and (note["scope"] == "session" or note.get("lap") == row["lap"])
     ]
+
+
+def _decorate(row, context, definitions, tracks):
+    result = dict(row)
+    result["notes"] = _notes(row, context)
     if definitions is not None and tracks is not None:
         session = result["session"]
         measured = dict(result, session=result.get("recording_session", session))
@@ -545,6 +551,7 @@ class Store:
         queue_max=PACKETS_MAX,
         details_max=DETAILS_MAX,
         summaries_max=SUMMARIES_MAX,
+        archive_max=ARCHIVE_BYTES_MAX,
         recording_source=None,
         context_source=None,
         fuel=None,
@@ -581,6 +588,9 @@ class Store:
         self._epoch, self._sequence, self._revision = 0, 0, 0
         self._dropped, self._seen_drops = 0, 0
         self._details_max, self._summaries_max = details_max, summaries_max
+        self._race_clock, self._clock_at = 0.0, None   # seconds the game ran, across sessions
+        self._theory = (None, None, None)       # (pool, theoretical best, mini-sector sum)
+        self._archive, self._archive_max = {}, archive_max     # lap id -> compressed older detail
         self._details, self._summaries = (
             collections.OrderedDict(),
             collections.OrderedDict(),
@@ -661,6 +671,7 @@ class Store:
             "shifts": None,
             "after_line": None,
             "before_line": None,
+            "race_clock_s": self._race_clock,
             "theoretical_s": None,
             "theoretical_confirmed": False,
             "theoretical_sectors": None,
@@ -698,6 +709,7 @@ class Store:
         self._session_keys.clear()
         self._summaries.clear()
         self._details.clear()
+        self._archive.clear()
         self._sessions.clear()
         self._sizes.clear()
         self._closed_previous.clear()
@@ -827,6 +839,9 @@ class Store:
             self._mapping_known = abs(wall - self._recording_started) <= 0.2
             self._session_offset = 0
         replay._feed(wall, pkt)
+        if self._clock_at is not None and not pkt.paused and not self._clock_at[1]:
+            self._race_clock += max(0.0, wall - self._clock_at[0])
+        self._clock_at = (wall, pkt.paused)
         self._receipt = (
             mono,
             wall,
@@ -1036,15 +1051,24 @@ class Store:
                 (n for n in candidates if self._details[n]["session_id"] != sid),
                 candidates[0],
             )
-            del self._details[old]
+            row = self._details.pop(old)
             self._sizes.pop(old, None)
-            if old in self._summaries:
+            if old in self._summaries and not self._keep(old, row):
                 self._summaries[old] = dict(
                     self._summaries[old], detail_state="evicted"
                 )
 
+    def _keep(self, lid, row):
+        """Move a detail out of the working set into the compressed archive, while there is room."""
+        packed = zlib.compress(json.dumps(row, allow_nan=False).encode("utf-8"))
+        if len(packed) + sum(map(len, self._archive.values())) > self._archive_max:
+            return False
+        self._archive[lid] = packed
+        return True
+
     def _drop_summary(self, lid):
         self._summaries.pop(lid, None)
+        self._archive.pop(lid, None)
         self._details.pop(lid, None)
         self._sizes.pop(lid, None)
         self._bindings.pop(lid, None)
@@ -1127,7 +1151,14 @@ class Store:
             and gt7_context.compatible(current or {}, r)
         ]
         best = min(eligible, key=lambda r: r["time_s"], default=None)
-        theory = theoretical(eligible)
+        laps = list(self._summaries.values())
+        digest = hashlib.sha256(
+            json.dumps([list(self._sessions.values()), laps], sort_keys=True, allow_nan=False).encode()
+        ).hexdigest()
+        pool = (digest, [r["id"] for r in eligible])
+        if pool != self._theory[0]:     # published twice a second, changed once a lap
+            self._theory = (pool, theoretical(eligible), mini_sector_sum(eligible))
+        theory = self._theory[1]
         doc.update(
             revision=self._revision,
             current=current,
@@ -1136,7 +1167,7 @@ class Store:
             pit=replay.eng.pit_state(),
             receipt=self._receipt,
             sessions=list(self._sessions.values()),
-            laps=list(self._summaries.values()),
+            laps=laps,
             best_s=best["time_s"] if best else None,
             best_id=best["id"] if best else None,
             shifts=self._shifts.snapshot(),
@@ -1145,14 +1176,9 @@ class Store:
             theoretical_s=theory["time_s"] if theory else None,
             theoretical_confirmed=bool(theory and theory["confirmed"]),
             theoretical_sectors=theory["sectors"] if theory else None,
-            mini_sector_sum_s=mini_sector_sum(eligible),
+            mini_sector_sum_s=self._theory[2],
             warnings=[self._context_error] if self._context_error else [],
         )
-        digest = hashlib.sha256(
-            json.dumps(
-                [doc["sessions"], doc["laps"]], sort_keys=True, allow_nan=False
-            ).encode()
-        ).hexdigest()
         if digest != self._history_hash:
             self._history_revision += 1
             self._history_hash = digest
@@ -1259,15 +1285,48 @@ class Store:
             )
         return result
 
-    def detail(self, lid):
+    def instruments_now(self):
+        """The newest packet's instruments, ahead of the next publication."""
+        return dict(self._values)
+
+    def laps_begun_before(self, wall):
+        """{lap id: session id} of the laps begun before `wall`, the running one included;
+        every lap when `wall` is no time."""
+        with self._lock:
+            doc = self._published
+        rows = doc["laps"] + ([doc["current"]] if doc["current"] else [])
+        known = isinstance(wall, (int, float)) and not isinstance(wall, bool)
+
+        def began(row):
+            if row.get("_start_wall") is not None:
+                return row["_start_wall"]
+            return doc["receipt"][1] - row["elapsed_s"] if doc["receipt"] and row.get("elapsed_s") is not None else 0
+        return {r["id"]: r["session_id"] for r in rows if not known or began(r) < wall}
+
+    def kept_detail(self, lid):
+        """A lap with its trace while it is in memory, else None; never reads a recording."""
         with self._lock:
             doc = self._published
             details = getattr(self, "_detail_publication", {})
         if doc["current"] and doc["current"]["id"] == lid:
-            return {"state": "ready", "lap": copy.deepcopy(doc["current"])}
-        row = details.get(lid)
+            return copy.deepcopy(doc["current"])
+        if lid in details:
+            return copy.deepcopy(details[lid])
+        packed = self._archive.get(lid)
+        brief = next((r for r in doc["laps"] if r["id"] == lid), None)
+        if packed is None or brief is None:
+            return None
+        # The summary carries what the race settings said since the lap was packed.
+        row = dict(json.loads(zlib.decompress(packed)), **copy.deepcopy(brief))
+        row["notes"] = _notes(row, self._context if self._mapping_known or self._recording is None else {})
+        return row
+
+    def detail(self, lid):
+        row = self.kept_detail(lid)
         if row is not None:
-            return {"state": "ready", "lap": copy.deepcopy(row)}
+            return {"state": "ready", "lap": row}
+        with self._lock:
+            doc = self._published
         brief = next((r for r in doc["laps"] if r["id"] == lid), None)
         if brief is None:
             return {"state": "unavailable", "lap": None}

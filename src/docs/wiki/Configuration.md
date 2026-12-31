@@ -63,6 +63,8 @@ LEAGUE_WIDGETS_TIMING=
 TIMING_HOST_ACCOUNT_ID=
 TIMING_HOST_API_TOKEN=
 TIMING_HOST_URL=
+TELEMETRY_HOST_URL=
+RACE_ENGINEER_PUBLIC=
 TIMING_HOST_PUBLISH_KEY=
 # optional: driver telemetry features (on | off, default off)
 DRIVER_TELEMETRY=
@@ -126,8 +128,11 @@ TELEMETRY_RECORD=
 - **`TIMING_HOST_ACCOUNT_ID` / `TIMING_HOST_API_TOKEN`** *(optional)*, the Cloudflare account
   and API token for the [public timing host](Race-Timing#public-live-timing).
   `racecast timing-host deploy` fills in **`TIMING_HOST_URL`** and
-  **`TIMING_HOST_PUBLISH_KEY`**. Treat the token like a password, it travels with
+  **`TIMING_HOST_PUBLISH_KEY`**, for solo POV also **`TELEMETRY_HOST_URL`** of the public Race Engineer desk. Treat the token like a password, it travels with
   `profile export`.
+- **`RACE_ENGINEER_PUBLIC`** *(optional, solo POV)*: `on` opens the Race Engineer desk to
+  anyone with the event's link, read-only and live, on that timing host. Default off. See
+  [Public desk](Race-Engineer#public-desk).
 - **`GRAPHICS_TAKE`** *(optional)*: may commentators and Race Control put broadcast
   graphics on air from their pages? `off` (default, view only), `request` (they ask, the
   director takes or declines) or `direct`. Flag graphics are Race Control only and go on

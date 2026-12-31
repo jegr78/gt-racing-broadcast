@@ -26,18 +26,19 @@ STABLE_S = 2 * BACKOFF_MAX_S
 # Cloudflare error page with no fallback, so viewers stay on Funnel from 90 % on.
 QUOTA_REQUESTS = 100000
 QUOTA_GUARD_REQUESTS = int(QUOTA_REQUESTS * 0.9)
-QUOTA_LOW = "daily request quota nearly used, viewers stay on Funnel"
 
 LOG = logging.getLogger("racecast.timing_publish")
 
 REPLACED = "another relay publishes to this timing link and took it over"
 
 
-def _explain(error):
+def _explain(error, renew="racecast event timing --new"):
     """A refused or closed connection as the producer's next step."""
     text = str(error)
     if "410" in text:
-        return "this timing link has ended on the host: renew it with `racecast event timing --new`"
+        return f"this link has ended on the host: renew it with `{renew}`"
+    if "404" in text:
+        return "the host runs an older version: run `racecast timing-host deploy` again"
     if "401" in text:
         return "the host refused the publish key: run `racecast timing-host deploy` again"
     if "replaced by a newer publisher" in text:
@@ -49,6 +50,9 @@ class Publisher:
     """settings_fn() -> timing_host.Settings | None; link_fn() -> link id | None;
     body_fn() -> (public JSON bytes, age_s); served_fn() -> "hosted" | "funnel";
     fallback_fn() -> Funnel page URL | None; brands_fn() -> {brand key: PNG bytes}."""
+    RENEW = "racecast event timing --new"
+    QUOTA_LOW = "daily request quota nearly used, viewers stay on Funnel"
+    other_use = staticmethod(lambda: 0)     # what the league's other room on the account used today
 
     def __init__(self, settings_fn, link_fn, body_fn, served_fn, fallback_fn,
                  brands_fn=dict, connect=ws_client.WsClient.connect, clock=time.monotonic,
@@ -96,13 +100,14 @@ class Publisher:
         return settings.url if settings is not None else None
 
     def status(self):
+        other = round(self.other_use())     # takes the other publisher's lock, so never under our own
         with self._lock:
             now = self._clock()
             return {"configured": self._settings is not None,
                     "connected": self._conn is not None,
                     "last_ack_age_s": None if self._conn is None or self._last_ack is None
                     else round(now - self._last_ack, 1),
-                    "viewers": self._viewers, "requests_today": self._requests_base + self._requests_today,
+                    "viewers": self._viewers, "requests_today": self._requests_base + self._requests_today + other,
                     "msgs_today": self._msgs_today, "last_error": self._last_error,
                     "room": self._room is not None, "quota_low": self._quota_low}
 
@@ -142,10 +147,7 @@ class Publisher:
                 return self._next_attempt - now
             if not self._open(link, now):
                 return self._backoff
-        self._send_moved()
-        if self._conn is not None and (self._last_sent is None or now - self._last_sent >= TICK_S):
-            self._send_state(now)
-        brands_pending = self._conn is not None and self._last_sent is not None and self._send_brand()
+        pending = self._deliver(now)
         self._read_acks()
         if self._conn is not None and now - self._last_ack > ACK_TIMEOUT_S:
             self._close()
@@ -154,17 +156,29 @@ class Publisher:
             return max(BACKOFF_MIN_S, self._next_attempt - now)
         if self._last_sent is None:
             return TICK_S
-        if brands_pending:
-            return BRAND_GAP_S
+        if pending:
+            return pending
         return max(0.1, self._last_sent + TICK_S - self._clock())
 
+    def _publish_url(self, link):
+        return timing_host.publish_url(self._settings.url, link)
+
+    def _deliver(self, now):
+        """Send what is due; returns the seconds until the next step when more is owed."""
+        self._send_moved()
+        if self._conn is not None and (self._last_sent is None or now - self._last_sent >= TICK_S):
+            self._send_state(now)
+        if self._conn is not None and self._last_sent is not None and self._send_brand():
+            return BRAND_GAP_S
+        return None
+
     def _open(self, link, now):
-        url = timing_host.publish_url(self._settings.url, link)
+        url = self._publish_url(link)
         try:
             conn = self._connect(url, {"Authorization": f"Bearer {self._settings.key}"},
                                  timeout=SOCKET_TIMEOUT_S)
         except (OSError, ValueError) as e:
-            self._fail(_explain(e) or f"cannot reach the timing host: {e}", now)
+            self._fail(_explain(e, self.RENEW) or f"cannot reach the timing host: {e}", now)
             return False
         with self._lock:
             self._conn, self._conn_link, self._room, self._opened_at = conn, link, link, now
@@ -197,7 +211,7 @@ class Publisher:
 
     def _end_over_own_connection(self, link):
         try:
-            conn = self._connect(timing_host.publish_url(self._settings.url, link),
+            conn = self._connect(self._publish_url(link),
                                  {"Authorization": f"Bearer {self._settings.key}"},
                                  timeout=SOCKET_TIMEOUT_S)
         except (OSError, ValueError) as e:
@@ -243,14 +257,23 @@ class Publisher:
         with self._lock:
             self._msgs_today += 1
 
+    def _used(self):
+        return self._requests_base + self._requests_today + self._msgs_today / 20
+
+    def used(self):
+        """This room's share of the account's daily requests."""
+        self._roll_day()
+        return self._used()
+
     def _check_quota(self):
         """The Control Center's estimate (requests today plus messages / 20) against the guard."""
+        other = self.other_use()            # as in status()
         with self._lock:
-            used = self._requests_base + self._requests_today + self._msgs_today / 20
+            used = self._used() + other
             low = used >= QUOTA_GUARD_REQUESTS
             changed, self._quota_low = low != self._quota_low, low
         if changed and low:
-            self._log.warning("timing host: %s", QUOTA_LOW)
+            self._log.warning("timing host: %s", self.QUOTA_LOW)
         elif changed:
             self._log.info("timing host: request estimate below the quota guard again")
 
@@ -314,11 +337,11 @@ class Publisher:
                 text = self._conn.recv_text(timeout=RECV_POLL_S)
             except (OSError, ConnectionError) as e:
                 self._close()
-                self._fail(_explain(e) or f"the timing host closed the connection: {e}", self._clock())
+                self._fail(_explain(e, self.RENEW) or f"the timing host closed the connection: {e}", self._clock())
                 return
             if text is None:
                 return
-            ack = timing_host.parse_host_frame(text)
+            ack = self._read_frame(text)
             if ack is not None:
                 now = self._clock()
                 with self._lock:
@@ -328,6 +351,10 @@ class Publisher:
                     self._backoff = 0.0
                     self._logged_error = None
                     self._log.info("timing host: connected")
+
+    def _read_frame(self, text):
+        """The ack in a frame from the host, or None."""
+        return timing_host.parse_host_frame(text)
 
     def _close(self):
         conn = self._conn

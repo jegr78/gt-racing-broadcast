@@ -227,9 +227,14 @@ def t_an_old_question_or_a_foreign_answer_is_refused():
     r.tap('yes');error(lambda:r.f.service.answer_question(old,'yes'),'conflict')
 
 
-def t_only_urgent_fuel_speaks_during_the_stop():
+def t_no_fuel_call_in_the_pit_lane():
     r=race();r.f.snap['pit']['visiting']=True;r.step(1,fuel_l=5.0);assert r.texts==[],r.texts
-    r.step(1,fuel_l=1.0);assert len(r.texts)==1 and r.texts[0].startswith('Urgent fuel.'),r.texts
+    r.cross();r.step(3,fuel_l=1.0);assert r.texts==[],('the car is where it gets fuel',r.texts)
+    r.f.snap['pit']['visiting']=False;r.step(1)
+    assert r.texts and r.texts[0].startswith('Urgent fuel.'),('out again without fuel',r.texts)
+    r=race();r.step(1,fuel_l=1.0);assert r.texts[0].startswith('Urgent fuel.'),r.texts
+    r.f.snap['pit']['visiting']=True;r.step(1)
+    assert [m['state'] for m in r.f.service._messages.values() if m['kind']=='fuel']==['cancelled'],'a waiting call ends at the pit entry'
     r=race(interview=False,lap_updates=False);r.stop();r.step(8,fuel_l=3.9)
     assert r.texts==['Fuel for 1.3 laps, box this lap.'],'a warning that still holds follows after the stop'
 

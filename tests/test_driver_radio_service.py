@@ -156,6 +156,52 @@ def t_without_lap_updates_the_fuel_warning_speaks_once_after_the_line():
             assert [m['text'] for m in f.service.history()['messages']]==want,(updates,[m['text'] for m in f.service.history()['messages']])
 
 
+def t_a_race_on_time_calls_the_time_left():
+    said=[]
+    service=radio.Service.__new__(radio.Service)
+    service._time_seen=service._time_due=None;service._race_reports=True
+    service._publish=lambda preset,kind,severity,result,now:said.append(result['answers'][preset])
+    def run(start,end,quiet=False,minutes=465,step=-1):
+        for left in range(start,end,step):service._time_call({'race_left_s':left+.4,'race_minutes':minutes,'answers':{}},0,quiet)
+        out=said[:];said.clear();return out
+    assert run(3*3600+20,-60)==['3 hours to go.','2 hours to go.','1 hour to go.','30 minutes to go.','15 minutes to go.',
+                                '10 minutes to go.','5 minutes to go.']
+    assert run(1810,1795)==['30 minutes to go.']
+    assert run(1801,1790)==[],'a small step back passes no mark twice'
+    assert run(905,850,quiet=True)==[] and run(850,848)==['14 minutes to go.'],'a mark in the pit lane follows with the true time'
+    assert run(3700,3690)==[] and run(3500,3400)==[],'a corrected time passed no mark'
+    assert run(1000,890,minutes=60)==['15 minutes to go.']
+    service._race_reports=False
+    assert run(700,500)==[]
+    service._race_reports=True
+    assert run(499,400)==[],'a mark from before the switch is no news'
+
+
+def t_the_time_calls_reach_the_radio():
+    with tempfile.TemporaryDirectory() as d:
+        f=Fixture(d)
+        f.access.update({'expected':f.access.read()['revision'],'announcements':{'race_reports':True}})
+        f.poll();f.session.declare(f.poll()['binding'],{'duration_min':20,'session':'race'})
+        for elapsed in range(40,75):   # 543 s of six laps before it
+            f.at+=1;f.snap['revision']+=1;f.snap['current']['elapsed_s']=float(elapsed);f.poll()
+        texts=[m['text'] for m in f.service._messages.values()]
+        assert texts==['10 minutes to go.'],texts
+
+
+def t_declared_minutes_count_from_their_entry():
+    service=radio.Service.__new__(radio.Service);service._entered=None
+    def left(clock,lap,minutes=60,session='a'):
+        return service._race_left(dict(session_id=session,race_clock_s=clock,current=dict(lap=lap)),{'duration_min':minutes})
+    assert left(100,302)==3600 and left(700,305)==3000
+    assert left(760,305,session='b')==2940,'a new recording renames the session of the same race'
+    assert left(800,306,minutes=45)==2700,'other minutes start over'
+    service._entered=None
+    assert left(900,306,minutes=45)==2700,'the same minutes said again start over'
+    assert left(1000,1,minutes=45)==2700,'the next race has its whole length'
+    assert left(1000,1,minutes=None) is None
+    assert left(1100,0)==3600 and left(1160,0)==3600 and left(1170,1)==3590,'the grid does not count'
+
+
 def t_context_pause_revocation_and_late_attachment():
     with tempfile.TemporaryDirectory() as d:
         f=Fixture(d);f.poll();message=f.request();ticket=f.service.take_playback()

@@ -6,6 +6,9 @@
     GET  /_sim/state                counters, open publishers, the last public body
     POST /_sim/drop                 cut the open publisher connections
 
+The public Race Engineer desk's room (`/e/<link id>/publish`, #1714) keeps its items and the
+upload it cost, and reports one guest, so the relay publishes at its full pace.
+
 A wrong key gets 401, another protocol version 400, an ended room 410. Every `state` frame is
 acked as the Worker does. It serves no viewer page and no viewer socket.
 
@@ -14,6 +17,7 @@ acked as the Worker does. It serves no viewer page and no viewer socket.
 Maintainer tool, not shipped."""
 import argparse
 import base64
+import gzip
 import hmac
 import json
 import os
@@ -36,20 +40,30 @@ URL_ENV = "RACECAST_SIM_TIMING_HOST_URL"           # simulation.TIMING_HOST_URL
 KEY_ENV = "RACECAST_SIM_TIMING_HOST_KEY"           # simulation.TIMING_HOST_KEY
 DEFAULT_KEY = "sim-timing-host-key"
 PROTOCOL_V = "1"
-ROUTE = re.compile(r"/t/([A-Za-z0-9_-]{16,64})/publish")
+ROUTE = re.compile(r"/([te])/([A-Za-z0-9_-]{16,64})/publish")
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 MAX_FRAME = 1 << 20                                # Cloudflare's limit for one WebSocket message
 READ_POLL_S = 0.5
 FRAMES = {"state": {"t", "seq", "age_s", "fallback", "data"}, "brand": {"t", "key", "png"},
           "moved": {"t", "to"}, "end": {"t"}}
+DESK_FRAMES = {"live": {"t", "seq", "data"}, "fast": {"t", "dash", "instruments", "trace"},
+               "put": {"t", "key", "v", "z", "push"}, "drop": {"t", "keys"}, "end": {"t"}}
+INTERNAL = {"by", "notes", "references", "messages", "recording_session", "rec"}   # never on the public desk
 
 
-def frame_problem(msg):
+def names_in(value):
+    """Every field name inside `value`."""
+    if isinstance(value, dict):
+        return set(value).union(*(names_in(v) for v in value.values()))
+    return set().union(*(names_in(v) for v in value)) if isinstance(value, list) else set()
+
+
+def frame_problem(msg, frames=FRAMES):
     """Why `msg` is no frame of the publish protocol, or ""."""
-    if not isinstance(msg, dict) or msg.get("t") not in FRAMES:
+    if not isinstance(msg, dict) or msg.get("t") not in frames:
         return "unknown frame"
     kind = msg["t"]
-    if set(msg) != FRAMES[kind]:
+    if set(msg) != frames[kind]:
         return f"{kind} frame with fields {sorted(msg)}"
     if kind == "state" and not (type(msg["seq"]) is int and isinstance(msg["data"], dict)):
         return "state frame without a number and a body"
@@ -74,6 +88,9 @@ class TimingHostSim(loopback_http.LoopbackServer):
         self.problems = []
         self.brands = {}                # key -> PNG bytes
         self.bodies = []                # [{"time", "connection", "data"}] per state frame
+        self.desk_items, self.desk_sent = {}, []   # key -> version; (time, bytes, kind) per frame
+        self.desk_internal = set()
+        self.desk_ended = False
 
     def env(self):
         """The simulation-mode environment that points the relay's publisher here."""
@@ -84,6 +101,36 @@ class TimingHostSim(loopback_http.LoopbackServer):
             return {"connections": self.connections, "connected": len(self._open), "states": self.states,
                     "unauthorized": self.unauthorized, "ended": len(self.ended), "problems": list(self.problems),
                     "brands": sorted(self.brands), "last": self.bodies[-1]["data"] if self.bodies else None}
+
+    def desk(self):
+        """The public desk's room: `live` and `fast` frames, the `items` it holds, the worst ten
+        seconds of upload in kbit/s, internal field names it was sent, and whether it ended."""
+        with self.lock:
+            sent = list(self.desk_sent)
+            worst = max((sum(n for t, n, _k in sent if at <= t < at + 10) for at, _n, _k in sent[::20]), default=0)
+            kinds = [k for _t, _n, k in sent]
+            return {"live": kinds.count("live"), "fast": kinds.count("fast"), "items": sorted(self.desk_items),
+                    "peak_kbps": round(worst * 8 / 10000), "internal": sorted(self.desk_internal),
+                    "ended": self.desk_ended}
+
+    def _take_desk(self, msg, nbytes):
+        kind = msg["t"]
+        with self.lock:
+            self.desk_sent.append((self.clock(), nbytes, kind))
+            if kind == "put":
+                self.desk_items[msg["key"]] = msg["v"]
+                self.desk_internal |= names_in(json.loads(gzip.decompress(base64.b64decode(msg["z"])))) & INTERNAL
+            elif kind == "drop":
+                for key in msg["keys"]:
+                    self.desk_items.pop(key, None)
+            elif kind == "end":
+                self.desk_ended = True
+            elif kind == "fast":
+                self.desk_internal |= names_in(msg) & INTERNAL
+            elif kind == "live":
+                self.desk_internal |= names_in(msg["data"]) & INTERNAL
+                return {"t": "ack", "seq": msg["seq"], "viewers": 1, "requests_today": 0}
+        return None
 
     def received(self):
         """Every public body so far, oldest first."""
@@ -115,12 +162,13 @@ class TimingHostSim(loopback_http.LoopbackServer):
         if not found or (req.headers.get("Upgrade") or "").lower() != "websocket":
             super()._handle(req, method)
             return
-        refused = self._refuse_publisher(found.group(1), u, req.headers)
+        room = found.group(2) if found.group(1) == "t" else "e:" + found.group(2)
+        refused = self._refuse_publisher(room, u, req.headers)
         if refused:
             self._send(req, *loopback_http.json_reply({"error": refused[1]}, refused[0]))
             return
         req.close_connection = True
-        self._serve_publisher(req, found.group(1))
+        self._serve_publisher(req, room)
 
     def _refuse_publisher(self, link, url, headers):
         if self._stopping.is_set():
@@ -141,8 +189,10 @@ class TimingHostSim(loopback_http.LoopbackServer):
 
     def _serve_publisher(self, req, link):
         sock, me = req.connection, threading.current_thread()
+        desk = link.startswith("e:")
         with self.lock:
-            self.connections += 1
+            if not desk:
+                self.connections += 1
             number = self.connections
             self._open[me] = sock
         try:
@@ -150,6 +200,10 @@ class TimingHostSim(loopback_http.LoopbackServer):
             sock.sendall(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
                           f"Sec-WebSocket-Accept: {obs_ws.accept_key(req.headers.get('Sec-WebSocket-Key', ''))}"
                           "\r\n\r\n").encode())
+            if desk:
+                with self.lock:
+                    have = {"t": "have", "items": dict(self.desk_items)}
+                sock.sendall(obs_sim.frame(json.dumps(have).encode()))
             self._read_frames(sock, link, number)
         except OSError:
             pass  # the publisher went away
@@ -195,10 +249,17 @@ class TimingHostSim(loopback_http.LoopbackServer):
             msg = json.loads(payload)
         except ValueError:
             msg = None
-        problem = frame_problem(msg)
+        desk = link.startswith("e:")
+        problem = frame_problem(msg, DESK_FRAMES if desk else FRAMES)
         if problem:
             self._problem(problem)
             return None
+        if desk:
+            answer = self._take_desk(msg, len(payload))
+            if msg["t"] == "end":
+                with self.lock:
+                    self.ended.add(link)
+            return answer
         with self.lock:
             if msg["t"] == "brand":
                 self.brands[msg["key"]] = base64.b64decode(msg["png"])

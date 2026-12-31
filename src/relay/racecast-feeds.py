@@ -215,6 +215,8 @@ import driver_requests  # registrations waiting for Race Control's approval
 import quali_plan       # the qualifying segment plan (#1512)
 import timing_link      # the event's public live timing link (#1128)
 import timing_feed      # its shared body and upload budget
+import public_desk      # the public read-only Race Engineer desk (#1714)
+import public_desk_publish
 import timing_host      # optional external fan-out of the public timing (#1161)
 import timing_publish
 import league_graphics
@@ -13950,13 +13952,13 @@ def control_port(value, environ):
     return value
 
 
-def _timing_host_settings():
-    """The timing host of the league's profile.env, in simulation only the loopback
+def _timing_host_settings(kind=timing_host.TIMING):
+    """The Worker of `kind` of the league's profile.env, in simulation only the loopback
     stand-in; None without one."""
     if simulation.active():
         host = simulation.timing_host()
         return timing_host.Settings(*host) if host else None
-    return timing_host.read_settings(os.environ.get("RACECAST_PROFILE_ENV_FILE", ""))
+    return timing_host.read_settings(os.environ.get("RACECAST_PROFILE_ENV_FILE", ""), kind)
 
 
 def _start_timing_publisher(go, stop, enabled=lambda: True, **fns):
@@ -13966,15 +13968,43 @@ def _start_timing_publisher(go, stop, enabled=lambda: True, **fns):
     It starts once `go` is set: a relay that loses the port bind must not take the
     host's link over from the running one."""
     pub = timing_publish.Publisher(lambda: _timing_host_settings() if enabled() else None, **fns)
+    pub.thread = _run_publisher(pub, go, stop, "timing-host")
+    return pub
 
+
+def _share_quota(timing, desk):
+    """Cloudflare counts the requests of both rooms on the league's account together."""
+    if timing is not None and desk is not None:
+        timing.other_use, desk.other_use = desk.used, timing.used
+
+
+def _start_public_desk(go, stop, runtime, engineer):
+    """The publisher of the public Race Engineer desk (#1714), idle without the league's
+    switch, a timing host or a running event's link. Nothing is served from this machine."""
+    env = os.environ.get("RACECAST_PROFILE_ENV_FILE", "")
+    links = public_desk.Cache(public_desk.path_in(runtime))
+    events = driver_invite.Cache(driver_invite.path_in(runtime))
+    feed = public_desk.Feed(engineer.api, lambda: (events.get() or {}).get("event_at"))
+
+    def link_id():
+        if not public_desk.league_on(env) or not driver_invite.event_running(events.get(), time.time()):
+            return None
+        return (links.get() or {}).get("id")
+    pub = public_desk_publish.DeskPublisher(lambda: _timing_host_settings(timing_host.TELEMETRY), link_id, lambda: feed)
+    pub.link_id = link_id
+    pub.thread = _run_publisher(pub, go, stop, "public-desk")
+    return pub
+
+
+def _run_publisher(pub, go, stop, name):
     def run():
         while not go.wait(0.5):
             if stop.is_set():
                 return
         pub.run(stop)
-    pub.thread = threading.Thread(target=run, name="timing-host", daemon=True)
-    pub.thread.start()
-    return pub
+    thread = threading.Thread(target=run, name=name, daemon=True)
+    thread.start()
+    return thread
 
 
 def _stop_timing_publisher(pub, timeout=1.0):
@@ -16384,6 +16414,13 @@ class RelayHandler(BaseHTTPRequestHandler):
                                "host": pub.status() if pub is not None else None},
                               no_store=True)
 
+        if p == ["engineer", "public-desk"]:
+            # Tailnet only: the link itself is what the producer hands out (#1714).
+            pub = self.ctx.public_desk_pub
+            link, url = (pub.link_id(), pub.host_url()) if pub is not None else (None, None)
+            return self._send({"active": bool(link),
+                               "url": timing_host.desk_viewer_url(url, link) if url and link else None,
+                               "host": pub.status() if pub is not None else None}, no_store=True)
         if p == ["telemetry", "probe"]:
             # Tailnet only: the probe key and every sender's counters (#1110).
             if self.ctx.telemetry_probe_obj is None:
@@ -17513,9 +17550,11 @@ class RelayHandler(BaseHTTPRequestHandler):
 
     def _post_drivers(self, p, body, who):
         """Driver hub actions, the timing host and Race Control's RED FLAG. UNHANDLED when no route matches."""
-        if p == ["drivers", "timing-host", "reload"] and self.ctx._timing_pub[0] is not None:
-            # Tailnet only: deploy, settings and the path switch nudge the publisher.
-            self.ctx._timing_pub[0].reload()
+        pubs = [pub for pub in (self.ctx._timing_pub[0], self.ctx.public_desk_pub) if pub is not None]
+        if p == ["drivers", "timing-host", "reload"] and pubs:
+            # Tailnet only: deploy, settings and the path switch nudge the publishers.
+            for pub in pubs:
+                pub.reload()
             return self._send({"ok": True})
         if len(p) == 3 and p[:2] == ["drivers", "requests"] and self.ctx._requests is not None \
                 and self.ctx.driver_hub is not None:
@@ -18031,7 +18070,7 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                  preview_manager=None, program_audio_service=None, brands_dir=None,
                  flag_graphic_store=None, graphics_take="off", app_version="dev",
                  channel_source=None, producer_source=None, part_store=None,
-                 channel_csv_url=None, push_url=None, telemetry_store=None, engineer_access=None, engineer_page_path=None,
+                 channel_csv_url=None, push_url=None, telemetry_store=None, engineer_access=None, engineer_page_path=None, public_desk_pub=None,
                  intermission_runtime_path=None, audience_runtime=None, youtube_service=None, twitch_service=None, radio_service=None, radio_native=None,
                  event_documents_source=None, browser_hosts=(), track_pick=None,
                  telemetry_probe_obj=None, driver_hub=None, driver_invite_path=None,
@@ -18303,7 +18342,8 @@ def make_handler(relay, panel_path=None, hud_source=None, hud_path=None, assets_
                                 producer_source=producer_source, part_store=part_store,
                                 channel_csv_url=channel_csv_url, push_url=push_url,
                                 telemetry_store=telemetry_store, engineer_access=engineer_access,
-                                engineer_page_path=engineer_page_path, audience_runtime=audience_runtime,
+                                engineer_page_path=engineer_page_path,
+                                public_desk_pub=public_desk_pub, audience_runtime=audience_runtime,
                                 youtube_service=youtube_service, twitch_service=twitch_service,
                                 radio_service=radio_service, radio_native=radio_native,
                                 event_documents_source=event_documents_source, track_pick=track_pick,
@@ -18450,7 +18490,8 @@ def engineer_live_for(access, telemetry, rec_dir, runtime_base, bundled):
     radio = driver_radio_access.Store(access.root, access.available)
 
     def ingestion_enabled():
-        checks = [lambda: access.available and access.read()["enabled"]]
+        checks = [lambda: access.available and access.read()["enabled"],
+                  lambda: access.available and public_desk.league_on(os.environ.get("RACECAST_PROFILE_ENV_FILE", ""))]
         checks += [lambda f=f: radio.enabled(f) for f in driver_radio_access.FEATURES]
         for check in checks:
             try:
@@ -19780,6 +19821,16 @@ def main():
         if args.overlay_dir else None)
     timing_go = threading.Event()   # set once the control port is bound
     timing_pubs = []
+    public_desk_pub = None
+    if engineer_live is not None and engineer_access.available:
+        public_desk_pub = _start_public_desk(timing_go, stop_evt, runtime, engineer_live)
+        timing_pubs.append(public_desk_pub)
+
+    def timing_publisher(**fns):
+        pub = _start_timing_publisher(timing_go, stop_evt, enabled=relay.driver_telemetry, **fns)
+        timing_pubs.append(pub)
+        _share_quota(pub, public_desk_pub)
+        return pub
     handler = make_handler(
         relay,
         panel_path,
@@ -19839,11 +19890,11 @@ def main():
         driver_segments=driver_segments, driver_mode_segments=driver_mode_segments,
         quali_advanced=race_svc.quali_advanced, driver_race_svc=race_svc, league_exporter=league_exporter, league_live=league_live,
         timing_link_path=timing_link.path_in(runtime), timing_page_path=timing_page_path,
-        timing_publisher=lambda **fns: timing_pubs.append(
-            _start_timing_publisher(timing_go, stop_evt, enabled=relay.driver_telemetry, **fns)) or timing_pubs[-1],
+        timing_publisher=timing_publisher,
         funnel_host=_funnel_watch(poll=stop_evt),
         engineer_access=engineer_access,
         engineer_page_path=engineer_page_path,
+        public_desk_pub=public_desk_pub,
         radio_service=radio_service,
         radio_native=radio_native,
         browser_hosts=(tailscale.detect_magicdns_name(),),

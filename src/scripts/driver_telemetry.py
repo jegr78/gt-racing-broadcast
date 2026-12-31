@@ -29,9 +29,14 @@ def _env_value(env_path, key):
     return ""
 
 
+def env_on(env_path, key):
+    """A profile.env switch as a bool; off when unset, unknown or unreadable."""
+    return _env_value(env_path, key).strip().lower() in _ON
+
+
 def league_on(env_path):
     """The league's DRIVER_TELEMETRY as a bool; off when unset, unknown or unreadable."""
-    return _env_value(env_path, KEY).strip().lower() in _ON
+    return env_on(env_path, KEY)
 
 
 def event_choice(runtime_dir):

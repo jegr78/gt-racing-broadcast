@@ -569,7 +569,7 @@ def t_unknown_track_recovery_keeps_the_live_pool_without_relabeling_archive_rows
     with tempfile.TemporaryDirectory() as d:
         path = write_circle_recording(d)
         with live.Store(lambda: True,tracks=FakeTracks(known=False),cars=FakeCars(),
-                        details_max=1,queue_max=4096) as store:
+                        details_max=1, archive_max=0,queue_max=4096) as store:
             feed(store,path); before = store.snapshot()
             old = next(r for r in before['laps'] if r['lap'] == 2)
             store.bind_recording(path)

@@ -32,7 +32,8 @@ lap in progress with Lap A when someone chose it: your own pick, the shared pin 
 shared reference source. The tile names it (**Against pinned · Lap 17 · 1:30.000**).
 Without such a choice it compares with the fastest clean lap of the session, as the
 HUD does (**Against the fastest clean lap · 1:56.025**); a clean lap has no pit stop,
-is not the out lap after one and has no pause or gap in its data. A chosen lap of
+is not the out lap after one and has no gap in its data. A game pause does no harm: GT7 stops
+the lap time meanwhile, and so does racecast. A chosen lap of
 another car, of another or a not yet recognised track, or one whose detail is not
 available, leaves the fastest clean lap in place. Before the first packet every live
 value reads **N/A**. Under the current lap, **Predicted** is the lap time at the current pace:
@@ -185,9 +186,9 @@ shared recordings remain selectable historical sources and never replace live va
 Collection starts with the profile opt-in and incoming packets, without waiting for
 an Engineer browser and without starting permanent recording. Without recording,
 history is volatile and disappears on relay restart. Memory retains at most eight
-sessions, 512 summaries and sixteen detailed completed laps totaling at most
-16 MiB, plus the protected current lap. Older session details go first, then the
-oldest current-session details. **Evicted**, **pending** and **unavailable** detail
+sessions and 4096 completed laps. The newest sixteen are kept ready for use, at most
+16 MiB, plus the protected current lap. Older laps stay available in compressed form, up to
+256 MiB, far more than a 24 h race needs. **Evicted**, **pending** and **unavailable** detail
 states are visible. Matching recorded detail is recovered locally in the background
 once for all readers; discarded summaries no longer supply selectable live IDs.
 
@@ -202,6 +203,51 @@ The desk cannot start recording, edit context, assign tracks, delete, export or
 download full recordings, invoke AI or change broadcast controls. Use existing
 **Crew chat** and your team's voice channel for feedback. No driver-message channel,
 shared Engineer notes, video monitor or extra driver ingestion is added.
+
+## Public desk
+
+A league can open this desk to anyone with a link, without a login. It is off by default
+and runs only on the league's [timing host](Race-Timing#hosted-live-timing-optional), a
+Cloudflare Worker on the free plan. The relay sends the data there once, and Cloudflare
+serves every guest, so the number of guests changes nothing for the streaming PC. Without a
+timing host there is no public desk, and it has no Funnel page to fall back to. The desk has
+a Worker and an address of its own, `telemetry-<profile>.<subdomain>.workers.dev`, apart from
+the public timing's.
+
+1. Set up the timing host once, or run `racecast timing-host deploy` again after an update.
+2. Turn on **Telemetry → Race Engineer access → Open the desk to the public** in the Control
+   Center, or run `racecast event public-desk on`. Both set `RACE_ENGINEER_PUBLIC=on` in the
+   league profile.
+3. **Start event** creates the link, **Stop event** ends it. **New link** or
+   `racecast event public-desk --new` replaces it, and the old one stops working.
+
+Guests see the live values, the input trace, the shift points, the track map, the running
+lap and every completed lap of the event, however long the race is. Every lap is compared with the engineer's pin, or with the best lap while nothing is pinned. Guests
+choose the lap, the chart channel and the zoom, but not the reference lap.
+
+![Public desk without the crew parts](images/console-race-engineer-public.png)
+
+**The public desk is live.** Fuel, tyres, compound and lap comparisons show before the
+stream does, so opponents can read them too.
+
+Guests never see the OBS program, the Crew chat, notes, shared reference recordings or the name of the person
+who pinned a lap, and the page has no way to send anything. A guest's connection that sends
+data is closed.
+
+Speed, gear, inputs, delta and the car on the map move five times a second, the running
+lap's charts follow every one to two seconds.
+
+The relay holds the desk to 300 kbit/s of upload. A measured race on a 6 km track needed about 70 kbit/s, the same with one guest
+and with 500. Without a guest it sends far less.
+
+Each guest costs two requests of the free plan's 100,000 a day, plus two for every completed
+lap they open. If the league also hosts the public timing on the same account, both share
+the plan's daily limits, and the relay counts them together. For a 24 h event the free plan
+carries only one of the two around the clock, the public timing or the public desk.
+
+Guests see laps begun after **Start event**. Laps driven before it stay private, and while
+the producer replays a recording, guests see no data. If nobody stops the event, the link
+closes after 36 hours. Guests need a current browser, on an iPhone or iPad iOS 16.4 or newer.
 
 ## Smaller screens
 

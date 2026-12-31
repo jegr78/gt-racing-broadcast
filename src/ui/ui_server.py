@@ -650,6 +650,11 @@ def make_handler(ctx):
                 except Exception as exc:
                     return self._json({"ok": False, "error": f"race settings read failed: {exc}"},
                                       code=500)
+            if path == "/api/public-desk":
+                try:
+                    return self._json(ctx["event_desk"]())
+                except Exception as exc:
+                    return self._json({"ok": False, "error": f"public desk read failed: {exc}"}, code=500)
             if path == "/api/event-timing":
                 try:
                     return self._json(ctx["event_timing"]())
@@ -1188,6 +1193,18 @@ def make_handler(ctx):
                     return self._json({"ok": False,
                                        "error": f"could not save the race settings: {exc}"},
                                       code=500)
+                return self._json(result, code=200 if result.get("ok") else 400)
+            if path == "/api/public-desk":
+                body = self._body_json()
+                if body is None:
+                    return self._json({"ok": False, "error": self._body_error}, code=400)
+                if (body.get("expectedProfile") or None) != (ctx.get("active_profile", lambda: None)() or None):
+                    return self._json({"ok": False, "error": "Active league changed. Reload and try again"},
+                                      code=409)
+                try:
+                    result = ctx["event_desk"](body.get("choice"), new=body.get("new") is True)
+                except Exception as exc:
+                    return self._json({"ok": False, "error": f"could not change the public desk: {exc}"}, code=500)
                 return self._json(result, code=200 if result.get("ok") else 400)
             if path == "/api/event-timing":
                 body = self._body_json()

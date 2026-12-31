@@ -369,7 +369,17 @@ def t_live_observer_reports_current_lap_upshifts_against_the_vehicle_reference()
     assert (event['from_gear'],event['to_gear'],event['pre_cut_rpm'])==(2,3,5660)
     assert event['reference_rpm'] is None, 'gear 2 has no target with a two-gear box'
     assert live.snapshot()['upshifts']==[event], 'a repeated snapshot must not duplicate upshifts'
-    assert reads==[42], 'the reference is read once per vehicle, not per packet'
+    assert reads==[42], 'the reference is read once per lap, not per packet'
+
+def t_a_reference_fetched_during_the_race_shows_from_the_next_lap():
+    cache={}
+    live=shifts.LiveObserver(cache.get)
+    live.feed(live_pkt(live_tail(0,1)[0]),0)
+    assert live.snapshot()['reference']['kind']=='unavailable'
+    cache[42]={'car_id':42,'curve':curve(),'ratios':[2,1]}
+    live.feed(live_pkt(live_tail(5,1)[0],lap=4),5)
+    ref=live.snapshot()['reference']
+    assert ref['targets'] and ref['ratio_source']=='decoded transmission', ref
 
 def t_live_observer_deviation_uses_the_from_gear_target():
     live=shifts.LiveObserver(lambda car:{'car_id':car,'curve':curve(),'ratios':[2,1]})
@@ -401,7 +411,7 @@ def t_live_observer_resets_per_lap_and_vehicle_and_ignores_paused_packets():
     assert live.snapshot()['upshifts']==[], 'paused packets are no driving observation'
     live.feed(live_pkt(live_tail(20,1)[0],car=7),20)
     snap=live.snapshot()
-    assert reads==[42,7] and snap['car_id']==7
+    assert reads==[42,42,7] and snap['car_id']==7, 'read once per vehicle and lap'
     assert snap['reference']['kind']=='unavailable' and 'unreadable' in ' '.join(snap['reference']['warnings'])
     assert shifts.LiveObserver(reader).snapshot() is None, 'no packet, no shift panel'
 

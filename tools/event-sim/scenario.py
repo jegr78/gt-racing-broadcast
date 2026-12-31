@@ -46,7 +46,7 @@ CTC_DRIVERS = (6, 12)              # a CTC lineup holds 6 to 12 drivers
 EVENT_KEYS = {"league_widgets", "stints", "stint_laps", "track", "track_length_m", "start_line_m", "cars", "classes", "parts", "qualifying_part",
               "seed", "commentators", "probe", "replay", "profile", "entries", "hud_css", "drivers_css", "driver_telemetry",
               "flag_images", "second_producer", "manual_arm", "auto_failover",
-              "league_graphic", "timing_host", "simulcast"}
+              "league_graphic", "timing_host", "simulcast", "public_desk"}
 # The overlay page each scenario CSS key restyles in the copied profile.
 OVERLAY_CSS = {"hud_css": "hud", "drivers_css": "drivers"}
 ENTRY_KEYS = {"entry", "driver"}
@@ -211,7 +211,7 @@ def _event(event):
     if not isinstance(event.get("probe", False), bool):
         raise ScenarioError(f"event.probe is true or false, not {event['probe']!r}")
     for key in ("driver_telemetry", "flag_images", "second_producer", "manual_arm", "auto_failover",
-                "league_graphic", "timing_host", "simulcast"):
+                "league_graphic", "timing_host", "simulcast", "public_desk"):
         if not isinstance(event.get(key, False), bool):
             raise ScenarioError(f"event.{key} is true or false, not {event[key]!r}")
     if "replay" in event and not (isinstance(event["replay"], str) and event["replay"].strip()):
@@ -233,6 +233,8 @@ def _event(event):
                 raise ScenarioError(f"event.{key}: a solo event has no A/B feeds")
         if event.get("timing_host") and not event.get("driver_telemetry", True):
             raise ScenarioError("event.timing_host: the relay publishes nothing without driver telemetry")
+        if event.get("public_desk") and not (stack.event_profile(event) == "solo-pov" and event.get("timing_host")):
+            raise ScenarioError("event.public_desk needs the solo-pov profile and event.timing_host")
         if event.get("simulcast") and not (stack.PROFILES[stack.event_profile(event)].solo and event.get("parts")):
             raise ScenarioError("event.simulcast needs a solo profile and event.parts: Start Part starts it")
         stack.event_classes(event, stack.event_roster(event))

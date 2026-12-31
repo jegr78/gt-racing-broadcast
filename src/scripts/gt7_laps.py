@@ -22,7 +22,7 @@ STEP_M = 5.0
 SECTOR_M = 200.0
 MAX_TRACE_M = gt7_telemetry.MAX_SAMPLES * gt7_telemetry.SAMPLE_MIN_DIST
 COUNTED = ("reference", "counted")
-INDEX_VERSION = 18
+INDEX_VERSION = 19
 MAX_WHEEL_EVENTS = 100        # stored per lap; the lock-up and wheelspin counts cover all
 CACHE_SUFFIX = ".laps.json"
 DECIMATE_M = 2.0              # finer samples add nothing to a 5 m trace
@@ -354,6 +354,7 @@ class _Replay:
         self.drop_credit = 0     # recorder drops whose id gap has not been read yet
         self.unclaimed = 0       # ids missing since the last meta record
         self.slip = gt7_telemetry.SlipEvents()
+        self.paused_s = 0.0      # in every closed lap: slip events run on the clock without pauses
         if point is not None:
             self.eng.restore(point["eng"])
             self.times.restore(point["times"])
@@ -370,6 +371,7 @@ class _Replay:
             self.missing = set(point.get("missing", ()))
             self.drop_credit, self.unclaimed = point["drop_credit"], point["unclaimed"]
             self.slip.restore(point["slip"])
+            self.paused_s = point["paused_s"]
             self.point = {k: v for k, v in point.items()
                           if k not in ("raw_laps", "started", "check")}
         self.reused = len(self.laps)
@@ -397,7 +399,7 @@ class _Replay:
                     "last": self.last, "dropped": rec.dropped,
                     "last_pid": self.last_pid, "lap_lost": self.lap_lost, "missing": sorted(self.missing),
                     "drop_credit": self.drop_credit, "unclaimed": self.unclaimed,
-                    "slip": self.slip.state()}
+                    "slip": self.slip.state(), "paused_s": self.paused_s}
         if rec.meta_records != seen_meta:
             self._recorder_dropped(max(0, rec.dropped - seen_dropped))
         self.dropped = rec.dropped
@@ -449,12 +451,13 @@ class _Replay:
             self.cur_events = []
             lap['packets_lost'], self.lap_lost = self.lap_lost, 0
             self.missing.clear()
-            lap['wheel_events'] = _relative(self.slip.close(wall_ts), lap["start"])
+            before, self.paused_s = self.paused_s, self.paused_s + lap["paused_s"]
+            lap['wheel_events'] = _relative(self.slip.close(wall_ts - self.paused_s), lap["start"] - before)
             times.lap_closed(lap, wall_ts)
             samples = self.cur if self.tail is None else self.cur + [self.tail]
             if lap["status"] in COUNTED:
                 dt = max(0.0, wall_ts - lap["end"])
-                boundary = _sample(pkt, wall_ts - lap["start"],
+                boundary = _sample(pkt, wall_ts - lap["start"] - lap["paused_s"],
                                    lap["distance_m"] + max(0.0, samples[-1][2] / 3.6 if samples else 0.0) * dt)
                 if boundary is not None:
                     samples = samples + [boundary]
@@ -462,7 +465,7 @@ class _Replay:
             self.lap_tyres.append(self.tyre)
             self.cur, self.tail, self.tyre = [], None, [0.0, 0.0, 0.0, 0.0, 0]
         times.update(pkt, wall_ts)
-        self.slip.update(pkt, wall_ts)
+        self.slip.update(pkt, wall_ts - self.paused_s - eng.lap_paused_s())
         if (previous is not None and previous.lap == pkt.lap and previous_session == eng.session
                 and pkt.on_track):
             known = {e['kind'] for e in self.cur_events}
@@ -479,7 +482,7 @@ class _Replay:
                 event('standstill')
         if not pkt.on_track or pkt.paused or pkt.loading:
             return
-        sample = _sample(pkt, wall_ts - eng.lap_started_at(), eng.lap_distance())
+        sample = _sample(pkt, wall_ts - eng.lap_started_at() - eng.lap_paused_s(), eng.lap_distance())
         if sample is None:
             return
         cur = self.cur

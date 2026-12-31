@@ -395,7 +395,7 @@ class _LapAccumulator:
     __slots__ = ("t0", "elapsed", "distance", "samples", "clean", "last_t",
                  "fuel_start", "fuel_end", "fuel_burn", "started_at_boundary", "pit", "pit_entry_lap",
                  "slow", "stopped_s",
-                 "why", "reasons", "top_speed", "points", "next_point_m", "max_packet_gap_s")
+                 "why", "reasons", "top_speed", "points", "next_point_m", "max_packet_gap_s", "paused_s")
 
     def __init__(self, now, started_at_boundary=False):
         self.t0 = now
@@ -418,6 +418,7 @@ class _LapAccumulator:
         self.points = []              # (x, z) every POINT_STEP_M (track recognition)
         self.next_point_m = 0.0
         self.max_packet_gap_s = 0.0
+        self.paused_s = 0.0           # the game stood still: GT7's lap time leaves it out as well
 
     def _reject(self, why, slow=False):
         if slow:
@@ -449,8 +450,11 @@ class _LapAccumulator:
             self._reject("data gap over 2 s")
             return
         self.max_packet_gap_s = max(self.max_packet_gap_s, dt)
-        if pkt.paused or pkt.loading or not pkt.on_track:
-            self._reject("paused, loading or off track")
+        if pkt.loading or not pkt.on_track:
+            self._reject("loading or off track")
+            return
+        if pkt.paused:
+            self.paused_s += dt
             return
         if pkt.speed_mps > self.top_speed:
             self.top_speed = pkt.speed_mps
@@ -634,6 +638,10 @@ class TelemetryEngine:
         """Wall time of the current lap's first packet, or None before any packet."""
         return self._acc.t0 if self._acc is not None else None
 
+    def lap_paused_s(self):
+        """Seconds the game stood paused in the current lap."""
+        return self._acc.paused_s if self._acc is not None else 0.0
+
     def lap_distance(self):
         """Metres driven in the current lap, integrated from speed; None before any packet."""
         return self._acc.distance if self._acc is not None else None
@@ -651,7 +659,7 @@ class TelemetryEngine:
                   "points": list(acc.points), "distance_m": acc.distance,
                   "capture_complete": bool(closed and acc.started_at_boundary),
                   "data_quality": "ok" if acc.clean else "interrupted",
-                  "max_packet_gap_s": acc.max_packet_gap_s,
+                  "max_packet_gap_s": acc.max_packet_gap_s, "paused_s": acc.paused_s,
                   "pit": acc.pit, "pit_entry_lap": acc.pit_entry_lap,
                   "reasons": list(dict.fromkeys(acc.reasons + ([reason] if reason else [])))}
         return record

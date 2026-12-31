@@ -45,6 +45,9 @@ AFTER_STOP_S = 5.0
 # whose window only opens after the question was synthesised and played.
 PIT_ANSWER_S = 15.0
 PIT_VOICE_ANSWER_S = 40.0
+TIME_MARKS_MIN = (30, 15, 10, 5)   # besides every full hour
+TIME_JUMP_S = 30
+
 PIT_OPTIONS = dict(stop=[('yes', 'Yes, pit stop'), ('no', 'No pit stop')],
                    tyres=[('changed', 'New tyres'), ('unchanged', 'No tyre change')],
                    compound=[*((code, name[0].upper()+name[1:]) for code, name in assessment.COMPOUND_NAMES.items()),
@@ -68,6 +71,12 @@ class Ticket:
     deadline: float
 
 
+def _time_text(left_s):
+    hours, minutes = divmod(max(1, round(left_s/60)), 60)
+    parts = [f'{n} {unit}{"" if n == 1 else "s"}' for n, unit in ((hours, 'hour'), (minutes, 'minute')) if n]
+    return ' '.join(parts)+' to go.'
+
+
 class Service:
     def __init__(self, settings, session, source, clock=time.monotonic, wall=time.time, recording=None):
         self.settings, self.session, self.source = settings, session, source
@@ -86,6 +95,8 @@ class Service:
         self._queue = []
         self._audio = {}
         self._ticket = None
+        self._time_seen = self._time_due = None  # (race minutes, seconds left) last read; a mark is due
+        self._entered = None      # the declared minutes, and where race clock and lap stood then
         self._assessment = None
         self._binding = None
         self._live = False
@@ -398,7 +409,7 @@ class Service:
                 result = assessment.assess(snapshot, declared, config.get('limits'),
                                            [lap for (_session, lap), counts in self._stops.items() if not counts],
                                            span[2] if span and span[0] == snapshot.get('session_id') else None,
-                                           self._final)
+                                           self._final, self._race_left(snapshot, declared['setup']))
                 self._assessment = result
                 if self._live and not result['live']:
                     self._cancel()
@@ -418,6 +429,22 @@ class Service:
                     self._announcements(result, now)
                 self._gridless = not (self._live and result.get('before_line') and result.get('position'))
             return self._state()
+
+    def _race_left(self, snapshot, setup):
+        """What is left of the declared minutes, counted from their entry while the game runs.
+        Only a race racecast joined later is measured by it: the first laps are missing there."""
+        minutes, clock = setup.get('duration_min'), assessment.number(snapshot.get('race_clock_s'))
+        lap = (snapshot.get('current') or {}).get('lap')
+        if snapshot.get('replay', {}).get('active') or clock is None or type(lap) is not int:
+            return None
+        entered = self._entered
+        if entered is not None and lap < 1:
+            entered = dict(entered, clock=clock)  # still on the grid
+        # A new recording renames the session; only a lap counter that fell back is another race.
+        if entered is None or entered['minutes'] != minutes or lap < entered['lap'] or clock < entered['clock']:
+            entered = dict(minutes=minutes, clock=clock)
+        self._entered = dict(entered, lap=lap)
+        return minutes*60-(clock-entered['clock']) if minutes else None
 
     def _finish_at_session_end(self, snapshot, result, now):
         """A crossing that may have ended a race on time was the finish once the car has left the track."""
@@ -488,8 +515,11 @@ class Service:
             self._fuel_level, self._refuel_total = 0, 0
         self._previous_fuel = current
         quiet = self._after_stop(result, now)
+        pitting = (result.get('pit') or {}).get('visiting') is True
+        if pitting:
+            self._cancel_fuel_alerts()
         # A warning is part of the lap status; only fuel that ends within the lap cannot wait for it.
-        if (level == 2 and self._fuel_level < 2 and self._lap_due is None
+        if (level == 2 and not pitting and self._fuel_level < 2 and self._lap_due is None
                 and (quiet or fuel['lap_left'] < LAP_STATUS_LEFT)):
             self._fuel_call(result, now)
         pace_key = tuple(result['pace']['recent_ids'])
@@ -551,6 +581,7 @@ class Service:
             self._finish_open = None
             if result.get('race_finished') and self._race_reports:
                 self._finish_report(result, now)
+        self._time_call(result, now, quiet)
         self._final_question(result, now, lap_id, quiet)
         if quiet:
             self._rank_seen = None
@@ -560,6 +591,27 @@ class Service:
             if held == lap_id:
                 self._lap_status(result, now)
         self._position_change(result, now)
+
+    def _time_call(self, result, now, quiet):
+        """The time left in a race on time at every full hour and at TIME_MARKS_MIN; one that
+        falls into a pit stop follows after it with the time left by then."""
+        left, minutes = result.get('race_left_s'), result.get('race_minutes')
+        if left is None or not minutes:
+            return
+        seen = self._time_seen
+        # A corrected time jumps over a mark without the race passing it.
+        jump = seen is None or seen[0] != minutes or abs(seen[1]-left) > TIME_JUMP_S
+        # GT7's lap time can set the clock back a little: no mark is passed twice.
+        self._time_seen = (minutes, left if jump else min(left, seen[1]))
+        if jump or not self._race_reports:
+            self._time_due = None
+        elif any(left <= m*60 < seen[1] for m in (*TIME_MARKS_MIN, 60*math.ceil(left/3600))):
+            self._time_due = True
+        if self._time_due and not quiet:
+            self._time_due = None
+            if left > 30:
+                spoken = dict(result, answers={**result['answers'], 'time': _time_text(left)})
+                self._publish('time', 'lap', 'normal', spoken, now)
 
     def _lap_status(self, result, now):
         if self._lap_updates:
@@ -628,8 +680,8 @@ class Service:
         return self._interview is not None and self._interview.get('kind') == 'pit'
 
     def _after_stop(self, result, now):
-        """True from the pit lane until the status after the stop is out: only urgent
-        fuel warnings may speak then."""
+        """True from the pit lane until the status after the stop is out: only an urgent
+        fuel warning may speak then, and none in the pit lane itself."""
         pit = result.get('pit') or {}
         visiting, stop = pit.get('visiting') is True, pit.get('stop')
         key = stop['id'] if stop else None
@@ -998,6 +1050,8 @@ class Service:
             readback = 'No telemetry session yet. Say it again once you are on track.'
         else:
             self._voice_declared = declared['revision']
+            if (command.get('setup') or {}).get('duration_min'):
+                self._entered = None  # said again, the same minutes count from now
             readback = command['readback']
             self.declared(snapshot, command.get('setup'), command.get('service'), 'radio voice')
         self.refresh(force=True)

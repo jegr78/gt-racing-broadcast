@@ -117,7 +117,7 @@ def export_csv(path, out_dir, include_all=False, excel=False, cars=None, tracks=
             steer = None if pkt.steer_rad is None else math.degrees(pkt.steer_rad)
             w.writerow([
                 num(wall_ts - t0, 3), eng.session, pkt.lap,
-                num(wall_ts - started if started is not None else None, 3),
+                num(wall_ts - started - eng.lap_paused_s() if started is not None else None, 3),
                 num(_lap_dist(eng, pkt, by_session, tracks, station), 1),
                 int(pkt.on_track), int(pkt.paused), num(pkt.speed_mps * 3.6, 1),
                 num(_pct(pkt.throttle), 1), num(_pct(pkt.brake), 1),

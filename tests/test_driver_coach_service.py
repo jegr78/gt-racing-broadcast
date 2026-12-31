@@ -599,7 +599,7 @@ def t_real_store_detail_eviction_recovers_after_a_delayed_worker():
     with tempfile.TemporaryDirectory() as root:
         path=write_circle_recording(root,lap_secs=(20,)*32)
         packets=list(gt7_recording.Recording(path).packets());clock=[100.];wall=[packets[0][0]]
-        with Store(lambda:True,tracks=FakeTracks(),cars=FakeCars(),queue_max=4096,clock=lambda:clock[0]) as live:
+        with Store(lambda:True,tracks=FakeTracks(),cars=FakeCars(),queue_max=4096,archive_max=0,clock=lambda:clock[0]) as live:
             radio=RadioFixture(root);radio.service.source=live.snapshot
             radio.service.clock=lambda:clock[0];radio.service.wall=lambda:wall[0]
             service=coach.Service('solo',live.snapshot,live.detail,radio.service,clock=lambda:clock[0],wall=lambda:wall[0])

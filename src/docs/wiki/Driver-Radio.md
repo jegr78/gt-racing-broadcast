@@ -209,6 +209,9 @@ GT7 rolled it to the line. Practice and qualifying show a position at counter 0 
 there the driver drives out of the pit lane, so they get no start report even with a race
 length declared. A rolling start shows in the pedal inputs, so a telemetry stream another
 tool opened without them gets a start report only from a standing grid.
+In a race on time the switch also calls the time left at every full hour and at 30, 15, 10 and
+5 minutes, for example `2 hours to go.` A call that falls into a pit stop follows after it, with
+the time left by then.
 A race on time gets `Starting P5, 60 minutes. Let's go!`. Its finish is the first line
 crossing more than 2 seconds after the time ran out, counted in the lap times since the start,
 because GT7 still grants another lap up to about there; the lap before it is called `final lap`.
@@ -245,7 +248,8 @@ or a confirmed tyre change. There are no separate reminders.
 ## After a pit stop
 
 From the pit lane until the status after the stop, Jeff names no lap status and no position
-change. Only an urgent fuel warning still speaks. About 5 seconds after the pit exit one status
+change, and in the pit lane no fuel warning either. After the exit an urgent fuel warning still
+speaks at once, for a car that left without enough fuel. About 5 seconds after the pit exit one status
 follows, with the position, the laps to go and the fuel, for example
 `P5, 4 to go, fuel for 9.5 laps.` It has no lap time, because the pit lap says nothing about the
 pace, and it leaves out the laps to go while no race length in laps is set. Without the
@@ -413,12 +417,20 @@ Frequent questions get fixed answers at once, without the live agent:
 | Question (examples) | Answer (example) |
 |---|---|
 | `What's my position?` / `Wo liege ich?` | `P3.` |
-| `How many laps to go?` / `Wie viele Runden noch?` | `4 to go.` (needs the race length) |
+| `Laps`, `estimated laps`, `How many laps to go?` / `Wie viele Runden noch?` | `Fuel for 8.7 laps, box in 8 laps. About 134 laps to go.` |
 | `Do I have enough fuel?` / `Reicht der Sprit?` | `Fuel for 5.0 laps, about 8 minutes, 4 to go, you are fine.` |
 | `What's my fuel per lap?` / `Verbrauch` | `3.0 litres per lap.` |
 | `How old are my tyres?` / `Wie alt sind die Reifen?` | `Racing medium, 7 laps old.` |
 | `How long is my stint?` / `seit dem letzten Stopp` | `2 laps since your last stop.` |
 | `What's my fastest lap?` / `schnellste Runde` | `Your fastest recorded lap is 1:23.250, lap 1.` |
+
+The laps to the box follow the fuel range less the reserve, not the tyres, because GT7 sends no
+tyre wear. In a race in laps the laps to go are exact. In a race on time they are an estimate: the
+time left at the pace of the comparable laps, plus the lap that is finished after the clock ran
+out. Stops still to come are not counted in, so it can be a little less. A game pause stops the
+clock. When racecast saw the race from lap 1, the minutes are the race's whole length. When it
+joins later, enter the **time left**: it counts down from the moment you enter it, and
+`race 90 minutes` sets it again at any time. After a restart of the relay enter it once more.
 
 The fuel per lap is the one the HUD and the Race Engineer desk show: every lap driven from the line, pit laps too. The fuel time comes from the median of the last three comparable laps. Tyre age and stint
 count from the confirmed tyre change; the stint also counts from a pit lap. Any other

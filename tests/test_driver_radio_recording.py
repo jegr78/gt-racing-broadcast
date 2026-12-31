@@ -53,6 +53,11 @@ def t_a_tyre_change_becomes_a_confirmed_stint_at_the_lap_of_the_stop():
         stints=prepared(d).read()['data']['sessions']['1']['stints']
         assert stints==[dict(id='radio-5-1000000',start_lap=5,compound='RH',confirmed=True,tyre_service=True,
                              warmup_laps=1,strategy={},source='radio voice')],stints
+        # Entered in the lap before: lap 5 is the out lap, lap 6 a flying one.
+        with tempfile.TemporaryDirectory() as e:
+            snap['laps'][4]['pit_entry_lap']=4
+            assert link(e).confirm_service(snap,'RH','radio voice')
+            assert prepared(e).read()['data']['sessions']['1']['stints'][0]['warmup_laps']==0
         # Declared twice, or already entered in the Control Center: one stint stays.
         assert not link(d).confirm_service(snap,'RS','driver desk')
         assert len(prepared(d).read()['data']['sessions']['1']['stints'])==1
@@ -161,7 +166,7 @@ def t_radio_messages_are_journalled_with_the_question():
         r.service.request('fuel',binding)
         events=recording.read_journal(r.capture)
         assert [(e['kind'],e['preset']) for e in events]==[('question','to_go'),('requested','fuel')],events
-        assert events[0]['question']=='How many laps to go?' and events[0]['text']=='Race length is not set.'
+        assert events[0]['question']=='How many laps to go?' and events[0]['text'].endswith('Race length is not set.')
         assert events[0]['lap']==6 and events[0]['source']=='engineer' and isinstance(events[0]['at'],float)
         json.dumps(events)
 

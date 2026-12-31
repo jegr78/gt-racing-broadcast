@@ -362,13 +362,13 @@
 
         <section>
           <div class="viewhead"><h3>Public timing host</h3>
-            <span class="sub">optional Cloudflare Worker for the public live timing page</span></div>
+            <span class="sub">optional Cloudflare Workers for the public live timing and Race Engineer desk</span></div>
           <div class="row"><span class="name">Status</span>
             <span class="dim grow" id="th-status">…</span>
             <button id="th-check" onclick="loadTimingHost()" title="Ask Cloudflare whether the league's Worker is deployed and current">Check</button>
             <button id="th-deploy" onclick="deployTimingHost()" title="Upload or update the league's Worker; a running relay uses it at once">Deploy</button></div>
           <div class="enverr" id="th-err" hidden></div>
-          <p class="envhint">Hands the public timing page to a Cloudflare Worker (Workers Free) so the viewer count no longer costs upload. Set <b>TIMING_HOST_ACCOUNT_ID</b> and <b>TIMING_HOST_API_TOKEN</b> (permissions Workers Scripts: Edit, Account Settings: Read) above, then <b>Deploy</b>. It fills in <b>TIMING_HOST_URL</b> and <b>TIMING_HOST_PUBLISH_KEY</b>. Deploy again after a racecast update.</p>
+          <p class="envhint">Hands the public timing page to a Cloudflare Worker (Workers Free) so the viewer count no longer costs upload. Set <b>TIMING_HOST_ACCOUNT_ID</b> and <b>TIMING_HOST_API_TOKEN</b> (permissions Workers Scripts: Edit, Account Settings: Read) above, then <b>Deploy</b>. It fills in <b>TIMING_HOST_URL</b> and <b>TIMING_HOST_PUBLISH_KEY</b>, for solo POV also <b>TELEMETRY_HOST_URL</b>: the public Race Engineer desk has a Worker of its own. Deploy again after a racecast update.</p>
         </section>
 
         <section>
@@ -3527,7 +3527,9 @@ async function loadTimingHost() {
   if (!d.deployed) { $('th-status').textContent = 'not deployed yet'; return; }
   const relay = d.relay ? (d.relay.connected ? 'relay connected, ' + d.relay.viewers + ' viewers'
                                              : 'relay not connected') : 'relay not running';
-  $('th-status').textContent = d.url + ' · ' + (d.up_to_date ? 'current' : 'update needed') + ' · ' + relay;
+  const desk = d.desk ? ' · Race Engineer desk: ' + (!d.desk.deployed ? 'not deployed yet'
+    : d.desk.url + ' · ' + (d.desk.up_to_date ? 'current' : 'update needed')) : '';
+  $('th-status').textContent = d.url + ' · ' + (d.up_to_date ? 'current' : 'update needed') + ' · ' + relay + desk;
 }
 async function deployTimingHost() {
   const b = $('th-deploy'); b.disabled = true;

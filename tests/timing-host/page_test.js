@@ -57,7 +57,7 @@ Deno.test("redirect target says why the viewer left the host", () => {
 });
 
 Deno.test("the Funnel page follows moved_to; a fallback viewer only after a dwell", () => {
-  const H = "https://racecast-timing-demo.example.workers.dev/t/linkAAAAAAAAAAAAAAAAAAAA";
+  const H = "https://timing-demo.example.workers.dev/t/linkAAAAAAAAAAAAAAAAAAAA";
   eq(L.funnelMove({ moved_to: H }, "?l=x", 0), H, "moved");
   eq(L.funnelMove({ moved_to: H }, "?l=x&from=host", 30), null, "no ping-pong right after a fallback");
   eq(L.funnelMove({ moved_to: H }, "?l=x&from=host", 60), H, "the host is back: return");

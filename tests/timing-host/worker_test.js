@@ -1,5 +1,5 @@
 // The timing host Worker and its Durable Object room (#1161). Run: deno test tests/timing-host/
-import worker, { setPage, TimingRoom } from "../../src/timing-host/worker.js";
+import worker, { setDeskPage, setPage, TimingRoom } from "../../src/timing-host/worker.js";
 
 const LINK = "linkAAAAAAAAAAAAAAAAAAAA";
 const KEY = "publish-key-1-long-enough";
@@ -117,7 +117,7 @@ function makeEnv() {
 }
 
 function req(path, headers = {}) {
-  return new Request("https://racecast-timing-demo.example.workers.dev" + path, { headers });
+  return new Request("https://timing-demo.example.workers.dev" + path, { headers });
 }
 const WS = { Upgrade: "websocket" };
 const PUB = { ...WS, Authorization: `Bearer ${KEY}` };
@@ -231,7 +231,7 @@ Deno.test("the page CSP names the wss origin", async () => {
   await publish(room, ws, state(1));
   const page = await worker.fetch(req(`/t/${LINK}`), env);
   const csp = page.headers.get("content-security-policy");
-  assert(csp.includes("wss://racecast-timing-demo.example.workers.dev"), csp);
+  assert(csp.includes("wss://timing-demo.example.workers.dev"), csp);
 });
 
 Deno.test("a closing socket is closed by the room", async () => {
@@ -523,4 +523,118 @@ Deno.test("a state carrying the league widgets reaches every viewer as the relay
   await publish(room, ws, text);
   const a = await viewer(env);
   eq(a.ws.sent[0].data.league, league, "the block is carried unparsed, no Worker change");
+});
+
+// The public Race Engineer desk (#1714): a room of its own kind under /e/.
+setDeskPage("<html>Public desk</html>");
+const Z = btoa("zipped");
+const DESK = `e:${LINK}`;
+const live = (seq) => JSON.stringify({ t: "live", seq, data: { snap: { n: seq }, trace: { samples: [] } } });
+const put = (key, v, push = true, z = Z) => JSON.stringify({ t: "put", key, v, z, push });
+
+async function deskPublisher(env) {
+  eq((await worker.fetch(req(`/e/${LINK}/publish?v=1`, PUB), env)).status, 101, "desk publisher");
+  const room = env.rooms.get(DESK);
+  return { room, ws: room.ctx.getWebSockets("publisher").at(-1) };
+}
+async function guest(env) {
+  const res = await worker.fetch(req(`/e/${LINK}/ws`, WS), env);
+  return res.status === 101 ? env.rooms.get(DESK).ctx.getWebSockets("viewer").at(-1) : res.status;
+}
+
+Deno.test("the desk and the timing of one link id stay apart", async () => {
+  const env = makeEnv();
+  const { room, ws } = await deskPublisher(env);
+  await publish(room, ws, live(1));
+  const page = await worker.fetch(req(`/e/${LINK}`), env);
+  assert((await page.text()).includes("Public desk"), "the desk page");
+  eq((await worker.fetch(req(`/t/${LINK}`), env)).status, 404, "no timing room came with it");
+  eq((await worker.fetch(req(`/t/${LINK}/d/lap.a`), env)).status, 404, "timing has no items");
+});
+
+Deno.test("each of the league's two Workers answers its own route only", async () => {
+  for (const [serves, other] of [["t", "e"], ["e", "t"]]) {
+    const env = { ...makeEnv(), RACECAST_SERVES: serves };
+    eq((await worker.fetch(req(`/${serves}/${LINK}/publish?v=1`, PUB), env)).status, 101, serves);
+    eq((await worker.fetch(req(`/${other}/${LINK}/publish?v=1`, PUB), env)).status, 404, other);
+  }
+});
+
+Deno.test("a guest who joins in the middle of a lap gets all of it", async () => {
+  const env = makeEnv();
+  const { room, ws } = await deskPublisher(env);
+  eq(ws.sent[0], { t: "have", items: {} }, "the room says what it holds first");
+  for (const f of [live(1), put("run.t0", "a"), put("run.t1", "b"), put("run", "c"), put("lap.x", "d", false)]) {
+    await publish(room, ws, f);
+  }
+  const g = await guest(env);
+  eq(g.sent.map((m) => m.key || m.t).sort(), ["live", "run", "run.t0", "run.t1"], "the pushed items");
+  const lap = await worker.fetch(req(`/e/${LINK}/d/lap.x`), env);
+  eq(JSON.parse(await lap.text()), { v: "d", z: Z }, "a completed lap is fetched when opened");
+  await publish(room, ws, JSON.stringify({ t: "drop", keys: ["run.t1", "lap.x"] }));
+  eq((await worker.fetch(req(`/e/${LINK}/d/lap.x`), env)).status, 404, "dropped");
+  eq(g.sent.at(-1), { t: "drop", keys: ["run.t1", "lap.x"] }, "guests hear of it");
+});
+
+Deno.test("a race of a thousand laps fits into the room", async () => {
+  const env = makeEnv();
+  const { room, ws } = await deskPublisher(env);
+  await publish(room, ws, live(1));
+  for (let i = 0; i < 1000; i++) for (const kind of ["lap", "cmp"]) await publish(room, ws, put(`${kind}.${i}`, "a", false));
+  for (const key of ["lap.0", "cmp.999"]) eq((await worker.fetch(req(`/e/${LINK}/d/${key}`), env)).status, 200, key);
+});
+
+Deno.test("fast values reach the guests and are never kept", async () => {
+  const env = makeEnv();
+  const { room, ws } = await deskPublisher(env);
+  const fast = JSON.stringify({ t: "fast", dash: { gear: 4 } });
+  await publish(room, ws, live(1));
+  const g = await guest(env);
+  const acks = ws.sent.length;
+  await publish(room, ws, fast);
+  eq(g.sent.at(-1), JSON.parse(fast), "passed on");
+  eq(ws.sent.length, acks, "without an answer");
+  await publish(room, ws, JSON.stringify({ t: "fast", pad: "x".repeat(20000) }));
+  eq(g.sent.at(-1), JSON.parse(fast), "an oversized one is dropped");
+  assert(!(await guest(env)).sent.some((m) => m.t === "fast"), "who joins gets the live values instead");
+});
+
+Deno.test("a room that lost its memory still names and serves what it stored", async () => {
+  const env = makeEnv();
+  const { room, ws } = await deskPublisher(env);
+  for (const f of [live(1), put("history", "a"), put("run", "b"), put("lap.x", "c", false)]) await publish(room, ws, f);
+  const again = new TimingRoom(room.ctx, env);
+  env.rooms.set(DESK, again);
+  const second = await deskPublisher(env);
+  eq(second.ws.sent[0].items, { history: "a", "lap.x": "c" }, "the running lap is sent anew, the rest is kept");
+  const g = await guest(env);
+  assert(g.sent.some((m) => m.key === "history" && m.z === Z), "read back from storage");
+});
+
+Deno.test("a guest that sends anything is cut off, and nothing it sent counts", async () => {
+  const env = makeEnv();
+  const { room, ws } = await deskPublisher(env);
+  await publish(room, ws, live(1));
+  const g = await guest(env);
+  await room.webSocketMessage(g, put("history", "evil"));
+  eq(g.closed.code, 1008, "closed");
+  eq(Object.keys(room.items), [], "nothing stored");
+  for (const method of ["POST", "PUT", "DELETE"]) {
+    const r = new Request(`https://timing-demo.example.workers.dev/e/${LINK}/d/history`, { method });
+    eq((await worker.fetch(r, env)).status, 405, method);
+  }
+});
+
+Deno.test("malformed items are ignored and the end empties the room", async () => {
+  const env = makeEnv();
+  const { room, ws } = await deskPublisher(env);
+  await publish(room, ws, live(1));
+  for (const f of [put("../x", "a"), put("BAD", "a"), put("ok", "a", true, "<script>"), put("ok", 5)]) await publish(room, ws, f);
+  eq(Object.keys(room.items), [], "refused");
+  await publish(room, ws, put("ok", "a"));
+  await publish(room, ws, JSON.stringify({ t: "end" }));
+  const gone = await worker.fetch(req(`/e/${LINK}`), env);
+  eq([gone.status, await gone.text()], [410, "this desk link has ended"], "the link has ended");
+  eq((await worker.fetch(req(`/e/${LINK}/d/ok`), env)).status, 410, "and its items with it");
+  eq([...room.ctx.storage.data.keys()], ["phase"], "nothing stays stored");
 });

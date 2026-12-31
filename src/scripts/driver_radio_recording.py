@@ -38,14 +38,16 @@ def session_key(snapshot):
 
 
 def _service_lap(snapshot):
-    """The lap of the stop just made: the newest pit lap of this session, else the running lap."""
+    """(lap, whether it is the out lap too) of the stop just made: the newest pit lap of this
+    session, else the running lap. Entered in the lap before, the car crosses the next line at speed."""
     current = snapshot.get('current') or {}
     rows = [current, *reversed((snapshot.get('laps') or [])[-512:])]
     for row in rows:
         if row.get('session_id') == snapshot.get('session_id') and 'pit' in (row.get('lap_role'), row.get('analysis_role')):
             if type(row.get('lap')) is int:
-                return row['lap']
-    return current.get('lap') if type(current.get('lap')) is int else None
+                entry = row.get('pit_entry_lap')
+                return row['lap'], type(entry) is int and entry < row['lap']
+    return current.get('lap') if type(current.get('lap')) is int else None, False
 
 
 class Link:
@@ -186,7 +188,7 @@ class Link:
 
     def confirm_service(self, snapshot, compound, source):
         """A confirmed tyre change becomes a confirmed stint at the lap of the stop."""
-        lap = _service_lap(snapshot)
+        lap, out = _service_lap(snapshot)
         if lap is None:
             return False
         def change(session):
@@ -199,7 +201,7 @@ class Link:
                                 tyre_service=True if existing.get('tyre_service') is None else existing['tyre_service'])
                 return True
             session['stints'].append(dict(id=f'radio-{lap}-{int(self.clock()*1000)}', start_lap=lap, compound=compound,
-                                          confirmed=True, tyre_service=True, warmup_laps=1, strategy={}, source=source))
+                                          confirmed=True, tyre_service=True, warmup_laps=0 if out else 1, strategy={}, source=source))
             return True
         return self._edit(snapshot, change, f'radio tyre change ({source})')
 

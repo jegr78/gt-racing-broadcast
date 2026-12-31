@@ -8,7 +8,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(HERE), "src", "scripts"))
 import timing_host_deploy as d  # noqa: E402
 
 ACC, TOKEN = "acc123", "tok-SECRET-value"
-WORKER, PAGE = b"export default {};", "<html>Live timing</html>"
+WORKER = b"export default {};"
+PAGE = {"page.js": "<html>Live timing</html>", "desk-page.js": "<html>Public desk</html>"}
 
 
 class _Api:
@@ -87,7 +88,10 @@ def t_upload_carries_three_modules():
     for name in (b'filename="index.js"', b'filename="worker.js"', b'filename="page.js"'):
         assert name in body, name
     assert b"application/javascript+module" in body
-    assert json.dumps(PAGE).encode() in body, "the page travels as a JS string module"
+    for page in PAGE.values():
+        assert json.dumps(page).encode() in body, "each page travels as a JS string module"
+    assert d.bundle_version(WORKER, dict(PAGE, **{"desk-page.js": "new"})) != d.bundle_version(WORKER, PAGE), \
+        "Check notices a host with an older desk page"
 
 
 def t_deploy_enables_workers_dev_and_returns_url():
@@ -97,6 +101,16 @@ def t_deploy_enables_workers_dev_and_returns_url():
     assert r["url"] == f"https://{name}.league-sub.workers.dev", r
     enable = [c for c in api.calls if c[0] == "POST" and c[1].endswith(f"/scripts/{name}/subdomain")]
     assert enable and json.loads(enable[0][2]) == {"enabled": True, "previews_enabled": False}
+
+
+def t_the_public_desk_gets_a_worker_of_its_own():
+    api = _Api(scripts=[(d.script_name("Demo League"), "v1")])
+    r = d.deploy(ACC, TOKEN, "Demo League", WORKER, PAGE, "k" * 32, request=api, kind=d.TELEMETRY)
+    assert r["url"] == "https://telemetry-demo-league.league-sub.workers.dev", r
+    meta = _meta(api.upload()[0])
+    assert {b["name"]: b for b in meta["bindings"]}["RACECAST_SERVES"]["text"] == "e" and "migrations" in meta, meta
+    _deploy(api)
+    assert {b["name"]: b for b in _meta(api.upload()[1])["bindings"]}["RACECAST_SERVES"]["text"] == "t"
 
 
 def t_every_api_call_carries_the_token_header():

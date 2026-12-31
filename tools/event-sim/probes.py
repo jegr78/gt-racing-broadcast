@@ -199,7 +199,8 @@ class TimingHostProbe(Probe):
     `states`, `ended`, `unauthorized`, `problems` (frames off the protocol), `brands` (logo keys),
     `last` (the newest public body), `timing_host.paths('entries')` as `league.paths`, `timing_host.paths('league')` for the widget block, and
     `lag`: how many seconds after the undelayed live state the host first saw a car's lap
-    count, in the timing or the league table, the shortest of all cars and laps."""
+    count, in the timing or the league table, the shortest of all cars and laps. `desk` is the
+    public Race Engineer desk's room (`TimingHostSim.desk`)."""
     fields = ("connections", "connected", "states", "ended", "unauthorized", "problems", "brands", "last", "lag")
     calls = ("paths",)
 
@@ -209,6 +210,8 @@ class TimingHostProbe(Probe):
     def resolve(self, name):
         if name in ("lag", *self.calls):
             return getattr(self, name)
+        if name == "desk":
+            return expect.wrap(self.sim.desk())
         if name not in self.fields:
             return super().resolve(name)
         value = self.sim.snapshot()[name]

@@ -5,7 +5,7 @@
 # for a six-lap race with one mandatory stop: start report, lap status, the interview after
 # the stop answered on the driver desk, the status after it and the finish report. GT7 loads
 # the race with its counter on -1, then 0 on grid slot 8: the way to the line is no lap of the
-# fuel per lap.
+# fuel per lap. The Race Engineer desk is open to the public on the simulated timing host.
 description = "Solo POV event: practice, qualifying, a six-lap race with a pit stop, the Driver Radio and a telemetry recording."
 max_minutes = 18
 
@@ -14,6 +14,8 @@ profile = "solo-pov"
 stints = 1
 track_length_m = 2400
 seed = 7
+timing_host = true
+public_desk = true
 
 [sheet.tabs]
 Crew = [["Name", "Commentator", "Director", "Producer", "Race Control", "Discord"],
@@ -282,8 +284,21 @@ args = { selector = "#tele-fuel .tf-row:has-text(\"2.6/lap\")", seconds = 10 }
 caption = "The fuel per lap counts the six laps from the line, not the way from the grid to it"
 
 [[step]]
-id = "desk_closed"
+id = "public_desk"
 at = "after:hud_fuel"
+role = "api"
+do = "get"
+args = { path = "/engineer/public-desk" }
+expect = ["result('public_desk').active", "result('public_desk').host.connected",
+          "timing_host.desk.live > 200", "timing_host.desk.fast > 600", "timing_host.desk.peak_kbps <= 300",
+          "'history' in timing_host.desk.items", "'run' in timing_host.desk.items",
+          "len(having(timing_host.desk.items, 'lap.')) >= 6", "len(having(timing_host.desk.items, 'cmp.')) >= 5",
+          "timing_host.desk.internal == []", "timing_host.problems == []"]
+caption = "Guests on the public desk get the race live and nothing internal, within the upload limit"
+
+[[step]]
+id = "desk_closed"
+at = "after:public_desk"
 role = "radio:Sim Driver"
 do = "close"
 
@@ -329,5 +344,6 @@ do = "stop_event"
 expect = ["not relay.up", "result('stop_event').report", "result('stop_event').report_sent",
           "result('stop_event').review", "not result('stop_event').relay_pid",
           "not result('stop_event').invite", "not result('stop_event').timing",
-          "result('stop_event').feeds_released == ['Feed POV']", "result('stop_event').scene_kept"]
+          "result('stop_event').feeds_released == ['Feed POV']", "result('stop_event').scene_kept",
+          "timing_host.desk.ended"]
 timeout = "30s"

@@ -8885,10 +8885,10 @@ def _timing_rig():
 def t_event_timing_reports_hosted_link_and_default_path():
     path, link, tlinks = _timing_rig()
     saved = os.environ.get("RACECAST_TIMING_HOST_URL")
-    os.environ["RACECAST_TIMING_HOST_URL"] = "https://racecast-timing-demo.example.workers.dev"
+    os.environ["RACECAST_TIMING_HOST_URL"] = "https://timing-demo.example.workers.dev"
     try:
         d = m.event_timing_data(path=path, links=tlinks, relay=lambda: None)
-        assert d["hosted"] == f"https://racecast-timing-demo.example.workers.dev/t/{link}", d
+        assert d["hosted"] == f"https://timing-demo.example.workers.dev/t/{link}", d
         assert d["served"] == "hosted" and d["host"] is None, d
         os.environ["RACECAST_TIMING_HOST_URL"] = ""
         d = m.event_timing_data(path=path, links=tlinks, relay=lambda: None)
@@ -9051,18 +9051,25 @@ def t_cli_deploy_writes_url_and_generates_key_once():
     path = _host_profile("NAME=Demo\nTIMING_HOST_ACCOUNT_ID=acc\nTIMING_HOST_API_TOKEN=tok\n")
     calls, nudged = [], []
 
-    def fake(account, token, profile, worker, page, key, request=None):
+    def fake(account, token, profile, worker, page, key, request=None, kind=None):
         calls.append((account, token, profile, key))
-        return {"ok": True, "url": "https://racecast-timing-demo.sub.workers.dev"}
+        return {"ok": True, "url": f"https://{kind}-demo.sub.workers.dev"}
     r = m.timing_host_deploy_data(deploy_fn=fake, env=("demo", path), nudge=lambda: nudged.append(1))
     env = _read_env(path)
-    assert r["ok"] and env["TIMING_HOST_URL"] == "https://racecast-timing-demo.sub.workers.dev", (r, env)
+    assert r["ok"] and env["TIMING_HOST_URL"] == "https://timing-demo.sub.workers.dev", (r, env)
     key = env["TIMING_HOST_PUBLISH_KEY"]
     assert len(key) >= 32 and calls[0] == ("acc", "tok", "demo", key), calls
     assert env["NAME"] == "Demo", "other keys stay"
     m.timing_host_deploy_data(deploy_fn=fake, env=("demo", path), nudge=lambda: nudged.append(1))
     assert _read_env(path)["TIMING_HOST_PUBLISH_KEY"] == key and calls[1][3] == key, "the key is kept"
     assert nudged == [1, 1], "a running relay picks the host up at once"
+    assert "TELEMETRY_HOST_URL" not in _read_env(path), "only solo POV has a public desk"
+    r = m.timing_host_deploy_data(deploy_fn=fake, env=("demo", path), nudge=lambda: None, desk=True)
+    assert r["desk_url"] == _read_env(path)["TELEMETRY_HOST_URL"] == "https://telemetry-demo.sub.workers.dev", r
+    st = m.timing_host_status_data(env=("demo", path), desk=True, status_fn=lambda *a, kind=None: {
+        "ok": True, "configured": True, "deployed": True, "up_to_date": kind == "timing", "url": kind})
+    assert st["up_to_date"] and st["desk"] == {"ok": True, "configured": True, "deployed": True,
+                                               "up_to_date": False, "url": "telemetry"}, st
 
 
 def t_cli_deploy_failure_keeps_url_unset():
@@ -9110,8 +9117,38 @@ def t_deploy_without_shipped_sources_is_a_clear_error():
 
 
 def t_timing_host_sources_exist():
-    worker, page = m._timing_host_sources()
-    assert b"TimingRoom" in worker and "timing-logic" in page
+    worker, pages = m._timing_host_sources()
+    assert b"TimingRoom" in worker and "timing-logic" in pages["page.js"]
+    assert "DeskGuest" in pages["desk-page.js"] and "/chat/send" not in pages["desk-page.js"]
+
+
+def t_public_desk_link_follows_the_switch_and_the_event():
+    import driver_invite
+    import public_desk
+    env, runtime = _host_profile("NAME=Demo\nTELEMETRY_HOST_URL=https://h\nTIMING_HOST_PUBLISH_KEY=" + "k" * 32 + "\n"), \
+        tempfile.mkdtemp()
+    nudged = []
+
+    def desk(choice=None, available=True, **kw):
+        return m.event_desk_data(choice, env=env, runtime=runtime, relay=lambda: None,
+                                 nudge=lambda: nudged.append(1), available=available, **kw)
+    assert desk()["on"] is False and desk()["active"] is False, "off until the league turns it on"
+    assert desk("on", available=False)["ok"] is False, "only solo POV has the desk"
+    d = desk("on")
+    assert d["on"] and not d["active"], "without an event there is no link"
+    assert desk(new=True)["ok"] is False
+    invite = os.path.join(runtime, "driver-invite.json")
+    driver_invite.create(invite)
+    d = desk("on")
+    assert d["url"].startswith("https://h/e/"), d
+    assert desk(new=True)["url"] != d["url"], "a new link replaces the old one"
+    began = driver_invite.current(invite)["event_at"]
+    m.event_invite_data(new=True, path=invite, links=lambda i: {})
+    assert driver_invite.current(invite)["event_at"] == began, "a new driver invite never hides the event's earlier laps"
+    assert desk("off")["active"] is False and nudged, "off closes the desk at once"
+    desk("on")
+    m._stop_driver_invite(path=invite)
+    assert public_desk.current(public_desk.path_in(runtime)) is None, "Stop event ends the link"
 
 
 def t_gt7_discover_cmd_single_save(capsys=None):

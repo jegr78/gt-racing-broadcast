@@ -449,6 +449,12 @@ producer review; a filename never transfers permission to an unrelated recording
 The profile retains at most 128 explicit grants.
 
 Use **Reload access settings** after a conflicting save or an external change.
+**Public desk** below it opens the desk to anyone with a link, without a login and
+read-only. The checkbox sets `RACE_ENGINEER_PUBLIC` in the league profile. While an event
+runs the card shows the link with **Copy** and **New link**, and how many people watch.
+It needs the league's [timing host](Race-Timing#hosted-live-timing-optional). Same as
+`racecast event public-desk`. What guests see: [Public desk](Race-Engineer#public-desk).
+
 The Control Center stays local; Engineer Console routes cannot change recording,
 context, track assignment or broadcast state. See the [Race Engineer desk](Race-Engineer) and [Console access](Console#race-engineer-access).
 

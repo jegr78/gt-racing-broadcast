@@ -163,6 +163,8 @@ def _ctx(jobs=None, init_plan=None, init_step=None, profile_logo=None,
                 else {"ok": False, "error": "lap_count is 1 to 999, or none"}),
             "event_invite": lambda new=False: {"ok": True, "active": True, "renewed": new,
                                                "funnel": "https://h/console/drive?i=x", "tailnet": None},
+            "event_desk": lambda choice=None, new=False: {"ok": True, "available": True, "on": choice == "on",
+                                                          "renewed": new},
             "event_timing": lambda new=False, serve=None: {"ok": True, "active": True, "renewed": new,
                                                            "serve": serve,
                                                "funnel": "https://h/console/timing?l=x", "tailnet": None},
@@ -4787,6 +4789,23 @@ def t_api_event_invite_reads_and_renews():
         code, body = _post_json(port, "/api/event-timing", {"serve": "funnel"})
         d = json.loads(body)
         assert code == 200 and d["serve"] == "funnel" and d["renewed"] is False, body
+    finally:
+        httpd.shutdown()
+
+
+def t_api_public_desk_reads_switches_and_renews():
+    ctx = _ctx()
+    ctx["active_profile"] = lambda: "beta"
+    httpd, port = _serve(ctx)
+    try:
+        code, body = _get(port, "/api/public-desk")
+        assert code == 200 and json.loads(body)["on"] is False, body
+        code, body = _post_json(port, "/api/public-desk", {"choice": "on", "expectedProfile": "beta"})
+        assert code == 200 and json.loads(body)["on"] is True, body
+        code, body = _post_json(port, "/api/public-desk", {"new": True, "expectedProfile": "beta"})
+        assert json.loads(body)["renewed"] is True, body
+        code, body = _post_json(port, "/api/public-desk", {"choice": "on", "expectedProfile": "alpha"})
+        assert code == 409, "a tab of another league never opens this one's desk"
     finally:
         httpd.shutdown()
 

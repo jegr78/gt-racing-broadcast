@@ -202,14 +202,14 @@ def t_dirty_laps_stay_out():
     sim.line(90.0)
     sim.lap_of(90.0)
     sim.run(45.0, fuel_per_s=3.0 / 90)
-    sim.run(0.05, flags=1 | 2)
+    sim.run(0.05, flags=1 | 4)
     sim.run(45.0, fuel_per_s=3.0 / 90)
     sim.line(90.0)
     sim.lap_of(100.0, litres=3.0, speed=45.0)
     sim.run(4.0)
     s = sim.snap()
     assert s["clean_laps"] == 5, \
-        "standstill, refuel, paused and slow laps stay out, the laps after a first-half stop count: %r" % s["clean_laps"]
+        "standstill, refuel, loading and slow laps stay out, the laps after a first-half stop count: %r" % s["clean_laps"]
     assert abs(s["avg_s"] - 90.0) < 1e-6, "the average stays at the clean 90 s: %r" % s["avg_s"]
 
 
@@ -329,11 +329,26 @@ def t_optimal_lap_uses_the_laps_inside_110_percent():
         "a lap outside 110 %% gives no sector to the optimal lap: %r" % s["optimal_s"]
 
 
+def t_a_paused_lap_is_the_reference_of_the_next():
+    sim = _Sim()
+    sim.lap_of(95.0)
+    sim.run(45.0)
+    sim.run(300.0, flags=1 | 2)
+    sim.run(45.0)
+    sim.line(90.0)
+    sim.run(30.0)
+    s = sim.snap()
+    assert s["clean_laps"] == 1 and s["ref_s"] == 90.0, "five minutes of pause do no harm: %r" % s["ref_s"]
+    before = s["delta_s"]
+    sim.run(20.0, flags=1 | 2)
+    assert abs(sim.snap()["delta_s"] - before) < 0.02, "the delta stands still while the game is paused"
+
+
 def t_a_dirty_accumulated_lap_never_sets_the_best():
     sim = _Sim()
     sim.lap_of(95.0)
     sim.run(30.0, fuel_per_s=3.0 / 90)
-    sim.run(60.0, flags=1 | 2)
+    sim.run(60.0, flags=1 | 4)
     sim.run(30.0, fuel_per_s=3.0 / 90)
     sim.line(95.0)
     for _ in range(3):
@@ -341,7 +356,7 @@ def t_a_dirty_accumulated_lap_never_sets_the_best():
     sim.run(4.0)
     s = sim.snap()
     assert s["avg_s"] is not None and abs(s["avg_s"] - 90.0) < 1e-6, \
-        "a paused lap's short accumulated time does not set the best: %r" % s["avg_s"]
+        "a lap with a loading screen never sets the best by its short accumulated time: %r" % s["avg_s"]
     assert s["clean_laps"] == 3, "the three laps after it count: %r" % s["clean_laps"]
 
 
