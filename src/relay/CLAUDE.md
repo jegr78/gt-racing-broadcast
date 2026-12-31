@@ -191,7 +191,7 @@ the confirmed tyre change, and a completed lap makes the next session ask for a 
 **After a pit stop (#1660).** The live store publishes `pit` from the shared detector:
 `visiting` from the first sign of the pit lane, `stop` once the car has left it.
 `Service._after_stop` holds lap status, position calls and non-urgent warnings back from
-`visiting` on, not from the stand, because the lap counter can step long before the box. A stop
+`visiting` on (an urgent fuel call too, until `visiting` ends), not from the stand, because the lap counter can step long before the box. A stop
 found at relay start is no news. The interview (`announcements.pit_interview`, off by default)
 runs as an `_interview` of kind `pit`; `POST /console/driver-radio/answer` is the same answer as a
 tap, bound to the question's message id. A stop answered with no goes to `assess` as

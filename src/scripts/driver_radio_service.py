@@ -488,8 +488,11 @@ class Service:
             self._fuel_level, self._refuel_total = 0, 0
         self._previous_fuel = current
         quiet = self._after_stop(result, now)
+        pitting = (result.get('pit') or {}).get('visiting') is True
+        if pitting:
+            self._cancel_fuel_alerts()
         # A warning is part of the lap status; only fuel that ends within the lap cannot wait for it.
-        if (level == 2 and self._fuel_level < 2 and self._lap_due is None
+        if (level == 2 and not pitting and self._fuel_level < 2 and self._lap_due is None
                 and (quiet or fuel['lap_left'] < LAP_STATUS_LEFT)):
             self._fuel_call(result, now)
         pace_key = tuple(result['pace']['recent_ids'])
@@ -628,8 +631,8 @@ class Service:
         return self._interview is not None and self._interview.get('kind') == 'pit'
 
     def _after_stop(self, result, now):
-        """True from the pit lane until the status after the stop is out: only urgent
-        fuel warnings may speak then."""
+        """True from the pit lane until the status after the stop is out: only an urgent
+        fuel warning may speak then, and none in the pit lane itself."""
         pit = result.get('pit') or {}
         visiting, stop = pit.get('visiting') is True, pit.get('stop')
         key = stop['id'] if stop else None
