@@ -38,6 +38,8 @@ def _explain(error):
     text = str(error)
     if "410" in text:
         return "this timing link has ended on the host: renew it with `racecast event timing --new`"
+    if "404" in text:
+        return "the host runs an older version: run `racecast timing-host deploy` again"
     if "401" in text:
         return "the host refused the publish key: run `racecast timing-host deploy` again"
     if "replaced by a newer publisher" in text:
@@ -142,10 +144,7 @@ class Publisher:
                 return self._next_attempt - now
             if not self._open(link, now):
                 return self._backoff
-        self._send_moved()
-        if self._conn is not None and (self._last_sent is None or now - self._last_sent >= TICK_S):
-            self._send_state(now)
-        brands_pending = self._conn is not None and self._last_sent is not None and self._send_brand()
+        pending = self._deliver(now)
         self._read_acks()
         if self._conn is not None and now - self._last_ack > ACK_TIMEOUT_S:
             self._close()
@@ -154,12 +153,24 @@ class Publisher:
             return max(BACKOFF_MIN_S, self._next_attempt - now)
         if self._last_sent is None:
             return TICK_S
-        if brands_pending:
-            return BRAND_GAP_S
+        if pending:
+            return pending
         return max(0.1, self._last_sent + TICK_S - self._clock())
 
+    def _publish_url(self, link):
+        return timing_host.publish_url(self._settings.url, link)
+
+    def _deliver(self, now):
+        """Send what is due; returns the seconds until the next step when more is owed."""
+        self._send_moved()
+        if self._conn is not None and (self._last_sent is None or now - self._last_sent >= TICK_S):
+            self._send_state(now)
+        if self._conn is not None and self._last_sent is not None and self._send_brand():
+            return BRAND_GAP_S
+        return None
+
     def _open(self, link, now):
-        url = timing_host.publish_url(self._settings.url, link)
+        url = self._publish_url(link)
         try:
             conn = self._connect(url, {"Authorization": f"Bearer {self._settings.key}"},
                                  timeout=SOCKET_TIMEOUT_S)
@@ -197,7 +208,7 @@ class Publisher:
 
     def _end_over_own_connection(self, link):
         try:
-            conn = self._connect(timing_host.publish_url(self._settings.url, link),
+            conn = self._connect(self._publish_url(link),
                                  {"Authorization": f"Bearer {self._settings.key}"},
                                  timeout=SOCKET_TIMEOUT_S)
         except (OSError, ValueError) as e:
@@ -318,7 +329,7 @@ class Publisher:
                 return
             if text is None:
                 return
-            ack = timing_host.parse_host_frame(text)
+            ack = self._read_frame(text)
             if ack is not None:
                 now = self._clock()
                 with self._lock:
@@ -328,6 +339,10 @@ class Publisher:
                     self._backoff = 0.0
                     self._logged_error = None
                     self._log.info("timing host: connected")
+
+    def _read_frame(self, text):
+        """The ack in a frame from the host, or None."""
+        return timing_host.parse_host_frame(text)
 
     def _close(self):
         conn = self._conn

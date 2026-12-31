@@ -47,6 +47,15 @@ def viewer_url(host_url, link_id):
     return f"{scheme}://{_host(host_url)}/t/{link_id}"
 
 
+def desk_publish_url(host_url, link_id):
+    """The room of the public Race Engineer desk (#1714) on the same host."""
+    return publish_url(host_url, link_id).replace("/t/", "/e/", 1)
+
+
+def desk_viewer_url(host_url, link_id):
+    return viewer_url(host_url, link_id).replace("/t/", "/e/", 1)
+
+
 def state_frame(seq, age_s, body, fallback):
     """A state frame around the already encoded public JSON `body` (bytes)."""
     head = json.dumps({"t": "state", "seq": seq, "age_s": round(age_s, 1), "fallback": fallback})
