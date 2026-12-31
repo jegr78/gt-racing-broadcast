@@ -1280,6 +1280,20 @@ class Store:
             )
         return result
 
+    def laps_begun_before(self, wall):
+        """{lap id: session id} of the laps begun before `wall`, the running one included;
+        every lap when `wall` is no time."""
+        with self._lock:
+            doc = self._published
+        rows = doc["laps"] + ([doc["current"]] if doc["current"] else [])
+        known = isinstance(wall, (int, float)) and not isinstance(wall, bool)
+
+        def began(row):
+            if row.get("_start_wall") is not None:
+                return row["_start_wall"]
+            return doc["receipt"][1] - row["elapsed_s"] if doc["receipt"] and row.get("elapsed_s") is not None else 0
+        return {r["id"]: r["session_id"] for r in rows if not known or began(r) < wall}
+
     def kept_detail(self, lid):
         """A lap with its trace while it is in memory, else None; never reads a recording."""
         with self._lock:

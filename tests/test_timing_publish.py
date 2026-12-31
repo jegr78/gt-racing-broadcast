@@ -491,6 +491,20 @@ def t_both_rooms_of_the_account_count_against_the_quota():
     assert half <= r.pub.used() < half + 10, "it reports only its own share to the other room"
 
 
+def t_two_publishers_never_hold_each_others_lock():
+    a, b = _Rig().pub, _Rig().pub
+
+    def asks(me, other):
+        def use():
+            assert not me._lock.locked(), "asking under the own lock can deadlock both threads"
+            return other.used()
+        return use
+    a.other_use, b.other_use = asks(a, b), asks(b, a)
+    for pub in (a, b):
+        pub.status()
+        pub._check_quota()
+
+
 def t_a_nearly_used_quota_without_funnel_moves_nobody():
     r = _Rig()
     r.pub._fallback_fn = lambda: None

@@ -36,7 +36,7 @@ class _Rig:
         feed(self.store, write_circle_recording(str(rec)))
         self.service = api.Service(self.store)
         self.store.api = self.service
-        self.feed = pd.Feed(self.service)
+        self.feed = pd.Feed(self.service, lambda: 0)
         return self
 
     def __exit__(self, *_a):
@@ -152,6 +152,9 @@ class _LongRace:
     def snapshot(self, compact=False):
         return dict(self._store.snapshot(compact=compact), best_id="race:l3", pin=self.pin)
 
+    def laps_begun_before(self, wall):
+        return {}
+
     def kept_detail(self, lap_id):
         return dict(self.details[lap_id]) if lap_id in self.details else self._store.kept_detail(lap_id)
 
@@ -191,7 +194,14 @@ def t_laps_begun_before_the_event_stay_private():
         assert {tuple(e["ref"]) for e in doc["index"].values()} == {(rows[2]["id"], "best")}, doc["index"]
         snap = r.feed.live()["snap"]
         assert snap["pin"] is None and snap["best_s"] is None and snap["theoretical_s"] is None, "nor their times"
-        r.feed = pd.Feed(r.service, lambda: rows[0]["_start_wall"] - 1)
+        real = r.service.snapshot
+        r.service.snapshot = lambda *a: dict(real(*a), dash=dict.fromkeys(pd.NESTED["dash"], 7))
+        dash = r.feed.live()["snap"]["dash"]
+        assert {k for k in pd.NESTED["dash"] if dash[k] is None} == set(pd.DASH_REFERENCE), dash
+        r.feed = pd.Feed(r.service, lambda: None)
+        assert opened(r.settle()["history"])["laps"] == [], "an unknown event start publishes no lap"
+        r.feed = pd.Feed(r.service, lambda: r.store.history()["laps"][0]["_start_wall"])
+        assert r.feed.live()["snap"]["dash"]["best_s"] == 7
         assert len(opened(r.settle()["history"])["laps"]) == len(rows), "every lap of the event"
         assert r.feed.live()["snap"]["best_s"] == rows[1]["time_s"]
 

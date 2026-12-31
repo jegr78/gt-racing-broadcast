@@ -35,6 +35,7 @@ NESTED = {
     "dash": ("speed_mps", "gear", "rpm", "throttle", "brake", "lap_clock_s", "predicted_s", "best_s",
              "delta_s", "delta_trend", "ref_id", "ref_s", "tyre_now", "tyre_bands"),
 }
+DASH_REFERENCE = ("predicted_s", "best_s", "delta_s", "delta_trend", "ref_id", "ref_s")
 FUEL = ("level", "per_lap", "laps_left", "time_left_s")
 SESSION = ("id", "car_id", "car", "track_id", "track", "laps")
 PAIR = ("compatible", "provisional", "warnings", "delta", "lap_delta_s", "mini_sectors",
@@ -128,13 +129,6 @@ def _name(prefix, lap_id):
     return prefix + "." + hashlib.sha256(lap_id.encode("utf-8")).hexdigest()[:20]
 
 
-def _began(row, snap):
-    """When a lap began, as wall time; the running lap counts back from its newest packet."""
-    if row.get("_start_wall") is not None:
-        return row["_start_wall"]
-    return ((snap.get("receipt") or {}).get("received_at") or 0) - (row.get("elapsed_s") or 0)
-
-
 def _digest(row):
     """What a lap's summary says; whether the desk still holds its detail is no part of it."""
     said = {k: v for k, v in row.items() if k != "detail_state"}
@@ -148,14 +142,13 @@ QUIET = {"snap": None, "trace": {"samples": []}}      # a telemetry replay is fo
 class Feed:
     """What the guests' room holds, built from the Engineer desk's own service. Not thread
     safe: the publisher's thread is its only caller. It never uses the engineer's comparison
-    queue nor reads a recording. `since_fn` -> the wall time the event started, or None: laps
-    begun before it stay private."""
+    queue nor reads a recording. `since_fn` -> the wall time the event started: laps begun
+    before it stay private, and every lap does while it is unknown."""
 
-    def __init__(self, service, since_fn=lambda: None):
+    def __init__(self, service, since_fn):
         self._service = service
         self._live = service.live
         self._since_fn = since_fn
-        self._private = (None, frozenset())        # ((event start, generation), lap ids)
         self._generation = None
         self._laps = {}                            # lap id -> Lap
         self._pairs = {}                           # lap id -> (inputs, Item | None)
@@ -167,7 +160,7 @@ class Feed:
     def live(self, since=None):
         """The live values and the input samples newer than `since`."""
         snap = self._live.snapshot(compact=True)
-        pin = snap.get("pin")
+        pin = self._without_private(snap)["pin"]
         full = self._service.snapshot(pin["lap_id"], self._refuse) if pin else self._service.snapshot()
         data = {"snap": public_snapshot(self._without_private(full)), "trace": self._service.trace(since)}
         return QUIET if self._replaying() else _rounded(data)
@@ -175,25 +168,17 @@ class Feed:
     def _replaying(self):
         return bool((self._live.snapshot(compact=True).get("replay") or {}).get("active"))
 
-    def _private_laps(self, snap):
-        """The laps begun before the event started. No later lap joins them, so the list is
-        read once per event and generation."""
-        since = self._since_fn()
-        key = (since, snap["generation"])
-        if key != self._private[0]:
-            rows = self._live.history()["laps"] + ([snap["current"]] if snap.get("current") else [])
-            self._private = (key, frozenset(r["id"] for r in rows if since is not None and _began(r, snap) < since))
-        return self._private[1]
-
     def _without_private(self, snap):
-        """`snap` without the times of a private lap: its best lap, its pin and what is built from them."""
-        private = self._private_laps(snap)
-        if snap.get("best_id") in private:
-            snap = dict(snap, best_id=None, best_s=None)
-        if private:
-            snap = dict(snap, theoretical_s=None, theoretical_confirmed=False, theoretical_sectors=None,
-                        mini_sector_sum_s=None)
-        return dict(snap, pin=None) if (snap.get("pin") or {}).get("lap_id") in private else snap
+        """`snap` without anything measured against a lap begun before the event."""
+        private = self._live.laps_begun_before(self._since_fn())
+        if (snap.get("pin") or {}).get("lap_id") in private:
+            snap = dict(snap, pin=None)
+        if snap.get("session_id") not in private.values():
+            return snap
+        dash = snap.get("dash") and dict(snap["dash"], **dict.fromkeys(DASH_REFERENCE))
+        snap = dict(snap, dash=dash, theoretical_s=None, theoretical_confirmed=False, theoretical_sectors=None,
+                    mini_sector_sum_s=None)
+        return dict(snap, best_id=None, best_s=None) if snap.get("best_id") in private else snap
 
     def _raw(self, lap_id):
         return self._live.kept_detail(lap_id)
@@ -277,7 +262,7 @@ class Feed:
             self._laps.clear()
             self._pairs.clear()
         history = self._live.history()
-        private = self._private_laps(snap)
+        private = self._live.laps_begun_before(self._since_fn())
         laps = [r for r in history["laps"] if r.get("state") == "confirmed" and r["id"] not in private]
         shown = {r["session_id"] for r in laps} | {snap["session_id"]}
         listed = {r["id"] for r in laps}

@@ -100,13 +100,14 @@ class Publisher:
         return settings.url if settings is not None else None
 
     def status(self):
+        other = round(self.other_use())     # takes the other publisher's lock, so never under our own
         with self._lock:
             now = self._clock()
             return {"configured": self._settings is not None,
                     "connected": self._conn is not None,
                     "last_ack_age_s": None if self._conn is None or self._last_ack is None
                     else round(now - self._last_ack, 1),
-                    "viewers": self._viewers, "requests_today": self._requests_base + self._requests_today + round(self.other_use()),
+                    "viewers": self._viewers, "requests_today": self._requests_base + self._requests_today + other,
                     "msgs_today": self._msgs_today, "last_error": self._last_error,
                     "room": self._room is not None, "quota_low": self._quota_low}
 
@@ -266,8 +267,9 @@ class Publisher:
 
     def _check_quota(self):
         """The Control Center's estimate (requests today plus messages / 20) against the guard."""
+        other = self.other_use()            # as in status()
         with self._lock:
-            used = self._used() + self.other_use()
+            used = self._used() + other
             low = used >= QUOTA_GUARD_REQUESTS
             changed, self._quota_low = low != self._quota_low, low
         if changed and low:
