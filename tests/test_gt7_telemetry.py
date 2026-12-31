@@ -256,19 +256,30 @@ def t_engine_replay_makes_no_phantom_lap():
     assert (eng._ref is not None) is False
 
 
-def t_engine_pause_midlap_marks_unclean():
-    # A mid-lap pause (nonzero dt, paused flag) must prevent the lap becoming a reference.
+def t_engine_pause_midlap_keeps_the_lap_and_its_time():
     eng = tm.TelemetryEngine()
     t = 100.0
     for _ in range(50):
         eng.update(tm.parse_packet(_packet(speed_mps=50.0, lap=1)), t); t += 0.1
-    t += 0.5
-    eng.update(tm.parse_packet(_packet(speed_mps=0.0, lap=1, flags=tm.FLAG_PAUSED)), t)
-    t += 0.1
+    rows = []
+    eng.on_lap = rows.append
+    eng._acc.started_at_boundary = True
+    for _ in range(400):
+        eng.update(tm.parse_packet(_packet(speed_mps=50.0, lap=1, flags=tm.FLAG_ON_TRACK | tm.FLAG_PAUSED)), t); t += 0.1
     for _ in range(50):
         eng.update(tm.parse_packet(_packet(speed_mps=50.0, lap=1)), t); t += 0.1
     eng.update(tm.parse_packet(_packet(speed_mps=50.0, lap=2)), t)
-    assert (eng._ref is not None) is False
+    assert eng._ref is not None and 9.5 < eng._ref["time"] < 10.1, "40 s of pause are no lap time"
+    assert rows[0]["data_quality"] == "ok" and rows[0]["reasons"] == [] and 39 < rows[0]["paused_s"] < 41, rows[0]
+
+
+def t_leaving_the_track_from_the_pause_menu_drops_the_lap():
+    eng = tm.TelemetryEngine()
+    t = 100.0
+    for flags in (tm.FLAG_ON_TRACK, tm.FLAG_ON_TRACK | tm.FLAG_PAUSED, tm.FLAG_PAUSED, tm.FLAG_ON_TRACK):
+        for _ in range(60):
+            eng.update(tm.parse_packet(_packet(speed_mps=50.0, lap=1, flags=flags)), t); t += 0.1
+    assert eng._acc.reasons == ["loading or off track"]
 
 
 def t_engine_long_gap_midlap_marks_unclean():
@@ -476,7 +487,7 @@ def t_lap_emission_preserves_processing_and_service_reasons_separately():
     eng.update(tm.parse_packet(_packet(lap=3)), 118.0)
     lap = rows[-1]
     assert lap["capture_complete"] and lap["pit"]
-    assert lap["reasons"] == ["paused, loading or off track", "pit lap", "standstill", "refuel"]
+    assert lap["reasons"] == ["loading or off track", "pit lap", "standstill", "refuel"]
     assert lap["reason"] == lap["reasons"][0], "legacy consumers retain the first reason"
 
 
@@ -799,7 +810,7 @@ def t_laplog_names_why_a_lap_is_rejected():
         eng.update(tm.parse_packet(_packet(speed_mps=0.0, lap=1, flags=tm.FLAG_PAUSED)), t)
         t = _drive(eng, t + 0.1, 1, 5.0)
         eng.update(tm.parse_packet(_packet(speed_mps=50.0, lap=2)), t)
-    assert _verdict(cap.lines, 1) == "not counted (paused, loading or off track)"
+    assert _verdict(cap.lines, 1) == "not counted (loading or off track)"
 
     with _LapLog() as cap:                                 # >2 s data gap
         eng = tm.TelemetryEngine()

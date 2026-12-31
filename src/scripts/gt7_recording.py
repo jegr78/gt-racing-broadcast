@@ -529,7 +529,7 @@ class LapTimeMatcher:
         gap = max(lap.get("max_packet_gap_s", 0.0), wall_ts - lap["end"])
         repeated = (lap.get("capture_complete") and lap.get("data_quality") == "ok"
                     and gt7_telemetry.repeated_time_matches(
-                        self._prev_last_ms, wall_ts - lap["start"], gap))
+                        self._prev_last_ms, wall_ts - lap["start"] - lap.get("paused_s", 0.0), gap))
         self._waiting.append((lap, wall_ts + GT7_TIME_WINDOW_S, self._prev_last_ms, repeated))
 
     def waiting(self, lap, wall_ts):

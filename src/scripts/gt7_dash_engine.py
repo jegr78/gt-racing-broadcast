@@ -162,7 +162,7 @@ def _optimal(laps):
 
 class _Lap(object):
     __slots__ = ("elapsed", "distance", "dists", "times", "last_t", "dirty", "slow", "pit_d",
-                 "out", "at_line", "stopped_s", "fuel_start", "fuel_min", "fuel_end", "burn", "start", "max_dt")
+                 "out", "at_line", "stopped_s", "fuel_start", "fuel_min", "fuel_end", "burn", "start", "max_dt", "paused")
 
     def __init__(self, last_t, out, fuel_start, at_line):
         self.at_line = at_line
@@ -173,6 +173,7 @@ class _Lap(object):
         self.last_t = last_t
         self.start = last_t
         self.max_dt = 0.0
+        self.paused = 0.0   # the game stood still: GT7's lap time leaves it out as well
         self.dirty = False
         self.slow = False   # a standstill or a refuel: no clean lap
         self.pit_d = None   # where the car last stood in the pits
@@ -200,8 +201,11 @@ class _Lap(object):
         if dt <= 0:
             return
         self.max_dt = max(self.max_dt, dt)
-        if dt > MAX_GAP_S or pkt.paused or pkt.loading or not pkt.on_track:
+        if dt > MAX_GAP_S or pkt.loading or not pkt.on_track:
             self.dirty = True
+            return
+        if pkt.paused:
+            self.paused += dt
             return
         self.elapsed += dt
         self.distance += max(0.0, pkt.speed_mps) * dt
@@ -264,7 +268,7 @@ class DashEngine(object):
             self._pending = None if self._lap_num < 1 else (
                 closing, last.last_ms, now,
                 closing.at_line and not closing.dirty
-                and _repeated(last.last_ms, closing.last_t - closing.start,
+                and _repeated(last.last_ms, closing.last_t - closing.start - closing.paused,
                               max(closing.max_dt, now - closing.last_t)))
             half = (self._ref[1][-1] if self._ref is not None else closing.distance) / 2
             out = closing.pit_d is not None and (not closing.at_line or closing.pit_d >= half)

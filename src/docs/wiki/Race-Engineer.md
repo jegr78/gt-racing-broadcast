@@ -32,7 +32,8 @@ lap in progress with Lap A when someone chose it: your own pick, the shared pin 
 shared reference source. The tile names it (**Against pinned · Lap 17 · 1:30.000**).
 Without such a choice it compares with the fastest clean lap of the session, as the
 HUD does (**Against the fastest clean lap · 1:56.025**); a clean lap has no pit stop,
-is not the out lap after one and has no pause or gap in its data. A chosen lap of
+is not the out lap after one and has no gap in its data. A game pause does no harm: GT7 stops
+the lap time meanwhile, and so does racecast. A chosen lap of
 another car, of another or a not yet recognised track, or one whose detail is not
 available, leaves the fastest clean lap in place. Before the first packet every live
 value reads **N/A**. Under the current lap, **Predicted** is the lap time at the current pace:
