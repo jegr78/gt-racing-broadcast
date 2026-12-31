@@ -222,6 +222,8 @@ Guests see the live values, the input trace, the shift points, the track map, th
 lap and up to 60 completed laps. Every lap is compared with the engineer's pin, or with the best lap while nothing is pinned. Guests
 choose the lap, the chart channel and the zoom, but not the reference lap.
 
+![Public desk without the crew parts](images/console-race-engineer-public.png)
+
 **The public desk is live.** Fuel, tyres, compound and lap comparisons show before the
 stream does, so opponents can read them too.
 

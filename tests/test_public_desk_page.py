@@ -56,6 +56,22 @@ def t_a_changed_desk_page_stops_the_deploy():
         raise AssertionError("a page with crew parts must never be deployed")
 
 
+# Rows of tiles whose right edge or neighbouring column ends short of its row.
+GAPS = """() => {
+  const box = (e) => e.getBoundingClientRect(), out = [];
+  const shown = (e) => [...e.children].filter((c) => box(c).height > 0);
+  for (const id of ['.live-grid', '.headline', '#plots', '#context-grid']) {
+    const row = document.querySelector(id), kids = shown(row);
+    const last = Math.max(...kids.map((k) => box(k).bottom));
+    const foot = kids.filter((k) => Math.abs(box(k).bottom - last) < 3);
+    if (Math.abs(Math.max(...foot.map((k) => box(k).right)) - box(row).right) > 3) out.push(id + ' ends short');
+  }
+  const side = shown(document.querySelector('#live-side')).at(-1), left = shown(document.querySelector('.live-main')).at(-1);
+  if (innerWidth > 1100 && Math.abs(box(side).bottom - box(left).bottom) > 12) out.push('columns differ by ' + Math.round(box(side).bottom - box(left).bottom));
+  return out;
+}"""
+
+
 class _Host:
     """The real Worker behind loopback sockets, and a publisher connected to it."""
 
@@ -105,6 +121,33 @@ def _wait(check, what, timeout=12):
     raise AssertionError(f"timed out: {what}")
 
 
+def _dress(rig):
+    """Dashboard values, inputs and shift points for a screenshot."""
+    import math
+    dash = {"speed_mps": 61.4, "gear": 5, "rpm": 7240, "throttle": .92, "brake": 0.0, "lap_clock_s": 9.412,
+            "predicted_s": 15.83, "best_s": 16.0, "delta_s": -.17, "delta_trend": "down", "ref_s": 16.0,
+            "tyre_now": [78.2, 81.4, 76.9, 79.3], "tyre_bands": [70, 85, 95],
+            "fuel": {"level": 62.4, "per_lap": 3.21, "laps_left": 19.4, "time_left_s": 2140}}
+    snap = rig.service.snapshot
+    shifts = {"reference": {"kind": "estimate", "ratio_source": "decoded transmission",
+                            "targets": [{"gear": g, "rpm": 7600 - 60 * g} for g in range(1, 6)]},
+              "upshifts": [{"from_gear": g, "pre_cut_rpm": 7480 - 55 * g, "deviation_rpm": -120 + 5 * g} for g in range(1, 5)]}
+
+    def dressed(*a):
+        s = snap(*a)
+        s["instruments"] = dict(s["instruments"], race_position=3, car_count=16)
+        s["receipt"] = dict(s["receipt"], state="live", packet_age_s=.02)
+        return dict(s, dash=dash, shifts=shifts)
+    rig.service.snapshot = dressed
+
+    def trace(since):
+        now = time.monotonic()
+        ts = [round(now - 5 + i / 30, 3) for i in range(150)]
+        return {"samples": [{"t": t, "throttle": max(0, min(1, .6 + .6 * math.sin(t * 2))),
+                             "brake": max(0, -math.sin(t * 2) - .2)} for t in ts if since is None or t > since]}
+    rig.service.trace = trace
+
+
 def t_a_guest_sees_the_running_and_the_completed_laps():
     deno = shutil.which("deno")
     try:
@@ -115,6 +158,8 @@ def t_a_guest_sees_the_running_and_the_completed_laps():
         print("  (Playwright or deno unavailable; the guests' page is not checked)")
         return
     with _Rig() as rig:
+        if os.environ.get("PUBLIC_DESK_SHOT"):
+            _dress(rig)
         host = _Host(rig.feed, deno)
         try:
             _wait(lambda: host.pub.status()["connected"] and host.pub._held, "the publisher fills the room")
@@ -134,7 +179,14 @@ def t_a_guest_sees_the_running_and_the_completed_laps():
                 assert tab.locator("#delta-chart path").count() >= 2, "a completed lap comes with its comparison"
                 shot = os.environ.get("PUBLIC_DESK_SHOT")
                 if shot:
-                    tab.screenshot(path=shot, full_page=True)
+                    tab.check("#follow"); time.sleep(3)
+                    for name, w in (("", 1440), ("-1100", 1100), ("-390", 390)):
+                        tab.set_viewport_size({"width": w, "height": 900}); time.sleep(1)
+                        tab.screenshot(path=shot.replace(".png", name + ".png"), full_page=True)
+                for width in (1440, 1100, 390):
+                    tab.set_viewport_size({"width": width, "height": 900})
+                    gaps = tab.evaluate(GAPS)
+                    assert not gaps, f"{width} px: the crew parts leave no hole: {gaps}"
                 host.link = None
                 host.pub.wake()
                 _wait(lambda: tab.evaluate("document.querySelector('#status').textContent.includes('has ended')"), "the end of the link")
