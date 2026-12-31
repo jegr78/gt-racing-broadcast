@@ -218,20 +218,18 @@ timing host there is no public desk, and it has no Funnel page to fall back to.
 3. **Start event** creates the link, **Stop event** ends it. **New link** or
    `racecast event public-desk --new` replaces it, and the old one stops working.
 
-Guests see the live values, the input trace, the shift points, the track map, a still of
-the OBS program every five seconds, the running lap and up to 60 completed laps. Every lap
-is compared with the engineer's pin, or with the best lap while nothing is pinned. Guests
+Guests see the live values, the input trace, the shift points, the track map, the running
+lap and up to 60 completed laps. Every lap is compared with the engineer's pin, or with the best lap while nothing is pinned. Guests
 choose the lap, the chart channel and the zoom, but not the reference lap.
 
 **The public desk is live.** Fuel, tyres, compound and lap comparisons show before the
 stream does, so opponents can read them too.
 
-Guests never see the Crew chat, notes, shared reference recordings or the name of the person
+Guests never see the OBS program, the Crew chat, notes, shared reference recordings or the name of the person
 who pinned a lap, and the page has no way to send anything. A guest's connection that sends
 data is closed.
 
-The relay holds the desk to 300 kbit/s of upload and leaves out the OBS still first when that
-gets tight. A measured race on a 6 km track needed about 125 kbit/s, the same with one guest
+The relay holds the desk to 300 kbit/s of upload. A measured race on a 6 km track needed about 70 kbit/s, the same with one guest
 and with 500. Without a guest it sends far less.
 
 Each guest costs two requests of the free plan's 100,000 a day, plus two for every completed

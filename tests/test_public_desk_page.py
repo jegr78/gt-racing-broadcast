@@ -38,10 +38,10 @@ def t_the_guests_page_has_no_crew_parts():
     html = _page()
     ids = set(re.findall(r'id="([^"]+)"', html))
     assert not ids & {"chatlog", "chatin", "chat-form", "pin-toggle", "reference-source", "notes", "references",
-                      "notesBtn"}, ids
-    assert {"history-state", "lap-b", "chart", "map", "program", "pin-note"} <= ids
+                      "notesBtn", "program", "program-card"}, ids
+    assert {"history-state", "lap-b", "chart", "map", "pin-note"} <= ids
     assert 'href="/console"' not in html and "<script src" not in html, "one page, no way into the console"
-    for route in ("/chat/data", "/chat/send", "/race-engineer/pin"):
+    for route in ("/chat/data", "/chat/send", "/race-engineer/pin", "/cockpit/program"):
         assert route not in html, route
     assert ".send(" not in _read("console", "public-desk.js"), "the page never sends anything"
 
@@ -69,7 +69,7 @@ class _Host:
              os.path.join(HERE, "timing-host", "serve_worker.js"), KEY, path],
             stdout=subprocess.PIPE, text=True, errors="replace")
         self.url = "http://127.0.0.1:" + self.proc.stdout.readline().strip()
-        self.link, self.stop, self.bytes, self.still = LINK, threading.Event(), 0, None
+        self.link, self.stop, self.bytes = LINK, threading.Event(), 0
 
         def connect(url, headers, timeout):
             conn = ws_client.WsClient.connect(url.replace("wss://", "ws://"), headers, timeout)
@@ -81,7 +81,7 @@ class _Host:
             conn._send = counted
             return conn
         self.pub = pp.DeskPublisher(lambda: th.Settings(self.url, KEY), lambda: self.link, lambda: feed,
-                                    lambda: self.still, connect=connect)
+                                    connect=connect)
         self.thread = threading.Thread(target=self.pub.run, args=(self.stop,), daemon=True)
         self.thread.start()
 
@@ -121,7 +121,6 @@ def t_a_guest_sees_the_running_and_the_completed_laps():
             with sync_playwright() as p:
                 browser = p.chromium.launch()
                 tab = browser.new_page(viewport={"width": 1440, "height": 900})
-                host.still = tab.screenshot(type="jpeg", quality=50)
                 problems = []
                 tab.on("pageerror", lambda e: problems.append(str(e)))
                 tab.on("console", lambda m: problems.append(m.text) if m.type == "error" else None)
@@ -133,7 +132,6 @@ def t_a_guest_sees_the_running_and_the_completed_laps():
                 tab.select_option("#lap-b", done["id"])
                 _wait(lambda: tab.evaluate("document.querySelector('#selection-summary').textContent.includes('compared with A')"), "the comparison of a completed lap")
                 assert tab.locator("#delta-chart path").count() >= 2, "a completed lap comes with its comparison"
-                _wait(lambda: tab.evaluate("document.querySelector('#program').src.startsWith('data:image/jpeg')"), "the OBS still")
                 shot = os.environ.get("PUBLIC_DESK_SHOT")
                 if shot:
                     tab.screenshot(path=shot, full_page=True)

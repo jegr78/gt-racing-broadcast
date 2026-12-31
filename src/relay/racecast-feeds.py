@@ -13972,7 +13972,7 @@ def _start_timing_publisher(go, stop, enabled=lambda: True, **fns):
     return pub
 
 
-def _start_public_desk(go, stop, runtime, engineer, still):
+def _start_public_desk(go, stop, runtime, engineer):
     """The publisher of the public Race Engineer desk (#1714), idle without the league's
     switch, a timing host or a running event's link. Nothing is served from this machine."""
     env = os.environ.get("RACECAST_PROFILE_ENV_FILE", "")
@@ -13982,7 +13982,7 @@ def _start_public_desk(go, stop, runtime, engineer, still):
     def link_id():
         link = links.get() if public_desk.league_on(env) else None
         return link["id"] if link else None
-    pub = public_desk_publish.DeskPublisher(_timing_host_settings, link_id, lambda: feed, still)
+    pub = public_desk_publish.DeskPublisher(_timing_host_settings, link_id, lambda: feed)
     pub.link_id = link_id
     pub.thread = _run_publisher(pub, go, stop, "public-desk")
     return pub
@@ -19815,9 +19815,7 @@ def main():
     timing_pubs = []
     public_desk_pub = None
     if engineer_live is not None and engineer_access.available:
-        public_desk_pub = _start_public_desk(
-            timing_go, stop_evt, runtime, engineer_live,
-            lambda: relay._obs.get_program_screenshot(width=480, quality=50)[0] if relay._obs is not None else None)
+        public_desk_pub = _start_public_desk(timing_go, stop_evt, runtime, engineer_live)
         timing_pubs.append(public_desk_pub)
     handler = make_handler(
         relay,

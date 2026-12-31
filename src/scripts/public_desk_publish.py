@@ -1,6 +1,5 @@
 """The relay's publisher of the public Race Engineer desk (#1714): one connection to the
 league's timing host, whatever the number of guests, inside a fixed upload budget."""
-import base64
 import json
 import re
 
@@ -12,7 +11,6 @@ BURST_BYTES = 2 * BUDGET_BYTES_S
 LIVE_S = 0.5
 IDLE_S = 5.0                     # without a guest only a sign of life
 ITEMS_S = 3.0
-STILL_S = 5.0
 MAX_ITEM_BYTES = 1024 * 1024     # Cloudflare's storage takes 2 MB per value
 FRAME_BYTES = 60                 # a frame's own header and its TLS record
 KEY_RE = re.compile(r"[a-z0-9.]{1,64}")
@@ -29,10 +27,6 @@ def put_frame(key, item):
 
 def drop_frame(keys):
     return json.dumps({"t": "drop", "keys": keys})
-
-
-def still_frame(jpg):
-    return json.dumps({"t": "still", "jpg": base64.b64encode(jpg).decode("ascii")})
 
 
 def parse_have(text):
@@ -71,13 +65,13 @@ class Budget:
 
 class DeskPublisher(timing_publish.Publisher):
     """settings_fn() -> timing_host.Settings | None; link_fn() -> link id | None;
-    feed_fn() -> public_desk.Feed | None; still_fn() -> JPEG bytes | None."""
+    feed_fn() -> public_desk.Feed | None."""
     RENEW = "racecast event public-desk --new"
 
-    def __init__(self, settings_fn, link_fn, feed_fn, still_fn=lambda: None, **kw):
+    def __init__(self, settings_fn, link_fn, feed_fn, **kw):
         super().__init__(settings_fn, link_fn, body_fn=None, served_fn=lambda: "hosted",
                          fallback_fn=lambda: None, **kw)
-        self._feed_fn, self._still_fn = feed_fn, still_fn
+        self._feed_fn = feed_fn
         self._budget = Budget(self._clock)
         self._reset_room()
 
@@ -85,7 +79,7 @@ class DeskPublisher(timing_publish.Publisher):
         self._held = None               # {key: version} in the room, None until it says so
         self._owed = {}
         self._since = None              # newest input sample sent
-        self._items_at = self._still_at = self._live_at = None
+        self._items_at = self._live_at = None
 
     def _publish_url(self, link):
         return timing_host.desk_publish_url(self._settings.url, link)
@@ -117,9 +111,6 @@ class DeskPublisher(timing_publish.Publisher):
             self._items_at = now
             self._plan(feed)
         self._send_owed()
-        if self._conn is not None and self._viewers and not self._owed and self._due(self._still_at, STILL_S, now):
-            self._still_at = now
-            self._send_still()
         return LIVE_S
 
     def _send_live(self, feed, now):
@@ -155,13 +146,6 @@ class DeskPublisher(timing_publish.Publisher):
             if self._conn is None or not self._fits(text) or not self._send(text):
                 return
             self._held[key] = self._owed.pop(key).v
-
-    def _send_still(self):
-        jpg = self._still_fn()
-        if jpg:
-            text = still_frame(jpg)
-            if self._fits(text):            # the first thing to give way to a tight budget
-                self._send(text)
 
     def _read_frame(self, text):
         have = parse_have(text)

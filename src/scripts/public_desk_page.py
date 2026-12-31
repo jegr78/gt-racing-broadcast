@@ -14,7 +14,7 @@ def build(page, widgets_js, transport_js):
     if page.count(WIDGETS_TAG) != 1:
         raise ValueError("race-engineer.html lacks its telemetry-widgets script")
     out = CREW_JS.sub("", GUEST_HTML.sub(r"\1", CREW_HTML.sub("", page)))
-    left = [m for m in ("crew-->", "crew*/", "guest-->", "id=\"chatlog\"", "/chat/", "race-engineer/pin", "reference-source\"")
+    left = [m for m in ("crew-->", "crew*/", "guest-->", "id=\"chatlog\"", "/chat/", "race-engineer/pin", "/cockpit/program", "reference-source\"")
             if m in out]
     if left:
         raise ValueError(f"race-engineer.html keeps crew parts in the public page: {', '.join(left)}")

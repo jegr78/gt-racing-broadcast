@@ -556,10 +556,11 @@ Deno.test("a guest who joins in the middle of a lap gets all of it", async () =>
   const env = makeEnv();
   const { room, ws } = await deskPublisher(env);
   eq(ws.sent[0], { t: "have", items: {} }, "the room says what it holds first");
-  for (const f of [live(1), put("run.t0", "a"), put("run.t1", "b"), put("run", "c"), put("lap.x", "d", false),
-    JSON.stringify({ t: "still", jpg: Z })]) await publish(room, ws, f);
+  for (const f of [live(1), put("run.t0", "a"), put("run.t1", "b"), put("run", "c"), put("lap.x", "d", false)]) {
+    await publish(room, ws, f);
+  }
   const g = await guest(env);
-  eq(g.sent.map((m) => m.key || m.t).sort(), ["live", "run", "run.t0", "run.t1", "still"], "the pushed items");
+  eq(g.sent.map((m) => m.key || m.t).sort(), ["live", "run", "run.t0", "run.t1"], "the pushed items");
   const lap = await worker.fetch(req(`/e/${LINK}/d/lap.x`), env);
   eq(JSON.parse(await lap.text()), { v: "d", z: Z }, "a completed lap is fetched when opened");
   await publish(room, ws, JSON.stringify({ t: "drop", keys: ["run.t1", "lap.x"] }));

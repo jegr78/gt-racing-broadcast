@@ -52,12 +52,12 @@ class _Feed:
 
 
 class _Rig:
-    def __init__(self, viewers=1, held=(), still=b"jpg", fail=None):
+    def __init__(self, viewers=1, held=(), fail=None):
         self.clock, self.log, self.feed = _Clock(), _Log(), _Feed()
         self.viewers, self.held, self.link, self.settings = viewers, dict(held), LINK_A, SETTINGS
-        self.still, self.fail, self.rooms = still, fail, []
+        self.fail, self.rooms = fail, []
         self.pub = pp.DeskPublisher(lambda: self.settings, lambda: self.link, lambda: self.feed,
-                                    lambda: self.still, connect=self._connect, clock=self.clock,
+                                    connect=self._connect, clock=self.clock,
                                     wall=lambda: 86400 * 3 + self.clock.t, log=self.log)
 
     def _connect(self, url, headers, timeout):
@@ -107,11 +107,11 @@ def t_live_values_flow_twice_a_second_only_while_someone_watches():
     assert r.feed.since[1] == 1, "each frame carries only the input samples since the last"
     r = _Rig(viewers=0)
     r.run(30)
-    assert len(r.sent("live")) <= 8 and not r.sent("still"), "without guests only a sign of life"
+    assert len(r.sent("live")) <= 8, "without guests only a sign of life"
 
 
 def t_the_upload_never_passes_the_budget():
-    r = _Rig(still=b"x" * 40000)
+    r = _Rig()
     r.feed.pad = "p" * 6000
     r.feed.data = {f"k{i}": chr(97 + i % 26) * 30000 for i in range(60)}
     start = r.clock.t
@@ -123,8 +123,6 @@ def t_the_upload_never_passes_the_budget():
     total = sum(n for _t, n, _d in frames)
     assert total <= 120 * pp.BUDGET_BYTES_S + pp.BURST_BYTES, total
     assert len(r.sent("live")) > 200, "the live values keep their pace beside a large backlog"
-    done = max(t for t, _n, d in frames if d["t"] == "put")
-    assert all(t >= done for t, _n, d in frames if d["t"] == "still"), "the picture waits for the laps"
     assert len(r.sent("put")) == 60
 
 

@@ -7,7 +7,7 @@
   const opened = new Map();     // key + version -> data, or the time a fetch failed
   const loading = new Set();
   const OPENED_MAX = 24, RETRY_MS = 5000, QUIET_MS = 12000;
-  let live = null, liveAt = 0, samples = [], generation = null, running = null, stillUrl = '';
+  let live = null, liveAt = 0, samples = [], generation = null, running = null;
   let failures = 0, chain = Promise.resolve();
 
   async function unpack(z) {
@@ -47,7 +47,6 @@
     if (m.t === 'live') onLive(m);
     else if (m.t === 'put') return put(m);
     else if (m.t === 'drop') { for (const k of m.keys) items.delete(k); }
-    else if (m.t === 'still') stillUrl = 'data:image/jpeg;base64,' + m.jpg;
     else if (m.t === 'end') guest.ended = 'This desk link has ended.';
   }
 
@@ -109,7 +108,6 @@
       if (running?.lap.id === b) return running.pair ? [running.pair.a, running.pair.kind] : ['', ''];
       return index()[b]?.ref || ['', ''];
     },
-    still: () => stillUrl || 'data:,',
   };
 
   function connect() {

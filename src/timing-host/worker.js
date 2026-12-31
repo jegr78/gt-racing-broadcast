@@ -3,7 +3,7 @@
 // publishes over one WebSocket, viewers attach through the Hibernation API.
 // Deploy bundles this module with page.js, desk-page.js (the viewer pages as strings) and
 // index.js. A second kind of room under /e/ carries the public read-only Race Engineer desk
-// (#1714): keyed items the relay keeps current, the live values and the latest OBS still.
+// (#1714): keyed items the relay keeps current, and the live values.
 
 const LINK_ID = /^[A-Za-z0-9_-]{16,64}$/;
 const ROUTE = /^\/([te])\/([^/]+)(\/ws|\/publish|\/d\/[a-z0-9.]{1,64})?$/;
@@ -23,7 +23,6 @@ const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const ITEM_KEY = /^[a-z0-9.]{1,64}$/;
 const ITEM_MAX_CHARS = 1024 * 1024;
 const MAX_ITEMS = 512;
-const STILL_MAX_CHARS = 512 * 1024;
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 const RUNNING = "run"; // replaced every few seconds, so it is never stored
 
@@ -126,7 +125,6 @@ export class TimingRoom {
     this.desk = false; // the public Race Engineer desk instead of the timing
     this.items = {}; // desk: key -> {v, push}; a value is stored as item:<key>
     this.values = new Map(); // desk: the pushed values held in memory
-    this.still = null; // desk: the latest OBS still, in memory only
   }
 
   now() {
@@ -249,7 +247,6 @@ export class TimingRoom {
       if (item) ws.send(JSON.stringify({ t: "put", key, v: item.v, z: item.z }));
     }
     if (this.state) ws.send(this.replay());
-    if (this.still) ws.send(this.still);
   }
 
   async onPut(msg) {
@@ -278,12 +275,6 @@ export class TimingRoom {
     }
     await this.ctx.storage.put("items", this.stored());
     this.broadcast(JSON.stringify({ t: "drop", keys }));
-  }
-
-  onStill(msg) {
-    if (typeof msg.jpg !== "string" || msg.jpg.length > STILL_MAX_CHARS || !BASE64.test(msg.jpg)) return;
-    this.still = JSON.stringify({ t: "still", jpg: msg.jpg });
-    this.broadcast(this.still);
   }
 
   // The last state with its age as of now: age_s was the age when the relay sent it.
@@ -329,7 +320,6 @@ export class TimingRoom {
       if (msg.t === "live") await this.onState(ws, message, msg);
       else if (msg.t === "put") await this.onPut(msg);
       else if (msg.t === "drop") await this.onDrop(msg);
-      else if (msg.t === "still") this.onStill(msg);
       else if (msg.t === "end") await this.end();
     } else if (msg.t === "state") {
       await this.onState(ws, message, msg);
@@ -399,7 +389,6 @@ export class TimingRoom {
     this.brands = [];
     this.items = {};
     this.values.clear();
-    this.still = null;
     await this.ctx.storage.deleteAll();
     await this.ctx.storage.put("phase", "ended");
     await this.ctx.storage.setAlarm(this.now() + TOMBSTONE_MS);
