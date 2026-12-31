@@ -137,7 +137,9 @@ running relay.
   service occurred. Temperature resets, refuelling and a stand in the box produce proposed
   times, never confirmed tyre compounds. Where the finish line runs through the pit lane,
   one stop can mark two laps as pit laps. A pit lap can contain both RM and RH. Each confirmed
-  tyre change has a configurable number of complete warmup laps (including zero).
+  tyre change has a configurable number of complete warmup laps (including zero). A change the
+  driver confirms by radio gets one, or none when the lap changed at the pit entry: the pit lap
+  is the out lap then.
   Each lap shows its measured starting fuel load and the number of lap boundaries since
   the declared initial stint or last confirmed tyre change. This tyre-age proxy includes
   a partial service lap and does not establish prior wear at capture start or a wear percentage.
