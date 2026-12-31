@@ -4648,6 +4648,11 @@ def t_event_start_and_stop_drive_the_invite():
         f"a qualifying Part is not resumed in the race: {state}"
 
 
+def t_event_age_limit_matches_the_relays():
+    import driver_invite
+    assert m.EVENT_MAX_AGE_S == driver_invite.EVENT_MAX_AGE_S
+
+
 def t_event_continues_bounds():
     limit = m.EVENT_CONTINUE_MAX_AGE_S
     now = 1_000_000.0

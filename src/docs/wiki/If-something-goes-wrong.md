@@ -180,6 +180,9 @@ is worth it.
 
 ### Escalation on a remote machine
 
+- **Discord** posts go out only while an event runs, from `event start` or `event takeover`
+  to `event stop`. An event nobody stopped counts as over after 36 hours. A relay started
+  on its own posts nothing.
 - **Discord** gets an `@here` post whenever the overall health **level** changes, from
   green to yellow (DEGRADED), to red (CRITICAL), or back. The post lists every current
   reason, so a backlog line rides along when something else changes the level, but a

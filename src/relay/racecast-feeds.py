@@ -11105,6 +11105,8 @@ class Relay:
         # tick so a 2 s /status refresh never "consumes" a transition before the
         # tick can push it). Discord push fires on level changes only.
         self.discord_webhook_url = discord_webhook_url
+        self.event_running = lambda: False   # set by bootstrap: Discord posts only during an event
+        self._event_was_running = None
         self.health_level = None
         self.health_reasons = []
         self.health_since = time.time()
@@ -11480,15 +11482,26 @@ class Relay:
                 "pov_quality": _q(self.pov) if self.pov else None,
                 **sys_res}
 
+    def _discord_open(self):
+        """Whether automatic Discord posts may go out: only while an event runs."""
+        running = bool(self.event_running())
+        if running != self._event_was_running:
+            self._event_was_running = running
+            if self.discord_webhook_url:
+                LOG.info("Discord posts on: an event is running." if running else
+                         "Discord posts off: no event is running.")
+        return running
+
     def _discord_post(self, payload, what):
         """Best-effort fire-and-forget POST of a Discord webhook payload; a no-op
-        when no webhook is configured. *what* names the event for the failure log.
+        when no webhook is configured or no event is running. Returns whether it
+        tried to send. *what* names the event for the failure log.
         Discord is behind Cloudflare, which 403s the default urllib
         "Python-urllib/x.y" User-Agent, without an explicit UA the post silently
         never arrives, so we match the UA the rest of the relay sends."""
         url = self.discord_webhook_url
-        if not url:
-            return
+        if not url or not self._discord_open():
+            return False
         try:
             data = json.dumps(payload).encode()
             req = Request(url, data=data, method="POST",
@@ -11497,6 +11510,7 @@ class Relay:
             urlopen(req, timeout=5).read()   # noqa: S310  operator-configured webhook
         except Exception as e:                # noqa: BLE001  best effort
             LOG.warning("Discord %s webhook failed: %s: %s", what, type(e).__name__, e)
+        return True
 
     def _event_title(self):
         """The current free-text event title (#207) for Discord footers, or ""."""
@@ -11551,7 +11565,9 @@ class Relay:
                 self.health_store.prune(); self._last_prune = now
             except Exception:  # noqa: BLE001  best-effort
                 pass
-        if health_should_notify(self._notified_level, h["notify_level"]):
+        if not self._discord_open():
+            self._notified_level = None   # the next event reports its own health from scratch
+        elif health_should_notify(self._notified_level, h["notify_level"]):
             if self._send_health_webhook(h["notify_level"], self.health_reasons, self._notified_level):
                 self._notified_level = h["notify_level"]
         self._record_render_counts()
@@ -13442,12 +13458,12 @@ class Relay:
         if not feed_recovery_churn(ts, now):
             return
         self._recovery_churn_notified[feed] = now
-        self._discord_post(
+        posted = self._discord_post(
             notify.feed_recovery_churn_payload(feed, len(ts), FEED_CHURN_WINDOW_S // 60,
                                                self.producer_name, self._event_title()),
             "feed-recovery-churn")
-        LOG.warning("feed churn: Feed %s recovered %d× in %d min. @here posted",
-                    feed, len(ts), FEED_CHURN_WINDOW_S // 60)
+        LOG.warning("feed churn: Feed %s recovered %d× in %d min%s",
+                    feed, len(ts), FEED_CHURN_WINDOW_S // 60, ". @here posted" if posted else "")
 
     def latest_substitution(self):
         """The most recent feed_substitution event as
@@ -15332,21 +15348,10 @@ class RelayHandler(BaseHTTPRequestHandler):
         self._send({"error": "not found"}, 404)   # NOT_FOUND
         return None
     def _post_discord(self, payload, what):
-        """Best-effort fire-and-forget POST of a Discord webhook payload; a
-            natural no-op when no webhook is configured. Mirrors the health
-            webhook's posting. *what* names the event for the failure log."""
-        url = getattr(self.ctx.relay, "discord_webhook_url", None)
-        if not url:
-            return
-        try:
-            data = json.dumps(payload).encode()
-            req = Request(url, data=data, method="POST",
-                          headers={"Content-Type": "application/json",
-                                   "User-Agent": "racecast-feeds/1.0"})
-            urlopen(req, timeout=5).read()
-        except Exception as e:
-            LOG.warning("Discord %s webhook failed: %s: %s",
-                        what, type(e).__name__, e)
+        """Post through the relay's one Discord sender (`Relay._discord_post`)."""
+        post = getattr(self.ctx.relay, "_discord_post", None)
+        if post:
+            post(payload, what)
     def _event_title(self):
         """The current event title (#207) for Discord footers, or ""."""
         return self.ctx.event_store.get() if self.ctx.event_store else ""
@@ -19487,6 +19492,8 @@ def main():
                   league_name=args.league_name,
                   producer_name=os.environ.get("RACECAST_PRODUCER_NAME", ""),
                   solo=args.solo)
+    _event_invite = driver_invite.Cache(driver_invite.path_in(runtime))
+    relay.event_running = lambda: driver_invite.event_running(_event_invite.get(), time.time())
     relay.simulcast_dir = gt7_runtime_base(args.runtime_base, runtime, bool(args.runtime_dir))
     relay.driver_telemetry = driver_telemetry.Switch(os.environ.get("RACECAST_PROFILE_ENV_FILE", ""), runtime)
     part_store.mode = lambda: relay.mode
