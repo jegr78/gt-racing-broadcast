@@ -73,6 +73,7 @@ do = "scene"
 args = { scene = "Stint" }
 expect = ["'comms1' in obs.program_channels"]
 timeout = "90s"
+usual = "30s"
 
 [[step]]
 id = "register"
@@ -95,6 +96,7 @@ role = "drivers"
 do = "start"
 expect = ["race.state == 'racing'"]
 timeout = "60s"
+usual = "5s"
 
 # Late in stint 1, once every car has a gap.
 [[step]]
@@ -105,6 +107,7 @@ do = "get"
 args = { path = "/drivers/race" }
 expect = ["race.lap.leader >= 4", "pluck(race.entries, 'gap_s')[3] > 0"]
 timeout = "4m"
+usual = "105s"
 
 # The standings just before the crash, which the restart's gaps are measured against.
 [[step]]
@@ -177,6 +180,7 @@ args = { path = "/drivers/race" }
 expect = ["page('drivers').standing == 4", "len(race.go.rows) == 4",
           "sorted(pluck(race.go.rows, 'state'))[-1] == 'pending'"]
 timeout = "90s"
+usual = "50s"
 
 [[step]]
 id = "restart_released"
@@ -207,6 +211,7 @@ expect = ["page('drivers').driving == 4",
           "row(race.entries, 'entry', 'Apex Works #11').driver == 'Driver 11-2'",
           "race.lobby == 2", "race.restart.fixed"]
 timeout = "90s"
+usual = "20s"
 shot = { name = "restarted-next-stint", role = "race_control" }
 
 # The restart counts from the gaps of before the flag, as a restart in stint 1 would.
@@ -264,6 +269,7 @@ do = "get"
 args = { path = "/drivers/race" }
 expect = ["page('drivers').next_standing == 4"]
 timeout = "2m"
+usual = "50s"
 
 [[step]]
 id = "box2"
@@ -272,6 +278,7 @@ role = "drivers"
 do = "box"
 expect = ["page('drivers').boxed == 4"]
 timeout = "90s"
+usual = "40s"
 
 [[step]]
 id = "warm3"
@@ -305,6 +312,7 @@ do = "get"
 args = { path = "/drivers/race" }
 expect = ["page('drivers').driving == 4", "page('drivers').next_waiting == 0"]
 timeout = "3m"
+usual = "65s"
 
 # Stint 3 is the final lobby: two pit stops each, the stint 3 driver takes the flag.
 [[step]]
@@ -317,6 +325,7 @@ expect = ["race.state == 'finished'", "race.lobby == 3",
           "row(race.entries, 'entry', 'Apex Works #11').driver == 'Driver 11-3'",
           "pluck(race.entries, 'pit_stops') == [2, 2, 2, 2]"]
 timeout = "3m"
+usual = "35s"
 
 [[step]]
 id = "chequered"

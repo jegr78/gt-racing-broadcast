@@ -2820,6 +2820,13 @@ def _tm_fn(tm, name):
     return tm[i:tm.index("\n}\n", i) + 2]
 
 
+def t_another_view_opens_at_its_top():
+    page = _cc_page()
+    show = page[page.index("function showView(name)"):page.index("let _reportPath")]
+    assert "if (name !== currentView) document.querySelector('main').scrollTop = 0;" in show
+    assert show.index("scrollTop = 0") < show.index("currentView = name;"), "compared before the view changes"
+
+
 def t_telemetry_view_is_solo_pov_only():
     page = _cc_page()
     nav = re.search(r'<button class="([^"]*)" data-nav="telemetry"', page)

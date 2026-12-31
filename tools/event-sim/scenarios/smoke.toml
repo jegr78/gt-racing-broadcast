@@ -115,6 +115,7 @@ do = "scene"
 args = { scene = "Stint" }
 expect = ["obs.scene == 'Stint'", "'comms1' in obs.program_channels"]
 timeout = "90s"
+usual = "25s"
 shot = { name = "program-stint1", role = "obs" }
 
 [[step]]
@@ -199,6 +200,7 @@ role = "drivers"
 do = "start"
 expect = ["race.state == 'racing'", "page('drivers').driving == 4"]
 timeout = "60s"
+usual = "5s"
 shot = { name = "director-panel", role = "director" }
 
 [[step]]
@@ -209,6 +211,7 @@ do = "get"
 args = { path = "/drivers/race" }
 expect = ["race.lap.leader >= 2"]
 timeout = "3m"
+usual = "40s"
 
 [[step]]
 id = "note"
@@ -263,6 +266,7 @@ role = "race_control"
 do = "final_lap"
 expect = ["race.state == 'finished'"]
 timeout = "2m"
+usual = "35s"
 shot = "race-control"
 
 [[step]]

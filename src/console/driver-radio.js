@@ -152,7 +152,7 @@ class View {
  voiceButtons(){for(const id of ['radio-provision','radio-whisper','radio-smoke','radio-kokoro-install','radio-kokoro-smoke'])this.q(id).disabled=!!this.voiceBusy;}
  renderAdmin(data){
   if(this.adminData?.profile!==data.profile){this.coach?.clear(this.adminData?'Profile changed. Refreshing coaching.':'');this.generation++;this.editVersion++;this.dirty=false;this.formBase=null;}
-  this.access=true;this.content.hidden=false;this.problem.textContent='';this.adminData=data;this.problem.textContent=this.actionError;this.q('reload').hidden=!this.actionError;this.q('live').textContent=data.profile;
+  this.access=true;this.content.hidden=false;this.problem.textContent='';this.adminData=data;this.coach.enabled(data.settings.features.coach.enabled);this.problem.textContent=this.actionError;this.q('reload').hidden=!this.actionError;this.q('live').textContent=data.profile;
   this.q('native-summary').textContent='Native voice: '+data.native.phase+(data.native.error?' · '+data.native.error.replaceAll('_',' '):'');
   if(this.dirty)return;const s=data.settings;this.q('ai-engineer-enabled').checked=s.features.engineer.enabled;this.q('ai-coach-enabled').checked=s.features.coach.enabled;this.q('voice-enabled').checked=s.voice.enabled;this.q('lap-updates').checked=s.announcements?.lap_updates===true;this.q('race-reports').checked=s.announcements?.race_reports===true;this.q('setup-question').checked=s.announcements?.setup_question!==false;this.q('pit-interview').checked=s.announcements?.pit_interview===true;this.q('microphone').value=s.voice.microphone||'';this.q('input-language').value=s.voice.input_language;this.q('speech').checked=s.providers.speech;this.q('speech-engine').value=s.providers.engine||'kokoro';this.q('speech-voice').value=s.providers.voice||'am_michael';this.q('kokoro-state').textContent=data.native.kokoro?'Kokoro voices are installed.':'Kokoro voices are not installed. Choose Install Kokoro voices, or select Google, before answers can be spoken.';this.q('stt').value=s.native.stt;
   const wake=this.q('wake');wake.replaceChildren();for(const id of data.native.phrases||[])wake.append(new Option(id==='hey_jeff'?'Hey Jeff':'Hey Engineer',id));wake.disabled=!wake.options.length;wake.value=s.native.wake;this.q('models').textContent=wake.options.length?'Prepared local wake models are available.':'Local models are unavailable. Choose Install voice models before using native voice.';
@@ -321,8 +321,10 @@ class CoachView {
   // serial. Let the command acknowledgement establish state, then poll afresh.
   try{const state=await this.api();if(!duringWrite)this.adopt(state,generation,profile);}
   catch(error){if(!this.dead&&generation===this.generation)this.fail(error);}
-  finally{if(generation===this.generation)this.polling=false;if(!this.dead)this.schedule(this.state?1000:3000);}
+  finally{if(generation===this.generation)this.polling=false;if(!this.dead)this.schedule(this.off?10000:this.state?1000:3000);}
  }
+ // The settings say the coach is on: ask at once instead of waiting out the pause.
+ enabled(on){if(on&&this.off)this.schedule(0);}
  async send(action,options){
   if(this.dead||!this.state||this.sending&&action!=='stop'||this.stopping)return;
   if(action==='stop'){this.generation++;this.abort();this.polling=false;this.stopping=true;}

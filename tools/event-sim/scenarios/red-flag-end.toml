@@ -63,6 +63,7 @@ do = "scene"
 args = { scene = "Stint" }
 expect = ["'comms1' in obs.program_channels"]
 timeout = "90s"
+usual = "30s"
 
 [[step]]
 id = "register"
@@ -86,6 +87,7 @@ role = "drivers"
 do = "start"
 expect = ["race.state == 'racing'"]
 timeout = "60s"
+usual = "5s"
 
 # Every car has a gap before the crash.
 [[step]]
@@ -96,6 +98,7 @@ do = "get"
 args = { path = "/drivers/race" }
 expect = ["race.lap.leader >= 3", "pluck(race.entries, 'gap_s')[3] > 0"]
 timeout = "3m"
+usual = "75s"
 
 # The lobby crashes: every sender stops.
 [[step]]

@@ -60,6 +60,7 @@ do = "arm"
 args = { feed = "A" }
 expect = ["relay.status.feeds.A.state == 'serving'", "relay.status.feeds.B.state == 'stopped'"]
 timeout = "90s"
+usual = "5s"
 
 [[step]]
 id = "stint1_on_air"
@@ -69,6 +70,7 @@ do = "scene"
 args = { scene = "Stint" }
 expect = ["'comms1' in obs.program_channels"]
 timeout = "90s"
+usual = "9s"
 
 [[step]]
 id = "arm_b"
@@ -78,6 +80,7 @@ do = "arm"
 expect = ["result('arm_b').feed == 'B'", "relay.status.feeds.B.state == 'serving'",
           "relay.status.feeds.A.state == 'serving'"]
 timeout = "90s"
+usual = "5s"
 shot = { name = "panel-armed", role = "director" }
 
 [[step]]
@@ -88,6 +91,7 @@ do = "next"
 expect = ["'comms2' in obs.program_channels", "'comms1' not in obs.program_channels",
           "relay.status.live.stint == 2"]
 timeout = "90s"
+usual = "4s"
 
 # One pull between handovers: the feed of stint 1 stopped at the cut and waits for its arm.
 [[step]]
@@ -143,6 +147,7 @@ args = { on = true }
 expect = ["obs.shown('Stint', 'Feed POV')", "'pov' in obs.program_channels", "'comms2' in obs.program_channels",
           "relay.get('/hud/data').povActive", "relay.get('/hud/data').povName == 'Driver 11-2'"]
 timeout = "30s"
+usual = "20s"
 shot = { name = "program-pov", role = "obs" }
 
 [[step]]
@@ -172,6 +177,7 @@ do = "arm"
 expect = ["result('arm_3').feed == 'A'", "relay.status.feeds.A.state == 'serving'",
           "relay.status.feeds.A.stint == 3", "page('director').next == '→ stint 3'"]
 timeout = "90s"
+usual = "4s"
 
 # STOP takes the armed feed's pull away again; program and the feed on air stay.
 [[step]]

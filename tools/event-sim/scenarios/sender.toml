@@ -191,6 +191,7 @@ args = { name = "Driver 66-1" }
 expect = ["page('dashboard:PC').chips.rc == 'Race Control: Approved'",
           "page('dashboard:PC').chips.hint == 'Start a session in GT7'"]
 timeout = "45s"
+usual = "8s"
 caption = "Race Control approves the request on its desk"
 focus = ["race_control", "dashboard:PC"]
 

@@ -1457,6 +1457,32 @@ def t_hud_names_the_car_from_telemetry():
 
 
 
+def t_a_hud_without_telemetry_asks_for_it_every_few_seconds_only():
+    import test_driver_tower as tower
+    with open(os.path.join(ROOT, "src", "obs", "hud.html"), encoding="utf-8") as f:
+        html = f.read()
+    head = html[html.index("async function pollData"):]
+    head = head[:head.index("const d = await r.json();")]
+    got = tower._run("""
+let now = 0, status = 404, asked = 0, alive = true, trace = [1], traceOffset = 1, quietUntil = 0;
+const tele = {style: {display: ""}};
+const performance = {now: () => now};
+const fetch = async () => { asked++; return {status, ok: status === 200}; };
+""" + head + """ alive = true; } catch (e) { /* transient */ } }
+(async () => {
+  const out = [];
+  for (now = 0; now < 6000; now += 100) await pollData();
+  out.push(asked, alive, tele.style.display);
+  status = 200; asked = 0;
+  for (now = 6000; now < 7000; now += 100) await pollData();
+  out.push(asked, alive);
+  console.log(JSON.stringify(out));
+})();""")
+    if got is None:
+        return
+    assert got == [2, False, "none", 10, True], f"two asks in 6 s without telemetry, ten a second with it: {got}"
+
+
 def t_hud_steering_wheel_follows_the_angle():
     """#tele-steer rotates with steer_deg. GT7 counts left as positive, CSS rotates
     clockwise for positive, hence the minus. Hidden without an angle. (#712)"""

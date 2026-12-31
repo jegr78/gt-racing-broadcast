@@ -72,6 +72,7 @@ do = "scene"
 args = { scene = "Stint" }
 expect = ["'comms1' in obs.program_channels"]
 timeout = "90s"
+usual = "30s"
 
 [[step]]
 id = "cockpit2"
@@ -102,6 +103,7 @@ role = "drivers"
 do = "start"
 expect = ["race.state == 'racing'"]
 timeout = "60s"
+usual = "5s"
 
 [[step]]
 id = "lap2"
@@ -111,6 +113,7 @@ do = "get"
 args = { path = "/drivers/race" }
 expect = ["race.lap.leader >= 2"]
 timeout = "3m"
+usual = "40s"
 
 [[step]]
 id = "no_link_yet"
@@ -166,6 +169,7 @@ do = "get"
 args = { path = "/drivers/race" }
 expect = ["page('drivers').next_standing == 4"]
 timeout = "2m"
+usual = "50s"
 
 [[step]]
 id = "box1"
@@ -174,6 +178,7 @@ role = "drivers"
 do = "box"
 expect = ["page('drivers').boxed == 4"]
 timeout = "90s"
+usual = "45s"
 
 [[step]]
 id = "warm_b"
@@ -208,6 +213,7 @@ do = "get"
 args = { path = "/drivers/race" }
 expect = ["page('drivers').driving == 4", "page('drivers').next_waiting == 0"]
 timeout = "3m"
+usual = "65s"
 
 [[step]]
 id = "stint2_lap"
@@ -235,6 +241,7 @@ do = "get"
 args = { path = "/drivers/race" }
 expect = ["page('drivers').next_standing == 4"]
 timeout = "2m"
+usual = "50s"
 
 [[step]]
 id = "box2"
@@ -243,6 +250,7 @@ role = "drivers"
 do = "box"
 expect = ["page('drivers').boxed == 4"]
 timeout = "90s"
+usual = "40s"
 
 [[step]]
 id = "warm3"
@@ -276,6 +284,7 @@ do = "get"
 args = { path = "/drivers/race" }
 expect = ["page('drivers').driving == 4", "page('drivers').next_waiting == 0"]
 timeout = "3m"
+usual = "60s"
 
 [[step]]
 id = "finished"
@@ -285,6 +294,7 @@ do = "get"
 args = { path = "/drivers/race" }
 expect = ["race.state == 'finished'", "row(race.entries, 'entry', 'Apex Works #11').driver == 'Driver 11-3'"]
 timeout = "3m"
+usual = "35s"
 
 [[step]]
 id = "chequered"

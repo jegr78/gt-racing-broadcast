@@ -88,6 +88,7 @@ do = "scene"
 args = { scene = "Stint" }
 expect = ["'comms1' in obs.program_channels"]
 timeout = "90s"
+usual = "25s"
 
 [[step]]
 id = "quali_lap1"
@@ -163,6 +164,7 @@ role = "drivers"
 do = "start"
 expect = ["race.state == 'racing'"]
 timeout = "60s"
+usual = "5s"
 
 [[step]]
 id = "lap2"
@@ -172,6 +174,7 @@ do = "get"
 args = { path = "/drivers/race" }
 expect = ["race.lap.leader >= 2"]
 timeout = "3m"
+usual = "40s"
 
 [[step]]
 id = "drop"
@@ -182,6 +185,7 @@ args = { entry = "Cedar Motorsport #33" }
 expect = ["row(race.entries, 'entry', 'Cedar Motorsport #33').status == 'no_data'",
           "row(relay.get('/drivers/race/recording').events, 'entry', 'Cedar Motorsport #33').state == 'suspected'"]
 timeout = "20s"
+usual = "8s"
 
 # The public timing runs 30 s behind, so the read waits up to 45 s.
 [[step]]
@@ -214,6 +218,7 @@ do = "read"
 args = { cars = 0, timeout = 45 }
 expect = ["len(having(page('viewer').rows, 'Cedar', 'DC')) == 1"]
 timeout = "45s"
+usual = "45s"
 
 [[step]]
 id = "mark_rejoin"
@@ -240,6 +245,7 @@ do = "get"
 args = { path = "/drivers/race" }
 expect = ["page('drivers').next_standing == 4"]
 timeout = "2m"
+usual = "50s"
 
 [[step]]
 id = "box1"
@@ -248,6 +254,7 @@ role = "drivers"
 do = "box"
 expect = ["page('drivers').boxed == 3"]
 timeout = "90s"
+usual = "30s"
 
 [[step]]
 id = "warm_b"
@@ -282,6 +289,7 @@ do = "get"
 args = { path = "/drivers/race" }
 expect = ["page('drivers').driving == 3", "page('drivers').next_waiting == 1"]
 timeout = "3m"
+usual = "70s"
 
 [[step]]
 id = "rejoin"
@@ -302,6 +310,7 @@ expect = ["page('drivers').driving == 4",
           "row(race.entries, 'entry', 'Cedar Motorsport #33').gap_time_s >= 15",
           "pluck(race.entries, 'entry')[3] == 'Cedar Motorsport #33'"]
 timeout = "60s"
+usual = "40s"
 shot = { name = "dc-rejoined-desk", role = "race_control" }
 
 [[step]]
@@ -330,6 +339,7 @@ do = "get"
 args = { path = "/drivers/race" }
 expect = ["page('drivers').next_standing == 4"]
 timeout = "2m"
+usual = "50s"
 
 [[step]]
 id = "box2"
@@ -338,6 +348,7 @@ role = "drivers"
 do = "box"
 expect = ["page('drivers').boxed == 4"]
 timeout = "90s"
+usual = "45s"
 
 [[step]]
 id = "warm3"
@@ -371,6 +382,7 @@ do = "get"
 args = { path = "/drivers/race" }
 expect = ["page('drivers').driving == 4", "page('drivers').next_waiting == 0"]
 timeout = "3m"
+usual = "60s"
 
 [[step]]
 id = "final_lap"
@@ -379,6 +391,7 @@ role = "race_control"
 do = "final_lap"
 expect = ["race.state == 'finished'", "row(race.entries, 'entry', 'Apex Works #11').driver == 'Driver 11-3'"]
 timeout = "2m"
+usual = "35s"
 shot = "quick-finished-desk"
 
 [[step]]

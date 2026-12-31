@@ -142,6 +142,8 @@
 var DESK_AREAS = [], deskArea = null, storedArea = false;
 function applyArea(name) {
   if (DESK_AREAS.indexOf(name) < 0) return;
+  var work = document.getElementById('workspace');
+  if (work && name !== deskArea) work.scrollTop = 0;
   deskArea = name;
   document.querySelectorAll('.navbtn').forEach(function (b) {
     var on = b.dataset.area === name;

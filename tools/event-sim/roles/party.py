@@ -1454,7 +1454,7 @@ class RaceControlRole(LiveColumn, Surface):
         return {"code": code, "order": order, "kept": kept}
 
     def act_race_start(self, args):
-        """Race start in the Race area, pressed with the cars on the grid."""
+        """Race start in the live column, pressed with the cars on the grid."""
         self.area("race")
         return self._press(DESK["race_start"], "/drivers/race/start", "Race start armed", armed=True)
 
@@ -2053,7 +2053,8 @@ class ViewerRole(Surface):
         timeout = args.get("timeout", CONFIRM_S)
         if type(timeout) not in (int, float) or not 1 <= timeout <= 120:
             raise StepError(f"read: timeout is 1-120 seconds, not {timeout!r}")
-        self.until(lambda: self.count(self.sel("rows")) >= cars, f"{cars} cars in the timing", timeout=timeout)
+        self.until(lambda: self.count(self.sel("rows")) >= cars, f"{cars} cars in the timing", timeout=timeout,
+                   slow=None)
         if args.get("league"):
             self.until(lambda: self.shown(self.sel("league")), "the league widgets above the timing",
                        timeout=timeout, slow=None)

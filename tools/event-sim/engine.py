@@ -66,6 +66,7 @@ class Check:
     soft: bool
     elapsed: float
     detail: str = ""
+    usual: float = None    # set on a wait over the tolerance that stayed within the step's usual time
 
 
 SAVED_RESULT_KEYS = ("id", "role", "do", "status", "started", "duration", "acted", "error", "result")
@@ -535,9 +536,12 @@ class Engine:
                     sev = SOFT if soft else HARD
                     self.findings.append(Finding(sev, f"expect {text!r} still false after "
                                                  f"{step.timeout:g}s: {detail}", step.id, step.role))
+                elif elapsed > slow and elapsed <= (step.usual or 0):
+                    res.checks[-1].usual = step.usual
                 elif elapsed > slow:
-                    self.findings.append(Finding(SOFT, f"expect {text!r} took {elapsed:.1f}s "
-                                                 f"(more than {slow:g}s)", step.id, step.role))
+                    limit = f"usually up to {step.usual:g}s" if step.usual else f"more than {slow:g}s"
+                    self.findings.append(Finding(SOFT, f"expect {text!r} took {elapsed:.1f}s ({limit})",
+                                                 step.id, step.role))
 
     def run_step(self, step):
         res = StepResult(step.id, step.role, step.do, started=round(self.now(), 3))

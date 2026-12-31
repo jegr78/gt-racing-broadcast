@@ -65,7 +65,13 @@
     ".dd .stale{opacity:.45}",
     ".dd .req{display:flex;flex-direction:column;gap:4px;padding:6px 0;border-bottom:1px solid var(--edge,#2a2f37)}",
     ".dd .req .row{gap:6px}.dd .req .muted{font-size:12px}.dd .reqs-ok summary{cursor:pointer;padding:4px 0}",
-    ".dd .req>.row>.grow{flex:1 1 0}",
+    ".dd .req>.row>.grow{flex:1 1 0}.dd .evpart{display:flex;flex-direction:column;gap:inherit}",
+    // A waiting request is one line; its label stays for screen readers.
+    ".dd .req.waiting{padding-top:4px;padding-bottom:4px}.dd .req .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}",
+    ".dd .req.waiting>.edit{flex-wrap:nowrap;gap:4px}.dd .req.waiting>.edit input,.dd .req.waiting>.edit select{min-width:0;font-size:13px;padding-left:7px;padding-right:2px}",
+    // The entry takes the room: its number at the end tells the teams apart.
+    ".dd .req.waiting>.edit input{flex:0 1 92px}.dd .req.waiting>.edit select{flex:0 1 82px}.dd .req.waiting>.edit select:first-of-type{flex:1 1 170px}.dd .req.waiting>.edit button{flex:none;padding-left:8px;padding-right:8px}",
+    "@media (max-width:600px){.dd .req.waiting>.edit{flex-wrap:wrap}.dd .req.waiting>.edit input,.dd .req.waiting>.edit select{flex:1 1 40%}}",
     ".dd .req.waiting{border-left:3px solid #ffb454;padding-left:8px}",
     ".dd div.wait{display:flex;align-items:center;gap:8px;border:2px solid #ffb454;border-radius:8px;padding:6px 10px;",
     "background:rgba(255,180,84,.12)}.dd div.wait strong{color:#ffb454;flex:1 1 0;min-width:0}",
@@ -89,6 +95,11 @@
     ".ddgo td.act{width:1%;white-space:nowrap}.ddgo button{white-space:nowrap}.ddgo td.t small{white-space:normal}",
     "@keyframes ddgoflash{50%{opacity:.25}}",
     ".dd.ddgo{box-sizing:border-box}",
+    // As wide as the chat column: the seconds beside the name, the controls below.
+    ".ddgo.narrow table,.ddgo.narrow tbody{display:block}.ddgo.narrow tr{display:grid;",
+    "grid-template-columns:minmax(0,1fr) auto;border-bottom:1px solid var(--edge,#2a2f37)}.ddgo.narrow td{border-bottom:0}",
+    ".ddgo.narrow td.act{grid-column:1 / -1;width:auto;display:flex;flex-wrap:wrap;gap:4px}",
+    ".ddgo.narrow td.act input[type=number]{width:4.5em}.ddgo.narrow button{padding-left:8px;padding-right:8px}",
     "@media (max-width:600px){.ddgo table,.ddgo tbody{display:block}.ddgo tr{display:grid;",
     "grid-template-columns:minmax(0,1fr) auto;border-bottom:1px solid var(--edge,#2a2f37)}.ddgo td{border-bottom:0}",
     ".ddgo td.act{grid-column:1 / -1;width:auto;white-space:normal}",
@@ -873,13 +884,13 @@
     var hudClear = button("Clear message", "", null, function () {
       act("/drivers/race/hud-message", {text: ""}, "HUD message cleared");
     });
-    var hudRow = el("div", {cls: "row hud-msg", hidden: ""}, [el("span", {cls: "muted", text: "HUD message"}), formation,
-      el("div", {cls: "pick"}, [hudMsg, hudClear])]);
+    var hudLabel = el("span", {cls: "muted", text: "HUD message"}), hudPick = el("div", {cls: "pick"}, [hudMsg, hudClear]);
+    var hudRow = el("div", {cls: "row hud-msg", hidden: ""}, [hudLabel, formation, hudPick]);
     function renderHudMessage(r) {
       var list = Array.isArray(r.hud_messages) ? r.hud_messages : null;
       hudRow.hidden = !fullRedFlag || !list;
+      formation.hidden = hudRow.hidden || list.indexOf("Formation Lap") < 0;
       if (hudRow.hidden) return;
-      formation.hidden = list.indexOf("Formation Lap") < 0;
       var on = hudOn = typeof r.hud_message === "string" ? r.hud_message : "";
       if (document.activeElement === hudMsg) return;
       var extra = on && list.indexOf(on) < 0 ? [on] : [];
@@ -1213,12 +1224,12 @@
     }
     // Pressed with the cars on the grid: clears the lobby laps and arms the race timer's start.
     var startNote = el("span", {cls: "muted grow", style: "min-width: 0"});
-    // Race start and its unlock answer in the Race part's status line, each replacing the last.
+    // Race start and its unlock answer in the Live column's status line, each replacing the last.
     var raceStart = button("Race start", "", "start", async function () {
-      var d = await call("/drivers/race/start", {}, false, "race");
+      var d = await call("/drivers/race/start", {}, false, "live");
       if (!d) return;
       say(d.race && d.race.start_rearmed ? "Race start armed again: the lobby laps are cleared"
-        : "Race start armed: the lobby laps are cleared", false, "race");
+        : "Race start armed: the lobby laps are cleared", false, "live");
       refresh();
     });
     raceStart.style.flex = "none";
@@ -1229,19 +1240,19 @@
       if (!raceStart.classList.contains("armed")) return;
       if (startFinished)
         say("The race is finished: Race start drops the race result, the counted laps, corrections, " +
-            "retirements and the fastest lap. Only press it with the cars on the grid.", true, "race");
+            "retirements and the fastest lap. Only press it with the cars on the grid.", true, "live");
       else if (startCounting)
         say("The race is counting: Race start drops all counted laps, corrections, retirements and the " +
-            "fastest lap. Only press it with the cars on the grid.", true, "race");
+            "fastest lap. Only press it with the cars on the grid.", true, "live");
     });
     var unlockTimer = el("select", {"aria-label": "The race timer after the unlock"},
                          [opt("fresh", "Timer starts fresh"), opt("keep", "Timer keeps running")]);
     var unlockBtn = button("Unlock Race start", "warn", "unlock", async function () {
       var fresh = unlockTimer.value === "fresh";
-      var d = await call("/drivers/race/unlock-start", {timer: unlockTimer.value}, false, "race");
+      var d = await call("/drivers/race/unlock-start", {timer: unlockTimer.value}, false, "live");
       if (!d) return;
       say(fresh ? "Race start unlocked once, the race timer is reset"
-        : "Race start unlocked once, the race timer keeps running", false, "race");
+        : "Race start unlocked once, the race timer keeps running", false, "live");
       refresh();
     });
     var unlockRow = el("div", {cls: "row", hidden: ""}, [unlockTimer, unlockBtn]);
@@ -1519,18 +1530,27 @@
     function goLayout() {
       goBox.hidden = !go.open;
       goBox.classList.toggle("min", go.min);
+      goPlace();
       goMinBtn.textContent = !Object.keys(go.active).length ? "Close" : go.min ? "Open" : "Minimize";
       goRoom();
+    }
+    // Over the chat column where the page has one beside the work, else the window's own width.
+    function goPlace() {
+      var rail = document.querySelector(".rail"), r = rail && rail.offsetParent ? rail.getBoundingClientRect() : null;
+      var beside = !!r && r.width >= 280 && r.width <= 540 && r.left > window.innerWidth / 2;
+      goBox.classList.toggle("narrow", beside && r.width < 480);
+      goBox.style.width = beside ? r.width + "px" : "";
+      goBox.style.right = beside ? document.documentElement.clientWidth - r.right + "px" : "";
     }
     // The area scrolls on by the height the window covers, so every row can be reached above it.
     function goRoom() {
       var work = document.getElementById("workspace");
       if (!work) return;
       var scrolls = getComputedStyle(work).overflowY !== "visible";
-      var over = go.open && scrolls ? work.getBoundingClientRect().bottom - goBox.getBoundingClientRect().top : 0;
+      var over = go.open && scrolls && goBox.getBoundingClientRect().left < work.getBoundingClientRect().right ? work.getBoundingClientRect().bottom - goBox.getBoundingClientRect().top : 0;
       work.style.paddingBottom = over > 0 ? Math.ceil(over) + 8 + "px" : "";
     }
-    window.addEventListener("resize", goRoom);
+    window.addEventListener("resize", goLayout);
     function goTone(freq, dur) {
       if (!goSound.checked || !audio) return;
       try {
@@ -1923,7 +1943,7 @@
         delete reqDraft[r.conn]; delete reqOpen[r.conn];
         if (lastReq) renderRequests(lastReq, true);
       });
-      return el("div", {cls: "row"}, [name, entry, seg, save, cancel, pend ? rejectBtn(r) : null]);
+      return el("div", {cls: "row edit"}, [name, entry, seg, save, cancel, pend ? rejectBtn(r) : null]);
     }
     function rejectBtn(r) {
       return button("Reject", "warn", "rej-" + r.conn, function () {
@@ -1961,6 +1981,7 @@
         if (r.disconnected) meta += "; disconnected: the driver registers again on the invite link";
         var open = pend || (reqOpen[r.conn] && !r.disconnected);
         var pill = requestState(r);
+        var plain = pend && !changed && !r.disconnected && !dup[r.conn];
         var head = el("div", {cls: "row"}, [
           el("strong", {text: fitName(r.name, NAME_LIST_MAX), title: r.name}),
           el("span", {cls: "pill " + pill[1], text: pill[0]}),
@@ -1971,8 +1992,9 @@
             reqOpen[r.conn] = true; renderRequests(d, true);
           }),
           open ? null : rejectBtn(r)]);
-        return [pend, el("div", {cls: "req" + (pend ? " waiting" : "")}, [
-          head, el("div", {cls: "muted", text: meta}), open ? requestEditor(r, d, multi) : null])];
+        if (plain) head.className += " sr";
+        return [pend, el("div", {cls: "req" + (pend ? " waiting" : ""), title: plain ? meta : ""}, [
+          head, plain ? null : el("div", {cls: "muted", text: meta}), open ? requestEditor(r, d, multi) : null])];
       });
       Object.keys(reqDraft).forEach(function (c) { if (!keep[c]) delete reqDraft[c]; });
       var out = items.filter(function (i) { return i[0]; }).map(function (i) { return i[1]; });
@@ -1986,6 +2008,24 @@
     }
 
     var connText = el("div", {cls: "muted", text: "Connecting to the relay…"});
+    var startRow = el("div", {cls: "row", style: "flex-wrap: nowrap"}, [raceStart, startNote]);
+    var evPart = el("div", {cls: "evpart"}, [evTitle,
+      el("div", {cls: "row"}, [el("label", {cls: "check"}, [soundBox, el("span", {cls: "muted", text: "Sound on suspicion"})])]),
+      evTable]);
+    // The red flag's controls need the height: Race start and Formation Lap share one line there.
+    function placeFormation(red) {
+      var host = red && !startRow.hidden ? startRow : hudRow;
+      if (formation.parentNode !== host) host.insertBefore(formation, host === hudRow ? hudPick : null);
+      hudLabel.hidden = host === startRow;
+      startNote.hidden = host === startRow && !raceStart.disabled;
+      raceStart.style.flex = formation.style.flex = startNote.hidden ? "1 1 0" : "none";
+      raceStart.title = startNote.hidden ? startNote.textContent : raceStart.title;
+    }
+    // Under the red flag the events lead: their Show standings gives the restart point.
+    function placeEvents(red) {
+      var host = evPart.parentNode, first = red ? restartBox : null;
+      if (host && evPart.nextSibling !== first) host.insertBefore(evPart, first);
+    }
     var parts = {
       live: [staleNote, waitBox, lapLine,
         el("div", {cls: "row finish"}, [mode, laps, finalLap, finish]),
@@ -1996,11 +2036,10 @@
         el("div", {cls: "row restart-choice"}, [release, endRace]),
         askBox,
         earlyBox, doubtBox,
+        startRow, unlockRow,
         hudRow,
         redBanner, msgs.live, lastChange],
-      race: [restartBox, el("div", {cls: "row", style: "flex-wrap: nowrap"}, [raceStart, startNote]), unlockRow, gridBox, raceNote, raceTable, stintBox, evTitle,
-        el("div", {cls: "row"}, [el("label", {cls: "check"}, [soundBox, el("span", {cls: "muted", text: "Sound on suspicion"})])]),
-        evTable],
+      race: [restartBox, gridBox, raceNote, raceTable, stintBox, evPart],
       drivers: [reqTitle, reqBar, reqList, okBox, el("h3", {text: "Readiness"}), readyTable,
         el("h3", {text: "Senders"}), sendTable],
       corrections: [el("h3", {text: "Retirement"}),
@@ -2129,6 +2168,8 @@
         (la.who === "race" ? "" : " by " + la.who) + " at " + new Date(la.ts * 1000).toLocaleTimeString() : "";
       var lock = r.start_locked ? r.start_locked.charAt(0).toUpperCase() + r.start_locked.slice(1) + "." : "";
       raceStart.disabled = !!lock;
+      startRow.hidden = !!lock && !!r.counting && !unlockStart;   // a counting race needs the room
+      placeEvents(!!red);
       startCounting = !!r.counting;
       startFinished = !!r.finished;
       unlockRow.hidden = !(unlockStart && lock);
@@ -2149,6 +2190,7 @@
           : "Unlocked once by the director. The race timer starts fresh on the first race lap.")
         : timed ? "Press with the cars on the grid: clears the lobby laps, the race timer starts on the first race lap."
         : "Press with the cars on the grid: clears the lobby laps. Race start does not touch the race timer.";
+      placeFormation(!!red);
       raceNote.textContent = {no_line: "No distance: pick a track layout with a downloaded racing line.",
         waiting: "Waiting for the start.", final_lap: "Final lap.", finishing: "Finishing.",
         finished: "Finished."}[r.state] || "";

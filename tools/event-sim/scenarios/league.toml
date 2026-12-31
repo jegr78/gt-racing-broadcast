@@ -84,6 +84,7 @@ do = "scene"
 args = { scene = "Stint" }
 expect = ["'comms1' in obs.program_channels"]
 timeout = "90s"
+usual = "30s"
 
 [[step]]
 id = "hud"
@@ -115,6 +116,7 @@ role = "drivers"
 do = "start"
 expect = ["race.state == 'racing'"]
 timeout = "60s"
+usual = "5s"
 
 [[step]]
 id = "widget_on"
@@ -148,6 +150,7 @@ args = { path = "/status" }
 expect = ["timing_host.connections == result('host_lost').connections + 1", "timing_host.connected == 1",
           "timing_host.brands == ['audi', 'bmw', 'ferrari', 'porsche']"]
 timeout = "30s"
+usual = "6s"
 
 [[step]]
 id = "widget_off"
@@ -166,6 +169,7 @@ do = "get"
 args = { path = "/drivers/race" }
 expect = ["race.state == 'finished'", "obs.shown('Stint', 'Live Timing')"]
 timeout = "4m"
+usual = "105s"
 
 [[step]]
 id = "chequered"
@@ -229,6 +233,7 @@ expect = ["timing_host.last.state == 'finished'", "timing_host.last.delay_s == 3
           "pluck(timing_host.last.league, 'id') == ['match-score', 'standings']",
           "timing_host.lag > 24"]
 timeout = "60s"
+usual = "35s"
 
 [[step]]
 id = "public_allowlist"

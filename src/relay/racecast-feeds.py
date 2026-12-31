@@ -10217,6 +10217,25 @@ class Feed:
         self.advance.set(); self._kill_proc()
         return True
 
+    def _hold(self, seconds, ch):
+        """Wait before the next attempt at `ch`: `seconds`, or without end for None. A
+        reload, a move, a stop or another link at this stint ends the wait at once."""
+        end = None if seconds is None else time.monotonic() + seconds
+        while not self.stop:
+            left = 0.5 if end is None else min(0.5, end - time.monotonic())
+            if left <= 0:
+                return
+            if self.advance.wait(left):
+                self.advance.clear()     # else the next serve exits at once on the stale wake
+                return
+            now = self.current_channel()[0]
+            if now != ch:
+                if now:
+                    self.log.info("another link at this stint, trying it now")
+                self.dead_serves = 0
+                self.mic_failed = False
+                return
+
     def reload(self):
         """Reconnect to the (possibly changed) channel at the CURRENT index. A reload of
         a paused feed is a stop: its cover still no longer shows what it serves."""
@@ -10566,11 +10585,9 @@ class Feed:
                         self.last_error = ("stint source unavailable: paused after "
                                            f"{self.dead_serves} attempts; /next or /reload to "
                                            f"retry ({LOCAL_DEVICE_BUSY})")
-                        while not self.stop and not self.advance.is_set():
-                            self.advance.wait(1.0)
-                        self.advance.clear()
+                        self._hold(None, ch)
                         continue
-                    time.sleep(dead_serve_backoff(self.dead_serves))
+                    self._hold(dead_serve_backoff(self.dead_serves), ch)
                     continue
                 if local_err:
                     # A configuration problem, not a flaky source: idle with the reason
@@ -10578,9 +10595,7 @@ class Feed:
                     self.log.error("%s", local_err)
                     self.last_error = local_err
                     self._set_phase("idle")
-                    while not self.stop and not self.advance.is_set():
-                        self.advance.wait(1.0)
-                    self.advance.clear()
+                    self._hold(None, ch)
                     continue
                 if local_note:
                     self.log.warning("%s", local_note)
@@ -10603,7 +10618,7 @@ class Feed:
                 if not hls:
                     self.last_error = err
                     self._set_source_state(classify_source_state(err))
-                    time.sleep(RESOLVE_RETRY); continue
+                    self._hold(RESOLVE_RETRY, ch); continue
                 self.last_error, self.target_duration_s = probe_manifest(  # warn, never block
                     hls, self.log, cookies=self.cookies)
                 token, target, serve_platform = None, hls, "youtube"
@@ -10645,7 +10660,7 @@ class Feed:
                 except FileNotFoundError:
                     self.log.warning("%s not found on PATH. Retrying", tool)
                     self.proc = None
-                    time.sleep(RETRY_SLEEP); continue
+                    self._hold(RETRY_SLEEP, ch); continue
             else:
                 cmd = streamlink_serve_cmd(target, self.port, serve_platform, token,
                                            cookies=self.cookies, tier=self.quality_tier)
@@ -10671,7 +10686,7 @@ class Feed:
                 except FileNotFoundError:
                     self.log.warning("streamlink not found on PATH. Retrying")
                     self.proc = None
-                    time.sleep(RETRY_SLEEP); continue
+                    self._hold(RETRY_SLEEP, ch); continue
             self._set_phase("connecting")
             self.offset_source = None
             # The just-ended serve "earned" served_ok if it lasted long enough, because
@@ -10724,16 +10739,12 @@ class Feed:
                                        f"{self.dead_serves} attempts; /next or /reload to retry")
                     if local_cmd:
                         self.last_error += f" ({LOCAL_DEVICE_BUSY})"
-                    # Stop hammering: wait for operator /next or /reload (which set
-                    # advance) or shutdown (self.stop). advance wakes us instantly;
-                    # the 1 s timeout bounds the stop-check latency.
-                    while not self.stop and not self.advance.is_set():
-                        self.advance.wait(1.0)
-                    self.advance.clear()           # else the next serve exits at once on the stale wake
+                    # Stop hammering: wait for /next, /reload or another link.
+                    self._hold(None, ch)
                     continue
-                time.sleep(dead_serve_backoff(self.dead_serves))
+                self._hold(dead_serve_backoff(self.dead_serves), ch)
                 continue
-            time.sleep(RETRY_SLEEP)                 # served_ok serve that simply ended normally
+            self._hold(RETRY_SLEEP, ch)                 # served_ok serve that simply ended normally
 
     def _note_local_failure(self, text, platform, mic):
         """The error for a local serve that exited at once (#1124). A mic ffmpeg could
@@ -11543,7 +11554,6 @@ class Relay:
         if health_should_notify(self._notified_level, h["notify_level"]):
             if self._send_health_webhook(h["notify_level"], self.health_reasons, self._notified_level):
                 self._notified_level = h["notify_level"]
-        self._maybe_auto_failover(now)
         self._record_render_counts()
         self._record_consumer_overflows(now)
 
@@ -11954,13 +11964,14 @@ class Relay:
 
     def _auto_cover_loop(self):
         """Fast tick (AUTO_COVER_POLL_S) that auto-raises/lowers the Standby Cover on an
-        offline on-air source (#495). Separate from the 30 s health heartbeat because
+        offline on-air source (#495) and judges the opt-in auto-failover. Separate from the 30 s health heartbeat because
         covering black is time-sensitive. Daemon; stops with the process."""
         while not self._hb_stop.is_set():
-            try:
-                self._maybe_auto_cover(time.time())
-            except Exception as exc:  # noqa: BLE001  best-effort; never break the tick loop
-                LOG.debug("auto-cover tick error (ignored): %s", exc, exc_info=True)
+            for check in (self._maybe_auto_cover, self._maybe_auto_failover):
+                try:
+                    check(time.time())
+                except Exception as exc:  # noqa: BLE001  best-effort; never break the tick loop
+                    LOG.debug("%s tick error (ignored): %s", check.__name__, exc, exc_info=True)
             self._hb_stop.wait(AUTO_COVER_POLL_S)
 
     def _maybe_auto_cover(self, now):

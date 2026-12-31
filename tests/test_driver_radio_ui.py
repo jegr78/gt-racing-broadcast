@@ -324,6 +324,26 @@ console.log(JSON.stringify({cleared:cleared403,cleared401:view.state===null}));
     assert second['cleared401'] is True,'a 401 without a code still clears the view'
 
 
+def t_a_coach_that_is_off_is_asked_rarely_and_at_once_after_it_is_switched_on():
+    out=_coach_js(r"""
+const view=Object.create(CoachView.prototype);
+Object.assign(view,{host,admin:true,compact:false,profile:()=>null,sending:false,stopping:false,dirty:false,controllers:new Set(),
+  actionError:'',generation:0,editVersion:0,retired:new Set(),serviceKey:null,scope:null,historyFloor:0,adoptedSerial:0});
+const waits=[];view.schedule=delay=>waits.push(delay);
+(async()=>{
+ view.api=async()=>{throw Object.assign(new Error('Enable the AI Coach'),{status:403,code:'feature_disabled'});};
+ await view.poll();
+ view.enabled(false);view.enabled(true);
+ view.off=false;view.enabled(true);
+ view.api=async()=>{throw Object.assign(new Error(''),{status:503});};
+ await view.poll();
+ console.log(JSON.stringify(waits));
+})();
+""")
+    if out is None:return
+    assert json.loads(out)==[10000,0,3000],'off waits 10 s, switched on asks now, a transient failure keeps 3 s: '+out
+
+
 def t_coach_badge_says_unavailable_while_a_load_error_shows():
     out=_coach_js(r"""
 const view=Object.create(CoachView.prototype);

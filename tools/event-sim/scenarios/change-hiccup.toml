@@ -69,6 +69,7 @@ do = "scene"
 args = { scene = "Stint" }
 expect = ["'comms1' in obs.program_channels"]
 timeout = "90s"
+usual = "25s"
 
 [[step]]
 id = "register"
@@ -91,6 +92,7 @@ role = "drivers"
 do = "start"
 expect = ["race.state == 'racing'"]
 timeout = "60s"
+usual = "5s"
 
 [[step]]
 id = "lap2"
@@ -100,6 +102,7 @@ do = "get"
 args = { path = "/drivers/race" }
 expect = ["race.lap.leader >= 2"]
 timeout = "3m"
+usual = "40s"
 
 [[step]]
 id = "open2"
@@ -117,6 +120,7 @@ do = "get"
 args = { path = "/drivers/race" }
 expect = ["page('drivers').next_standing == 4"]
 timeout = "3m"
+usual = "50s"
 
 [[step]]
 id = "leave_early"
@@ -135,6 +139,7 @@ expect = ["row(race.entries, 'entry', 'Cedar Motorsport #33').early_exit.driver 
           "row(race.entries, 'entry', 'Cedar Motorsport #33').driver == 'Driver 33-1'",
           "row(race.entries, 'entry', 'Cedar Motorsport #33').status == 'racing'"]
 timeout = "2m"
+usual = "50s"
 
 [[step]]
 id = "hold_gap"
@@ -178,6 +183,7 @@ expect = ["page('drivers').next_waiting == 0",
           "row(race.entries, 'entry', 'Cedar Motorsport #33').driver == 'Driver 33-1'",
           "row(race.entries, 'entry', 'Cedar Motorsport #33').early_exit.driver == 'Driver 33-2'"]
 timeout = "5m"
+usual = "90s"
 
 [[step]]
 id = "estimate"

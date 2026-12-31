@@ -912,6 +912,7 @@ class ObsState:
         """What a screenshot of `source` paints, taken under the lock."""
         if self.image is not None:
             return {"image": self.image}
+        motion = None
         if source in self.scenes:
             layers = self.layers(source)
             hidden = {f["input"] for f in self.feeds(source) if f["occluded"]}
@@ -919,11 +920,15 @@ class ObsState:
             inp = self.inputs.get(source) or {}
             kind = "feed" if feed_url(inp.get("settings") or {}) else "opaque"
             layers, hidden = [{"kind": kind, "name": source, "rect": [0.0, 0.0, *CANVAS]}], set()
+            entry = self.media.get(source)
+            if kind == "feed" and entry and entry["held"] is None and entry["state"] == PLAYING:
+                motion = self._cursor(entry) // 100
         for layer in layers:
             if layer["kind"] == "feed":
                 layer["url"] = feed_url(self.inputs[layer["name"]]["settings"])
         return {"image": None, "source": source, "picture": picture, "fmt": fmt, "quality": quality,
-                "layers": layers, "hidden": hidden, "labels": dict(self.labels), "grabber": self.grabber}
+                "layers": layers, "hidden": hidden, "labels": dict(self.labels), "grabber": self.grabber,
+                "motion": motion}
 
     def _shot_draw(self, plan):
         """Read the shown feeds' frames and draw the plan, without the lock."""
@@ -940,9 +945,16 @@ class ObsState:
         with self.lock:
             self.feed_sources.update(used)
         canvas = obs_render.render_canvas(plan["source"], plan["layers"], plan["picture"], plan["labels"])
+        framed = any(source == "frame" for source in used.values())
+        if plan["motion"] is not None and framed:
+            # A real feed's picture moves every second, the grabbed frame is reused for longer.
+            level = plan["motion"] * 97 % 256
+            for y in range(min(8, canvas.h)):
+                at = y * canvas.w * 3
+                n = min(8, canvas.w) * 3
+                canvas.px[at:at + n] = bytes([level]) * n
         if plan["fmt"] == "png":
             return canvas.png(), "png"
-        framed = any(source == "frame" for source in used.values())
         return self._jpeg(canvas, plan["quality"], plan["grabber"] if framed else None), plan["fmt"]
 
     def _jpeg(self, canvas, quality, ffmpeg):

@@ -58,7 +58,8 @@ arrived. A new event, a race reset or a relay restart drops a waiting start; the
 press **Start** by hand. Without driver telemetry nothing starts by itself.
 
 **Race start** is locked so that a click mid-race does nothing. The desk greys it out
-with the reason and the relay refuses it in three cases:
+with the reason. While the race counts, Race Control's desk hides the locked button. The
+relay refuses it in three cases:
 
 - The race timer has started. The reason says whether it runs, is paused or has
   finished, so a timer left over from the last event reads as finished. **Reset** of

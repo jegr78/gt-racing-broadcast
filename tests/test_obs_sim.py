@@ -774,6 +774,25 @@ def t_screenshot_composites_grabbed_frames_and_reports_the_source():
     assert {f["input"]: f["source"] for f in st.feeds("Stint")} == {"Feed A": None}
 
 
+def t_a_playing_feed_changes_its_picture_between_two_grabs():
+    clock, grabber = Clock(), FakeGrabber({FEED_A})
+    st = obs_state.ObsState(obs_state.DEFAULT_COLLECTION, grabber=grabber, clock=clock)
+
+    def shots(name, *ats):
+        out = []
+        for step in ats:
+            clock.now += step
+            out.append(st.request("GetSourceScreenshot", {"sourceName": name, "imageFormat": "jpg", "imageWidth": 64}))
+        return [s["imageData"] for s in out]
+    first, second, third = shots("Feed A", 0, 1.0, 1.0)
+    assert len({first, second, third}) == 3, "the relay's proof of motion holds although the grabbed frame is the same"
+    st.freeze_media("Feed A")
+    held, still = shots("Feed A", 1.0, 1.0)
+    assert held == still, "a frozen feed keeps its picture"
+    dead, silent = shots("Feed B", 1.0, 1.0)
+    assert dead == silent, "a feed without a frame proves no motion"
+
+
 def t_a_slow_grab_never_blocks_obs():
     release = threading.Event()
     sim = _sim(grabber=FakeGrabber({FEED_A}, block=release))

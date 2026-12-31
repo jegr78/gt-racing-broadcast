@@ -69,6 +69,7 @@ do = "scene"
 args = { scene = "Stint" }
 expect = ["'comms1' in obs.program_channels"]
 timeout = "90s"
+usual = "30s"
 
 [[step]]
 id = "dashboard"
@@ -147,6 +148,7 @@ role = "drivers"
 do = "start"
 expect = ["race.state == 'racing'"]
 timeout = "60s"
+usual = "5s"
 
 [[step]]
 id = "viewer"
@@ -499,6 +501,7 @@ do = "mute"
 args = { entry = "${lead.entries.0.entry}" }
 expect = ["row(race.entries, 'entry', result('lead').entries[0].entry).status == 'no_data'"]
 timeout = "20s"
+usual = "8s"
 
 [[step]]
 id = "quiet_desk"

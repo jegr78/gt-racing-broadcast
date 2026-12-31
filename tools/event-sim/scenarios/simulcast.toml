@@ -53,6 +53,7 @@ do = "drop"
 args = { platform = "twitch" }
 expect = ["page('director').simulcast[0] == 'YT live'", "page('director').simulcast[1] == 'TW retrying'"]
 timeout = "40s"
+usual = "15s"
 shot = { name = "simulcast-twitch-lost", role = "director" }
 
 # A pusher that reconnects within 15 s is no warning.
@@ -68,6 +69,7 @@ expect = ["having(relay.status.health.reasons, 'Twitch is not receiving the stre
           "ingest.twitch.frames == result('twitch_lost').twitch.frames",
           "ingest.youtube.frames > result('twitch_lost').youtube.frames", "ingest.youtube.connections == 1"]
 timeout = "45s"
+usual = "25s"
 
 [[step]]
 id = "twitch_up"
@@ -80,6 +82,7 @@ expect = ["page('director').simulcast == ['YT live', 'TW live']", "ingest.twitch
           "having(relay.status.health.reasons, 'Twitch is not receiving') == []",
           "ingest.youtube.connections == 1", "ingest.youtube.refused == 0"]
 timeout = "90s"
+usual = "20s"
 
 [[step]]
 id = "off_air"

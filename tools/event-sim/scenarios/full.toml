@@ -184,6 +184,7 @@ do = "scene"
 args = { scene = "Stint" }
 expect = ["'comms1' in obs.program_channels"]
 timeout = "90s"
+usual = "20s"
 caption = "The director puts Comms 1 on program for Q1"
 focus = ["program", "director"]
 
@@ -351,6 +352,7 @@ do = "get"
 args = { path = "/drivers/race" }
 expect = ["race.qualifying[4].best_ms > 0"]
 timeout = "6m"
+usual = "310s"
 caption = "Telemetry times the first Q1 laps"
 focus = ["viewer", "race_control"]
 
@@ -381,6 +383,7 @@ do = "read"
 args = { cars = 1, timeout = 45 }
 expect = ["len(having(page('viewer').rows, 'Northwind', '1:44.870')) == 1"]
 timeout = "45s"
+usual = "45s"
 shot = "quali-public-1"
 caption = "The public timing ranks the Q1 laps"
 focus = ["viewer", "race_control"]
@@ -486,6 +489,7 @@ do = "get"
 args = { path = "/status" }
 expect = ["relay.status.timer.remaining_s == 0"]
 timeout = "8m"
+usual = "215s"
 
 [[step]]
 id = "quali_in"
@@ -646,6 +650,7 @@ do = "get"
 args = { path = "/drivers/race" }
 expect = ["race.qualifying[6].best_ms > 0"]
 timeout = "5m"
+usual = "300s"
 caption = "Each finalist sets its Super Pole lap"
 focus = ["race_control", "viewer"]
 
@@ -670,6 +675,7 @@ do = "get"
 args = { path = "/status" }
 expect = ["relay.status.timer.remaining_s == 0"]
 timeout = "6m"
+usual = "125s"
 
 [[step]]
 id = "sp_in"
@@ -1202,6 +1208,7 @@ args = { path = "/drivers/race" }
 expect = ["race.state == 'racing'",
           "relay.get('/timer/data').mode == 'running'"]
 timeout = "6m"
+usual = "165s"
 
 [[step]]
 id = "rc_go"
@@ -1258,6 +1265,7 @@ do = "get"
 args = { path = "/drivers/race" }
 expect = ["race.lap.leader >= 2"]
 timeout = "12m"
+usual = "140s"
 
 [[step]]
 id = "pit"
@@ -1277,6 +1285,7 @@ do = "get"
 args = { path = "/drivers/race" }
 expect = ["row(race.entries, 'entry', 'Blue Harbor Racing #22').status == 'box'"]
 timeout = "5m"
+usual = "165s"
 
 [[step]]
 id = "shot_pits_1"
@@ -1305,6 +1314,7 @@ args = { path = "/drivers/race" }
 expect = ["row(race.entries, 'entry', 'Blue Harbor Racing #22').status == 'racing'",
           "row(race.entries, 'entry', 'Blue Harbor Racing #22').pit_stops == 1"]
 timeout = "2m"
+usual = "20s"
 
 [[step]]
 id = "shot_tower_full_1"
@@ -1350,6 +1360,7 @@ do = "drop"
 args = { entry = "Falcon Engineering #66" }
 expect = ["row(race.entries, 'entry', 'Falcon Engineering #66').status == 'no_data'"]
 timeout = "20s"
+usual = "8s"
 caption = "Falcon Engineering #66 loses its connection"
 focus = ["race_control", "viewer"]
 
@@ -1387,7 +1398,7 @@ role = "api"
 do = "get"
 args = { path = "/status" }
 expect = ["relay.up"]
-shot = { name = "dc-suspected-2", role = "race_control", element = ".area[data-area=\"race\"] .dd > .tbl >> nth=1" }
+shot = { name = "dc-suspected-2", role = "race_control", element = ".area[data-area=\"race\"] .evpart > .tbl" }
 
 [[step]]
 id = "shot_dc_tower_1"
@@ -1425,7 +1436,7 @@ at = "after:dc_confirm"
 role = "race_control"
 do = "view"
 args = { area = "race" }
-shot = { name = "dc-decided-1", role = "race_control", element = ".area[data-area=\"race\"] .dd > .tbl >> nth=1" }
+shot = { name = "dc-decided-1", role = "race_control", element = ".area[data-area=\"race\"] .evpart > .tbl" }
 
 [[step]]
 id = "shot_dc_tower_2"
@@ -1447,6 +1458,7 @@ args = { cars = 14, timeout = 45 }
 expect = ["page('viewer').cars >= 14",
           "len(having(page('viewer').rows, 'Falcon', 'DC')) == 1"]
 timeout = "45s"
+usual = "45s"
 shot = "dc-onair-3"
 caption = "The public timing shows Falcon Engineering #66 as DC"
 focus = ["viewer", "race_control"]
@@ -1469,6 +1481,7 @@ do = "get"
 args = { path = "/drivers/race" }
 expect = ["race.lap.leader >= 4"]
 timeout = "12m"
+usual = "5s"
 
 [[step]]
 id = "est_drop"
@@ -1478,6 +1491,7 @@ do = "mute"
 args = { entry = "Harbor Lights #88" }
 expect = ["row(race.entries, 'entry', 'Harbor Lights #88').status == 'no_data'"]
 timeout = "20s"
+usual = "8s"
 caption = "The sender of Harbor Lights #88 stops, the car drives on in the lobby"
 focus = ["race_control", "viewer"]
 
@@ -1556,6 +1570,7 @@ do = "get"
 args = { path = "/drivers/race" }
 expect = ["race.lap.leader >= 5"]
 timeout = "12m"
+usual = "130s"
 
 [[step]]
 id = "retire"
@@ -1791,6 +1806,7 @@ args = { path = "/drivers/race" }
 expect = ["race.entries[0].status == 'box'",
           "row(race.go.rows, 'entry', 'Falcon Engineering #66').state == 'running'"]
 timeout = "4m"
+usual = "125s"
 
 [[step]]
 id = "split2"
@@ -1811,6 +1827,7 @@ do = "get"
 args = { path = "/drivers/race" }
 expect = ["page('drivers').boxed >= 7"]
 timeout = "4m"
+usual = "25s"
 caption = "The director waits until half the field is in the box"
 focus = ["program", "director"]
 
@@ -1894,6 +1911,7 @@ args = { path = "/drivers/race" }
 expect = ["row(race.go.rows, 'entry', 'Falcon Engineering #66').state == 'out'",
           "not row(race.go.rows, 'entry', 'Falcon Engineering #66').early"]
 timeout = "4m"
+usual = "215s"
 shot = { name = "go-rejoin-3", role = "race_control", element = ".ddgo" }
 caption = "GO: Falcon Engineering #66 leaves the box as its countdown reaches zero"
 focus = ["race_control", "viewer"]
@@ -2035,7 +2053,7 @@ role = "api"
 do = "get"
 args = { path = "/status" }
 expect = ["relay.up"]
-shot = { name = "dc-states-3", role = "race_control", element = ".area[data-area=\"race\"] .dd > .tbl >> nth=1" }
+shot = { name = "dc-states-3", role = "race_control", element = ".area[data-area=\"race\"] .evpart > .tbl" }
 
 [[step]]
 id = "shot_lapped_1"
@@ -2054,6 +2072,7 @@ do = "get"
 args = { path = "/drivers/race" }
 expect = ["race.lap.leader >= 9"]
 timeout = "12m"
+usual = "190s"
 
 [[step]]
 id = "before_red"
@@ -2168,6 +2187,7 @@ expect = ["page('drivers').standing == 13",
           "len(race.go.rows) == len(race.restart.places)",
           "sorted(pluck(race.go.rows, 'state'))[-1] == 'pending'"]
 timeout = "4m"
+usual = "180s"
 shot = { name = "go-restart-1", role = "race_control", element = ".ddgo" }
 caption = "The cars wait in the box at the end of lap 1: the GO countdowns hold each car's gap from before the flag"
 focus = ["race_control", "program"]
@@ -2248,6 +2268,7 @@ do = "get"
 args = { path = "/drivers/race" }
 expect = ["page('drivers').driving == 12"]
 timeout = "4m"
+usual = "45s"
 caption = "The cars leave the box one by one with the gaps they had before the flag"
 focus = ["program", "viewer"]
 
@@ -2276,6 +2297,7 @@ do = "get"
 args = { path = "/drivers/race" }
 expect = ["page('drivers').driving == 13"]
 timeout = "4m"
+usual = "185s"
 caption = "The lapped Falcon Engineering #66 leaves last, on its own countdown of more than two minutes"
 focus = ["race_control", "program"]
 
@@ -2437,6 +2459,7 @@ do = "get"
 args = { path = "/drivers/race" }
 expect = ["race.entries[0].status == 'box'"]
 timeout = "4m"
+usual = "75s"
 
 [[step]]
 id = "split3"
@@ -2457,6 +2480,7 @@ do = "get"
 args = { path = "/drivers/race" }
 expect = ["page('drivers').boxed >= 7"]
 timeout = "4m"
+usual = "15s"
 caption = "The director waits until half the field is in the box"
 focus = ["program", "director"]
 
@@ -2561,6 +2585,7 @@ do = "get"
 args = { path = "/drivers/race" }
 expect = ["row(race.entries, 'entry', 'Blue Harbor Racing #22').status == 'box'"]
 timeout = "5m"
+usual = "30s"
 
 [[step]]
 id = "out_of_pits2"
@@ -2570,6 +2595,7 @@ do = "get"
 args = { path = "/drivers/race" }
 expect = ["row(race.entries, 'entry', 'Blue Harbor Racing #22').status == 'racing'"]
 timeout = "2m"
+usual = "30s"
 
 [[step]]
 id = "compound2"
@@ -2598,6 +2624,7 @@ do = "get"
 args = { path = "/drivers/race" }
 expect = ["race.lobby_lap >= 7"]
 timeout = "15m"
+usual = "590s"
 
 [[step]]
 id = "final_lap"
@@ -2637,6 +2664,7 @@ args = { path = "/drivers/race" }
 expect = ["race.state == 'finishing' or race.state == 'finished'"]
 soft = ["relay.status.timer.remaining_s == 0"]
 timeout = "5m"
+usual = "150s"
 
 [[step]]
 id = "chequer"
@@ -2711,6 +2739,7 @@ do = "get"
 args = { path = "/drivers/race" }
 expect = ["race.finish_due", "race.state == 'finishing'"]
 timeout = "60s"
+usual = "50s"
 
 [[step]]
 id = "desk_finish_due"
