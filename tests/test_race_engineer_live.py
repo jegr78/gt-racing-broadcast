@@ -158,7 +158,7 @@ def t_pinned_and_best_laps_survive_detail_eviction():
     # and stays the best; lap 3 is pinned early; later laps are slower.
     with tempfile.TemporaryDirectory() as d:
         path = write_circle_recording(d, lap_secs=(20.0, 15.0) + tuple(20.0 + i * .1 for i in range(1, 10)), n=100)
-        with live.Store(lambda: True, tracks=FakeTracks(), cars=FakeCars(), details_max=2,
+        with live.Store(lambda: True, tracks=FakeTracks(), cars=FakeCars(), details_max=2, archive_max=0,
                         queue_max=4096) as store:
             pinned = None
             for i, (wall, _kind, plain) in enumerate(gr.Recording(path).packets()):
@@ -383,10 +383,33 @@ def t_track_pick_rests_while_a_recording_is_replayed():
         assert store._replay.eng.track_pick["id"] == "ring02", "live analysis must get the pick back"
 
 
-def t_bounds_eviction_concurrent_readers_and_async_recovery():
+def t_every_lap_of_a_long_race_stays_open_without_a_recording():
+    import gt7_context
     with tempfile.TemporaryDirectory() as d:
         path = write_circle_recording(d, lap_secs=tuple(20.0 - i * .1 for i in range(12)), n=100)
         with live.Store(lambda: True, tracks=FakeTracks(), cars=FakeCars(), details_max=2,
+                        queue_max=4096, runtime_base=d) as store:
+            feed(store, path)
+            laps = store.snapshot()['laps']
+            assert len(laps) >= 11 and store.stats()['details'] <= 2
+            assert {r['detail_state'] for r in laps} == {'ready'}
+            for row in laps:
+                got = store.detail(row['id'])
+                assert got['state'] == 'ready' and got['lap']['trace'], row['lap']
+                assert got['lap']['time_s'] == row['time_s'] and got['lap']['notes'] == []
+            assert store.stats()['replays'] == 0, 'no recording is read again for an older lap'
+            store.bind_recording(path)
+            gt7_context.Store.for_recording(path).save({'notes': [], 'sessions': {'1': {'confirmed': True,
+                'stints': [{'id': 'initial', 'start_lap': 1, 'confirmed': True, 'compound': 'RM'}]}}}, 0)
+            store._read_context()
+            now = store.snapshot()['laps'][1]
+            assert store.detail(now['id'])['lap']['compound'] == now['compound'], 'later race settings reach it'
+
+
+def t_bounds_eviction_concurrent_readers_and_async_recovery():
+    with tempfile.TemporaryDirectory() as d:
+        path = write_circle_recording(d, lap_secs=tuple(20.0 - i * .1 for i in range(12)), n=100)
+        with live.Store(lambda: True, tracks=FakeTracks(), cars=FakeCars(), details_max=2, archive_max=0,
                         summaries_max=8, queue_max=4096, runtime_base=d) as store:
             feed(store, path)
             snap = store.snapshot()
@@ -582,7 +605,7 @@ def t_epoch_recovery_and_context_bindings_require_the_actual_source():
         path = write_circle_recording(d)
         source = gt7_context.source_identity(path)
         with live.Store(lambda: enabled[0], tracks=FakeTracks(), cars=FakeCars(),
-                        queue_max=4096, details_max=2) as store:
+                        queue_max=4096, details_max=2, archive_max=0) as store:
             p = tm.parse_packet(_pkt(1, 30, 0))
             for i in range(3):
                 store.put(p._replace(car_id=i + 1), 100 + i * 5)
@@ -681,7 +704,7 @@ def t_active_recording_prefix_survives_appends_and_detects_changed_measurements(
         live._bounded_recording = held
         try:
             with live.Store(lambda: True, tracks=FakeTracks(), cars=FakeCars(),
-                            queue_max=4096, details_max=2) as store:
+                            queue_max=4096, details_max=2, archive_max=0) as store:
                 store.bind_recording(part)
                 feed(store, part)
                 brief = next(r for r in store.snapshot()['laps'] if r['lap'] == 2)
@@ -817,7 +840,7 @@ def t_unconfirmed_recorded_prefix_retries_after_confirming_append():
         with open(part, 'wb') as f:
             f.write(raw[:prefix])
         with live.Store(lambda: True, tracks=FakeTracks(), cars=FakeCars(),
-                        queue_max=4096, details_max=2) as store:
+                        queue_max=4096, details_max=2, archive_max=0) as store:
             store.bind_recording(part)
             feed(store, path)
             brief = next(r for r in store.snapshot()['laps'] if r['lap'] == 2)
@@ -885,7 +908,7 @@ def t_recorded_confirmation_expiry_is_unavailable_not_endless_pending():
                 struct.pack_into('<i', packet, tm.OFF_LAST_MS, -1)
                 dst.write(gr._encode(wall, ord(kind), packet))
         with live.Store(lambda: True, tracks=FakeTracks(), cars=FakeCars(), queue_max=4096,
-                        details_max=2) as store:
+                        details_max=2, archive_max=0) as store:
             store.bind_recording(part)
             feed(store, path)
             brief = next(r for r in store.snapshot()['laps'] if r['lap'] == 2)
@@ -934,7 +957,7 @@ def t_recorded_prefix_ending_midlap_waits_until_the_known_lap_end():
         with open(part, 'wb') as f:
             f.write(raw[:prefix])
         with live.Store(lambda: True, tracks=FakeTracks(), cars=FakeCars(), queue_max=4096,
-                        details_max=2) as store:
+                        details_max=2, archive_max=0) as store:
             store.bind_recording(part)
             feed(store, path)
             brief = next(r for r in store.snapshot()['laps'] if r['lap'] == 2)
@@ -1000,7 +1023,7 @@ def t_larger_sector_times_survive_a_context_reannotation_without_detail():
     with tempfile.TemporaryDirectory() as d:
         path = write_circle_recording(d, lap_secs=(20.0, 16.0, 20.0, 20.0))
         with live.Store(lambda: True, tracks=FakeTracks(), cars=FakeCars(), queue_max=4096,
-                        details_max=1, runtime_base=d) as store:
+                        details_max=1, archive_max=0, runtime_base=d) as store:
             store.bind_recording(path)
             feed(store, path)
             before = store.snapshot()['theoretical_s']

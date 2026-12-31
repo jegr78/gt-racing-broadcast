@@ -26,7 +26,6 @@ STABLE_S = 2 * BACKOFF_MAX_S
 # Cloudflare error page with no fallback, so viewers stay on Funnel from 90 % on.
 QUOTA_REQUESTS = 100000
 QUOTA_GUARD_REQUESTS = int(QUOTA_REQUESTS * 0.9)
-QUOTA_LOW = "daily request quota nearly used, viewers stay on Funnel"
 
 LOG = logging.getLogger("racecast.timing_publish")
 
@@ -52,6 +51,8 @@ class Publisher:
     body_fn() -> (public JSON bytes, age_s); served_fn() -> "hosted" | "funnel";
     fallback_fn() -> Funnel page URL | None; brands_fn() -> {brand key: PNG bytes}."""
     RENEW = "racecast event timing --new"
+    QUOTA_LOW = "daily request quota nearly used, viewers stay on Funnel"
+    other_use = staticmethod(lambda: 0)     # what the league's other room on the account used today
 
     def __init__(self, settings_fn, link_fn, body_fn, served_fn, fallback_fn,
                  brands_fn=dict, connect=ws_client.WsClient.connect, clock=time.monotonic,
@@ -105,7 +106,7 @@ class Publisher:
                     "connected": self._conn is not None,
                     "last_ack_age_s": None if self._conn is None or self._last_ack is None
                     else round(now - self._last_ack, 1),
-                    "viewers": self._viewers, "requests_today": self._requests_base + self._requests_today,
+                    "viewers": self._viewers, "requests_today": self._requests_base + self._requests_today + round(self.other_use()),
                     "msgs_today": self._msgs_today, "last_error": self._last_error,
                     "room": self._room is not None, "quota_low": self._quota_low}
 
@@ -255,14 +256,22 @@ class Publisher:
         with self._lock:
             self._msgs_today += 1
 
+    def _used(self):
+        return self._requests_base + self._requests_today + self._msgs_today / 20
+
+    def used(self):
+        """This room's share of the account's daily requests."""
+        self._roll_day()
+        return self._used()
+
     def _check_quota(self):
         """The Control Center's estimate (requests today plus messages / 20) against the guard."""
         with self._lock:
-            used = self._requests_base + self._requests_today + self._msgs_today / 20
+            used = self._used() + self.other_use()
             low = used >= QUOTA_GUARD_REQUESTS
             changed, self._quota_low = low != self._quota_low, low
         if changed and low:
-            self._log.warning("timing host: %s", QUOTA_LOW)
+            self._log.warning("timing host: %s", self.QUOTA_LOW)
         elif changed:
             self._log.info("timing host: request estimate below the quota guard again")
 

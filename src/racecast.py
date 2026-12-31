@@ -7073,7 +7073,7 @@ def event_invite_data(new=False, path=None, links=None):
     if new and invite is None:
         return {"ok": False, "error": "No event is running: Start event creates the invite"}
     if new:
-        invite = driver_invite.create(path)
+        invite = driver_invite.create(path, event_at=invite["event_at"])
     if invite is None:
         return {"ok": True, "active": False}
     return dict({"ok": True, "active": True, "created": invite["created"]},

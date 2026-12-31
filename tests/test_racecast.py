@@ -9135,6 +9135,9 @@ def t_public_desk_link_follows_the_switch_and_the_event():
     d = desk("on")
     assert d["url"].startswith("https://h/e/"), d
     assert desk(new=True)["url"] != d["url"], "a new link replaces the old one"
+    began = driver_invite.current(invite)["event_at"]
+    m.event_invite_data(new=True, path=invite, links=lambda i: {})
+    assert driver_invite.current(invite)["event_at"] == began, "a new driver invite never hides the event's earlier laps"
     assert desk("off")["active"] is False and nudged, "off closes the desk at once"
     desk("on")
     m._stop_driver_invite(path=invite)

@@ -13972,16 +13972,24 @@ def _start_timing_publisher(go, stop, enabled=lambda: True, **fns):
     return pub
 
 
+def _share_quota(timing, desk):
+    """Cloudflare counts the requests of both rooms on the league's account together."""
+    if timing is not None and desk is not None:
+        timing.other_use, desk.other_use = desk.used, timing.used
+
+
 def _start_public_desk(go, stop, runtime, engineer):
     """The publisher of the public Race Engineer desk (#1714), idle without the league's
     switch, a timing host or a running event's link. Nothing is served from this machine."""
     env = os.environ.get("RACECAST_PROFILE_ENV_FILE", "")
     links = public_desk.Cache(public_desk.path_in(runtime))
-    feed = public_desk.Feed(engineer.api)
+    events = driver_invite.Cache(driver_invite.path_in(runtime))
+    feed = public_desk.Feed(engineer.api, lambda: (events.get() or {}).get("event_at"))
 
     def link_id():
-        link = links.get() if public_desk.league_on(env) else None
-        return link["id"] if link else None
+        if not public_desk.league_on(env) or not driver_invite.event_running(events.get(), time.time()):
+            return None
+        return (links.get() or {}).get("id")
     pub = public_desk_publish.DeskPublisher(_timing_host_settings, link_id, lambda: feed)
     pub.link_id = link_id
     pub.thread = _run_publisher(pub, go, stop, "public-desk")
@@ -19817,6 +19825,12 @@ def main():
     if engineer_live is not None and engineer_access.available:
         public_desk_pub = _start_public_desk(timing_go, stop_evt, runtime, engineer_live)
         timing_pubs.append(public_desk_pub)
+
+    def timing_publisher(**fns):
+        pub = _start_timing_publisher(timing_go, stop_evt, enabled=relay.driver_telemetry, **fns)
+        timing_pubs.append(pub)
+        _share_quota(pub, public_desk_pub)
+        return pub
     handler = make_handler(
         relay,
         panel_path,
@@ -19876,8 +19890,7 @@ def main():
         driver_segments=driver_segments, driver_mode_segments=driver_mode_segments,
         quali_advanced=race_svc.quali_advanced, driver_race_svc=race_svc, league_exporter=league_exporter, league_live=league_live,
         timing_link_path=timing_link.path_in(runtime), timing_page_path=timing_page_path,
-        timing_publisher=lambda **fns: timing_pubs.append(
-            _start_timing_publisher(timing_go, stop_evt, enabled=relay.driver_telemetry, **fns)) or timing_pubs[-1],
+        timing_publisher=timing_publisher,
         funnel_host=_funnel_watch(poll=stop_evt),
         engineer_access=engineer_access,
         engineer_page_path=engineer_page_path,

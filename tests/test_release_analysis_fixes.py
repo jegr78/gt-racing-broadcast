@@ -143,7 +143,7 @@ def t_best_lap_detail_survives_default_eviction_and_backs_the_theory():
         times = (20., 16.) + tuple(20. + i * .1 for i in range(18))
         path = write_circle_recording(directory, lap_secs=times, n=200)
         with live.Store(lambda: True, tracks=FakeTracks(), cars=FakeCars(),
-                        queue_max=8192, runtime_base=directory) as store:
+                        queue_max=8192, runtime_base=directory, archive_max=0) as store:
             feed(store, path)
             snap = store.snapshot()
             best = next(r for r in snap['laps'] if r['lap'] == 2)
@@ -187,7 +187,7 @@ def t_theory_composes_evicted_and_retained_sectors_instead_of_only_clamping():
         expected = gt7_laps.theoretical_best([r for r in index['laps'] if r['pace_eligible']])
         assert expected < 15., 'fixture must combine sectors from different laps'
         with live.Store(lambda: True, tracks=FakeTracks(), cars=FakeCars(),
-                        queue_max=4096, details_max=1, runtime_base=directory) as store:
+                        queue_max=4096, details_max=1, archive_max=0, runtime_base=directory) as store:
             feed(store, writer.path)
             snap = store.snapshot()
             # Lap 2 is the best lap and keeps its detail; lap 3's fast first sector is evicted.

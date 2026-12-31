@@ -67,6 +67,7 @@ class DeskPublisher(timing_publish.Publisher):
     """settings_fn() -> timing_host.Settings | None; link_fn() -> link id | None;
     feed_fn() -> public_desk.Feed | None."""
     RENEW = "racecast event public-desk --new"
+    QUOTA_LOW = "daily request quota nearly used by the public desk"
 
     def __init__(self, settings_fn, link_fn, feed_fn, **kw):
         super().__init__(settings_fn, link_fn, body_fn=None, served_fn=lambda: "hosted",

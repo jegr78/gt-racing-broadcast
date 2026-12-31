@@ -46,13 +46,16 @@ def current(path):
     if not isinstance(doc, dict) or not all(isinstance(doc.get(k), str) and len(doc[k]) >= 20
                                             for k in ("id", "key")):
         return None
-    return {"id": doc["id"], "created": doc.get("created"), "key": doc["key"]}
+    return {"id": doc["id"], "created": doc.get("created"), "key": doc["key"],
+            "event_at": doc.get("event_at", doc.get("created"))}
 
 
-def create(path, now=None):
-    """Write a new invite, replacing any earlier one, and return it."""
-    invite = {"id": secrets.token_urlsafe(18), "created": time.time() if now is None else now,
-              "key": secrets.token_urlsafe(32)}
+def create(path, now=None, event_at=None):
+    """Write a new invite, replacing any earlier one, and return it. `event_at` keeps the
+    event's start when a running event only gets a new invite."""
+    created = time.time() if now is None else now
+    invite = {"id": secrets.token_urlsafe(18), "created": created, "key": secrets.token_urlsafe(32),
+              "event_at": created if event_at is None else event_at}
     folder = os.path.dirname(os.path.abspath(path))
     os.makedirs(folder, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=folder, prefix=".driver-invite-", suffix=".tmp")

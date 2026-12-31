@@ -479,6 +479,18 @@ def t_the_quota_estimate_counts_the_relays_messages():
     assert r.pub.status()["quota_low"] is True, "requests_today plus messages / 20"
 
 
+def t_both_rooms_of_the_account_count_against_the_quota():
+    r = _Rig()
+    half = tp.QUOTA_GUARD_REQUESTS // 2
+    r.pub.other_use = lambda: half
+    r.acks.append(_ack(half))
+    r.step()
+    r.step(2.0)
+    st = r.pub.status()
+    assert st["quota_low"] is True and st["requests_today"] == 2 * half, st
+    assert half <= r.pub.used() < half + 10, "it reports only its own share to the other room"
+
+
 def t_a_nearly_used_quota_without_funnel_moves_nobody():
     r = _Rig()
     r.pub._fallback_fn = lambda: None

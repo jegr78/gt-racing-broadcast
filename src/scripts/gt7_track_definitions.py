@@ -212,6 +212,13 @@ def sector_times(lap, variant):
             for a, b in zip(times, times[1:], strict=False)]
 
 
+def _conditions(lap):
+    """Every field that decides whether two laps may share a group, as a key."""
+    return json.dumps([lap.get('track_id'), lap.get('car_id'), bool(lap.get('comparison_eligible')),
+                       lap.get('compound'), lap.get('settings_confirmed', True), lap.get('context_settings', {}),
+                       lap.get('strategies') or [lap.get('strategy', {})]], sort_keys=True, default=str)
+
+
 def theoretical(laps, definition, variant_id):
     variant = next((v for v in definition['variants'] if v['id'] == variant_id), None)
     if variant is None:
@@ -227,15 +234,18 @@ def theoretical(laps, definition, variant_id):
         if (not isinstance(times, list) or len(times) != len(variant['sector_names'])
                 or any(t is None or not isinstance(t, (int, float)) or not math.isfinite(t) or t < 0 for t in times)):
             continue
-        for group in groups:
+        key = _conditions(lap)
+        for group, kinds in groups:      # one lap per set of conditions stands for all like it
             if all(lap.get('track_id') == other.get('track_id') and lap.get('car_id') == other.get('car_id')
-                   and gt7_context.compatible(lap, other) and gt7_context.compatible(other, lap) for other, _t in group):
+                   and gt7_context.compatible(lap, other) and gt7_context.compatible(other, lap)
+                   for other in kinds.values()):
                 group.append((lap, times))
+                kinds.setdefault(key, lap)
                 break
         else:
-            groups.append([(lap, times)])
+            groups.append(([(lap, times)], {key: lap}))
     results = []
-    for group in groups:
+    for group, _kinds in groups:
         best = []
         confirmed = definition['reviewed'] and variant['reviewed'] and variant['kind'] != 'provisional'
         for sector, name in enumerate(variant['sector_names']):

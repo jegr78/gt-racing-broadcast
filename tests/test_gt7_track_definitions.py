@@ -101,6 +101,16 @@ def t_sector_composition_has_source_laps_and_cannot_mix_known_strategies():
     assert not td.theoretical([lap(5, (4, 4, 4, 4), confirmed=False)], projected, variant['id'])['confirmed']
 
 
+def t_a_long_race_compares_conditions_not_every_pair_of_laps():
+    from unittest.mock import patch
+    projected = td.project_definition(definition(), fixture.FakeTracks())
+    laps = [lap(n, (4, 4, 4, 4), compound='RM' if n % 40 < 20 else 'RS') for n in range(1, 201)]
+    with patch.object(td.gt7_context, 'compatible', wraps=td.gt7_context.compatible) as compared:
+        groups = td.theoretical(laps, projected, projected['variants'][0]['id'])['groups']
+    assert {g['compound'] for g in groups} == {'RM', 'RS'}
+    assert compared.call_count <= 4 * len(laps), compared.call_count
+
+
 def t_context_cannot_admit_a_numerically_ineligible_source_sector():
     projected = td.project_definition(definition(), fixture.FakeTracks())
     bad = lap(8, (1, 1, 1, 1))

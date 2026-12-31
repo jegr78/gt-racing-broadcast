@@ -37,6 +37,7 @@
 
   function onLive(m) {
     const snap = m.data.snap, age = Number(m.age_s) || 0;
+    if (!snap) { live = null; return; }
     if (snap.generation !== generation) { generation = snap.generation; samples = []; }
     samples.push(...m.data.trace.samples);
     if (samples.length > 600) samples = samples.slice(-300);
@@ -126,5 +127,6 @@
       setTimeout(connect, Math.min(60000, 1000 * 2 ** Math.min(failures, 6)) * (0.75 + Math.random() / 2));
     };
   }
-  connect();
+  if (window.DecompressionStream) connect();
+  else guest.ended = 'This browser is too old for this desk. Please update it. An iPhone or iPad needs iOS 16.4 or newer.';
 })();

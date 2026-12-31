@@ -12,7 +12,6 @@ import hashlib
 import json
 import os
 import time
-import zlib
 
 import driver_invite
 import driver_telemetry
@@ -31,7 +30,7 @@ NESTED = {
     "instruments": ("position", "race_position", "car_count", "steer_rad"),
     "receipt": ("age_s", "received_at", "state", "packet_age_s", "packet_received_at"),
     "pin": ("lap_id", "session_id", "lap", "time_s"),
-    "replay": ("active", "label", "speed", "live_gap"),
+    "replay": ("active",),
     "packets": ("loss_rate_10s", "lossy"),
     "dash": ("speed_mps", "gear", "rpm", "throttle", "brake", "lap_clock_s", "predicted_s", "best_s",
              "delta_s", "delta_trend", "ref_id", "ref_s", "tyre_now", "tyre_bands"),
@@ -129,27 +128,34 @@ def _name(prefix, lap_id):
     return prefix + "." + hashlib.sha256(lap_id.encode("utf-8")).hexdigest()[:20]
 
 
+def _began(row, snap):
+    """When a lap began, as wall time; the running lap counts back from its newest packet."""
+    if row.get("_start_wall") is not None:
+        return row["_start_wall"]
+    return ((snap.get("receipt") or {}).get("received_at") or 0) - (row.get("elapsed_s") or 0)
+
+
 def _digest(row):
     """What a lap's summary says; whether the desk still holds its detail is no part of it."""
     said = {k: v for k, v in row.items() if k != "detail_state"}
     return hashlib.sha256(json.dumps(said, sort_keys=True, default=str).encode("utf-8")).hexdigest()
 
 
-def _pack(row):
-    return zlib.compress(json.dumps(row, default=str).encode("utf-8"), 6)
-
-
-Lap = collections.namedtuple("Lap", "digest item packed")
+Lap = collections.namedtuple("Lap", "digest item")
+QUIET = {"snap": None, "trace": {"samples": []}}      # a telemetry replay is for the crew only
 
 
 class Feed:
     """What the guests' room holds, built from the Engineer desk's own service. Not thread
-    safe: the publisher's thread is its only caller. It keeps every completed lap itself, so it
-    never uses the engineer's comparison queue nor reads a recording."""
+    safe: the publisher's thread is its only caller. It never uses the engineer's comparison
+    queue nor reads a recording. `since_fn` -> the wall time the event started, or None: laps
+    begun before it stay private."""
 
-    def __init__(self, service):
+    def __init__(self, service, since_fn=lambda: None):
         self._service = service
         self._live = service.live
+        self._since_fn = since_fn
+        self._private = (None, frozenset())        # ((event start, generation), lap ids)
         self._generation = None
         self._laps = {}                            # lap id -> Lap
         self._pairs = {}                           # lap id -> (inputs, Item | None)
@@ -163,14 +169,34 @@ class Feed:
         snap = self._live.snapshot(compact=True)
         pin = snap.get("pin")
         full = self._service.snapshot(pin["lap_id"], self._refuse) if pin else self._service.snapshot()
-        return _rounded({"snap": public_snapshot(full), "trace": self._service.trace(since)})
+        data = {"snap": public_snapshot(self._without_private(full)), "trace": self._service.trace(since)}
+        return QUIET if self._replaying() else _rounded(data)
+
+    def _replaying(self):
+        return bool((self._live.snapshot(compact=True).get("replay") or {}).get("active"))
+
+    def _private_laps(self, snap):
+        """The laps begun before the event started. No later lap joins them, so the list is
+        read once per event and generation."""
+        since = self._since_fn()
+        key = (since, snap["generation"])
+        if key != self._private[0]:
+            rows = self._live.history()["laps"] + ([snap["current"]] if snap.get("current") else [])
+            self._private = (key, frozenset(r["id"] for r in rows if since is not None and _began(r, snap) < since))
+        return self._private[1]
+
+    def _without_private(self, snap):
+        """`snap` without the times of a private lap: its best lap, its pin and what is built from them."""
+        private = self._private_laps(snap)
+        if snap.get("best_id") in private:
+            snap = dict(snap, best_id=None, best_s=None)
+        if private:
+            snap = dict(snap, theoretical_s=None, theoretical_confirmed=False, theoretical_sectors=None,
+                        mini_sector_sum_s=None)
+        return dict(snap, pin=None) if (snap.get("pin") or {}).get("lap_id") in private else snap
 
     def _raw(self, lap_id):
-        """A lap with its trace from memory: the desk's, else the one kept here."""
-        row = self._live.kept_detail(lap_id)
-        if row is None and lap_id in self._laps:
-            row = json.loads(zlib.decompress(self._laps[lap_id].packed))
-        return row
+        return self._live.kept_detail(lap_id)
 
     def _pair(self, a, b, kind):
         return dict(project(gt7_comparison.compare(a, b), PAIR), a=a["id"], kind=kind)
@@ -186,8 +212,7 @@ class Feed:
             raw = self._raw(row["id"])
             if raw is None:
                 continue
-            raw.update((k, v) for k, v in row.items() if k != "detail_state")
-            self._laps[row["id"]] = Lap(digest, encode(guest_lap(raw), False), _pack(raw))
+            self._laps[row["id"]] = Lap(digest, encode(guest_lap(raw), False))
             if time.monotonic() >= until:
                 return
         references = {}
@@ -206,8 +231,10 @@ class Feed:
             if base is None:
                 self._pairs[row["id"]] = (inputs, None)
                 continue
-            pair = self._pair(self._raw(ref), self._raw(row["id"]), kind)
-            self._pairs[row["id"]] = (inputs, encode(pair, False))
+            a, b = self._raw(ref), self._raw(row["id"])
+            if a is None or b is None:
+                continue
+            self._pairs[row["id"]] = (inputs, encode(self._pair(a, b, kind), False))
             if time.monotonic() >= until:
                 return
 
@@ -242,13 +269,17 @@ class Feed:
     def items(self, held):
         """{key: Item} the room should hold, most urgent first; `held` is what it holds as
         {key: version}."""
-        snap = self._live.snapshot(compact=True)
+        if self._replaying():
+            return {}
+        snap = self._without_private(self._live.snapshot(compact=True))
         if snap["generation"] != self._generation:
             self._generation = snap["generation"]
             self._laps.clear()
             self._pairs.clear()
         history = self._live.history()
-        laps = [r for r in history["laps"] if r.get("state") == "confirmed"]
+        private = self._private_laps(snap)
+        laps = [r for r in history["laps"] if r.get("state") == "confirmed" and r["id"] not in private]
+        shown = {r["session_id"] for r in laps} | {snap["session_id"]}
         listed = {r["id"] for r in laps}
         for lap_id in [i for i in self._laps if i not in listed]:
             del self._laps[lap_id]
@@ -276,10 +307,10 @@ class Feed:
             if entry:
                 index[row["id"]] = entry
         doc = {"generation": self._generation, "revision": history["revision"],
-               "sessions": [project(s, SESSION) for s in history["sessions"]],
+               "sessions": [project(s, SESSION) for s in history["sessions"] if s["id"] in shown],
                "laps": [dict(guest_lap(r, False), detail_state="ready" if r["id"] in self._laps else r["detail_state"])
                         for r in laps], "index": index}
-        return {"history": encode(doc, True), **out, **stored}
+        return {} if self._replaying() else {"history": encode(doc, True), **out, **stored}
 
 
 Cache = driver_invite.Cache
