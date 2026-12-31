@@ -1,10 +1,12 @@
 // The league's timing host (#1161): a Cloudflare Worker that fans the relay's public
 // live timing out to viewers. One Durable Object room per timing link id; the relay
 // publishes over one WebSocket, viewers attach through the Hibernation API.
-// Deploy bundles this module with page.js (the viewer page as a string) and index.js.
+// Deploy bundles this module with page.js, desk-page.js (the viewer pages as strings) and
+// index.js. A second kind of room under /e/ carries the public read-only Race Engineer desk
+// (#1714): keyed items the relay keeps current, the live values and the latest OBS still.
 
 const LINK_ID = /^[A-Za-z0-9_-]{16,64}$/;
-const ROUTE = /^\/t\/([^/]+)(\/ws|\/publish)?$/;
+const ROUTE = /^\/([te])\/([^/]+)(\/ws|\/publish|\/d\/[a-z0-9.]{1,64})?$/;
 const PROTOCOL_V = "1";
 const PERSIST_EVERY_MS = 30 * 1000;
 const ORPHAN_MS = 30 * 60 * 1000;
@@ -17,10 +19,23 @@ const BRAND_MAX_BYTES = 256 * 1024;
 const MAX_BRANDS = 64;
 const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
+// The desk's caps; the relay stays far below them (public_desk.py, public_desk_publish.py).
+const ITEM_KEY = /^[a-z0-9.]{1,64}$/;
+const ITEM_MAX_CHARS = 1024 * 1024;
+const MAX_ITEMS = 512;
+const STILL_MAX_CHARS = 512 * 1024;
+const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+const RUNNING = "run"; // replaced every few seconds, so it is never stored
+
 let PAGE = "";
+let DESK_PAGE = "";
 
 export function setPage(html) {
   PAGE = html;
+}
+
+export function setDeskPage(html) {
+  DESK_PAGE = html;
 }
 
 // Older Safari versions do not count wss: as 'self', so the socket origin is named too.
@@ -77,9 +92,11 @@ export default {
     const url = new URL(request.url);
     if (url.pathname === "/version") return text(env.RACECAST_VERSION || "", 200);
     const m = url.pathname.match(ROUTE);
-    if (!m || !LINK_ID.test(m[1])) return text("not found", 404);
-    const isSocket = m[2] !== undefined;
-    if (m[2] === "/publish") {
+    if (!m || !LINK_ID.test(m[2])) return text("not found", 404);
+    const isData = (m[3] || "").startsWith("/d/");
+    if (isData && m[1] !== "e") return text("not found", 404);
+    const isSocket = m[3] !== undefined && !isData;
+    if (m[3] === "/publish") {
       const auth = request.headers.get("Authorization") || "";
       if (!publisherAllowed(auth, env.PUBLISH_KEY)) return text("unauthorized", 401);
       if (url.searchParams.get("v") !== PROTOCOL_V) return text("unsupported protocol version", 400);
@@ -88,7 +105,8 @@ export default {
       return text("expected a WebSocket upgrade", 426);
     }
     if (!isSocket && request.method !== "GET") return text("method not allowed", 405);
-    return env.ROOMS.get(env.ROOMS.idFromName(m[1])).fetch(request);
+    // The prefix keeps a desk's room apart from a timing room with the same link id.
+    return env.ROOMS.get(env.ROOMS.idFromName(m[1] === "e" ? `e:${m[2]}` : m[2])).fetch(request);
   },
 };
 
@@ -105,6 +123,10 @@ export class TimingRoom {
     this.requestsToday = 0;
     this.lastPersist = 0;
     this.brands = []; // keys stored as brand:<key> (base64 PNG)
+    this.desk = false; // the public Race Engineer desk instead of the timing
+    this.items = {}; // desk: key -> {v, push}; a value is stored as item:<key>
+    this.values = new Map(); // desk: the pushed values held in memory
+    this.still = null; // desk: the latest OBS still, in memory only
   }
 
   now() {
@@ -121,6 +143,8 @@ export class TimingRoom {
     this.day = (await s.get("day")) ?? null;
     this.requestsToday = (await s.get("requests_today")) ?? 0;
     this.brands = (await s.get("brands")) ?? [];
+    this.desk = (await s.get("kind")) === "desk";
+    this.items = (await s.get("items")) ?? {};
     this.loaded = true;
   }
 
@@ -146,10 +170,14 @@ export class TimingRoom {
     await this.load();
     const url = new URL(request.url);
     const m = url.pathname.match(ROUTE) || [];
-    if (m[2] === "/publish") return this.acceptPublisher();
+    if (m[1] === "e") this.desk = true;
+    if (m[3] === "/publish") return this.acceptPublisher();
     this.countRequest();
-    if (m[2] === "/ws") return this.acceptViewer();
-    if (this.phase === "live") return text(PAGE, 200, "text/html; charset=utf-8", url.host);
+    if (m[3] === "/ws") return this.acceptViewer();
+    if (m[3]) return this.serveItem(m[3].slice(3));
+    if (this.phase === "live") {
+      return text(this.desk ? DESK_PAGE : PAGE, 200, "text/html; charset=utf-8", url.host);
+    }
     if (this.phase === "ended") return text("this timing link has ended", 410);
     return text("unknown timing link", 404);
   }
@@ -177,6 +205,10 @@ export class TimingRoom {
     this.ctx.acceptWebSocket(pair[1], ["publisher"]);
     await this.ctx.storage.deleteAlarm();
     if (this.phase === "live") this.broadcast(JSON.stringify({ t: "publisher", up: true }));
+    if (this.desk) {
+      const items = Object.fromEntries(Object.entries(this.items).map(([k, i]) => [k, i.v]));
+      pair[1].send(JSON.stringify({ t: "have", items }));
+    }
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
 
@@ -186,11 +218,72 @@ export class TimingRoom {
     const pair = new WebSocketPair();
     const ws = pair[1];
     this.ctx.acceptWebSocket(ws, ["viewer"]);
-    if (this.state) ws.send(this.replay());
+    if (this.desk) await this.sendDesk(ws);
+    else if (this.state) ws.send(this.replay());
     await this.sendBrands(ws);
     if (this.moved) ws.send(JSON.stringify({ t: "moved", to: this.moved }));
     if (this.publishers().length === 0) ws.send(JSON.stringify({ t: "publisher", up: false }));
     return new Response(null, { status: 101, webSocket: pair[0] });
+  }
+
+  async item(key) {
+    const known = this.items[key];
+    if (!known) return null;
+    const z = this.values.get(key) ?? (await this.ctx.storage.get(`item:${key}`));
+    return typeof z === "string" ? { ...known, z } : null;
+  }
+
+  // A completed lap or its comparison: guests fetch one when they open it.
+  async serveItem(key) {
+    if (this.phase !== "live") return text("unknown desk link", this.phase === "ended" ? 410 : 404);
+    const item = await this.item(key);
+    if (!item) return text("not found", 404);
+    return text(JSON.stringify({ v: item.v, z: item.z }), 200, "application/json; charset=utf-8");
+  }
+
+  // Everything a guest who just joined needs, the running lap from its start included.
+  async sendDesk(ws) {
+    for (const key of Object.keys(this.items)) {
+      if (!this.items[key].push) continue;
+      const item = await this.item(key);
+      if (item) ws.send(JSON.stringify({ t: "put", key, v: item.v, z: item.z }));
+    }
+    if (this.state) ws.send(this.replay());
+    if (this.still) ws.send(this.still);
+  }
+
+  async onPut(msg) {
+    if (typeof msg.key !== "string" || !ITEM_KEY.test(msg.key) || typeof msg.v !== "string" || msg.v.length > 64) return;
+    if (typeof msg.z !== "string" || msg.z.length > ITEM_MAX_CHARS || !BASE64.test(msg.z)) return;
+    if (!(msg.key in this.items) && Object.keys(this.items).length >= MAX_ITEMS) return;
+    const push = msg.push === true;
+    this.items[msg.key] = { v: msg.v, push };
+    if (push) this.values.set(msg.key, msg.z);
+    if (msg.key !== RUNNING) await this.ctx.storage.put({ [`item:${msg.key}`]: msg.z, items: this.stored() });
+    if (push) this.broadcast(JSON.stringify({ t: "put", key: msg.key, v: msg.v, z: msg.z }));
+  }
+
+  stored() {
+    const { [RUNNING]: _running, ...rest } = this.items;
+    return rest;
+  }
+
+  async onDrop(msg) {
+    const keys = (Array.isArray(msg.keys) ? msg.keys : []).filter((k) => typeof k === "string" && k in this.items);
+    if (!keys.length) return;
+    for (const key of keys) {
+      delete this.items[key];
+      this.values.delete(key);
+      if (key !== RUNNING) await this.ctx.storage.delete(`item:${key}`);
+    }
+    await this.ctx.storage.put("items", this.stored());
+    this.broadcast(JSON.stringify({ t: "drop", keys }));
+  }
+
+  onStill(msg) {
+    if (typeof msg.jpg !== "string" || msg.jpg.length > STILL_MAX_CHARS || !BASE64.test(msg.jpg)) return;
+    this.still = JSON.stringify({ t: "still", jpg: msg.jpg });
+    this.broadcast(this.still);
   }
 
   // The last state with its age as of now: age_s was the age when the relay sent it.
@@ -232,7 +325,13 @@ export class TimingRoom {
     } catch (_e) {
       return;
     }
-    if (msg.t === "state") {
+    if (this.desk) {
+      if (msg.t === "live") await this.onState(ws, message, msg);
+      else if (msg.t === "put") await this.onPut(msg);
+      else if (msg.t === "drop") await this.onDrop(msg);
+      else if (msg.t === "still") this.onStill(msg);
+      else if (msg.t === "end") await this.end();
+    } else if (msg.t === "state") {
       await this.onState(ws, message, msg);
     } else if (msg.t === "moved") {
       this.moved = typeof msg.to === "string" ? msg.to : null;
@@ -252,7 +351,7 @@ export class TimingRoom {
     this.rollDay();
     if (this.phase !== "live") {
       this.phase = "live";
-      await this.ctx.storage.put("phase", "live");
+      await this.ctx.storage.put(this.desk ? { phase: "live", kind: "desk" } : { phase: "live" });
     }
     if (now - this.lastPersist >= PERSIST_EVERY_MS) {
       this.lastPersist = now;
@@ -298,6 +397,9 @@ export class TimingRoom {
     this.stateAt = null;
     this.moved = null;
     this.brands = [];
+    this.items = {};
+    this.values.clear();
+    this.still = null;
     await this.ctx.storage.deleteAll();
     await this.ctx.storage.put("phase", "ended");
     await this.ctx.storage.setAlarm(this.now() + TOMBSTONE_MS);

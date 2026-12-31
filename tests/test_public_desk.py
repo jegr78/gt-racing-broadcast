@@ -110,6 +110,7 @@ def t_guests_get_every_completed_lap_with_its_comparison():
                 pair = opened(items[entry["cmp"][0]])
                 best = min((x for x in laps.values() if x["comparison_eligible"]), key=lambda x: x["time_s"])
                 assert (pair["a"], pair["kind"]) == (best["id"], "best"), pair["a"]
+                assert entry["ref"] == [best["id"], "best"], "the page knows the reference before it loads the lap"
 
 
 def t_the_pin_becomes_every_guests_reference():
@@ -138,9 +139,11 @@ def t_the_running_lap_puts_together_again():
         finally:
             pd.CHUNK_ROWS = saved
         run = opened(items["run"])
-        rows = [p for i in range(run["t"]["parts"]) for p in opened(items[f"run.t{i}"])] + run["t"]["tail"]
+        parts = [items[f"run.t{i}"] for i in range(len(run["t"]["parts"]))]
+        assert [i.v for i in parts] == run["t"]["parts"], "the lap names the sections it is made of"
+        rows = [p for i in parts for p in opened(i)] + run["t"]["tail"]
         want = r.store.detail(run["lap"]["id"])["lap"]["trace"]
-        assert run["t"]["parts"] >= 1 and len(rows) == len(want), (run["t"]["parts"], len(rows), len(want))
+        assert parts and len(rows) == len(want), (len(parts), len(rows), len(want))
         assert [p["d"] for p in rows] == [round(p["d"], 3) for p in want]
 
 

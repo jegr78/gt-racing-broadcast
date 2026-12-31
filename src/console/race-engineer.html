@@ -15,7 +15,7 @@ button:disabled{opacity:.5;cursor:default}
 #fuel-avg-note,#fuel-time-note{display:block}
 .support [data-band="cold"]{color:#7ab8ff}.support [data-band="optimal"]{color:#69e097}.support [data-band="hot"]{color:#e6c352}.support [data-band="critical"]{color:#ff7a7c}
 </style><script>window.RC_API_BASE="__RC_API_BASE__";window.RC_API=p=>(window.RC_API_BASE||'')+p;if(location.search)history.replaceState({},'',location.pathname);</script></head><body><main>
-<header class="event-info-header"><div><a href="/console">Console</a><h1>Race Engineer</h1></div><span class="sub">Read-only · one GT7 source</span><button type="button" id="notesBtn" class="notesbtn event-info-trigger" hidden aria-haspopup="dialog" aria-controls="notesModal">Notes</button></header>
+<header class="event-info-header"><div><!--crew--><a href="/console">Console</a><!--/crew--><h1>Race Engineer</h1></div><span class="sub">Read-only · one GT7 source</span><!--crew--><button type="button" id="notesBtn" class="notesbtn event-info-trigger" hidden aria-haspopup="dialog" aria-controls="notesModal">Notes</button><!--/crew--></header>
 <p id="status" role="status">Checking access…</p><p id="receipt" class="sub">Waiting for measured telemetry</p><p id="notice" role="status"></p>
 <div id="protected" hidden>
 <section aria-label="Live instruments">
@@ -37,8 +37,8 @@ button:disabled{opacity:.5;cursor:default}
 <aside id="program-card" class="tile program-card" aria-label="Program output"><div class="program-head"><span>Program · OBS</span><button id="program-toggle" type="button" aria-controls="program-frame" aria-expanded="true">Hide</button></div><div id="program-frame" class="program-frame"><img id="program" alt="Program output still"><span id="program-note">Loading program</span></div></aside></div></div>
 </section>
 <section class="card"><h2>Compare B with A</h2><div class="source-row"><label>Session<select id="session"></select></label></div><div class="compare">
-<label>Lap B · inspect<select id="lap-b"></select></label><label>Reference source<select id="reference-source"><option value="">Selected session</option></select></label><label>Lap A · reference<select id="lap-a"></select></label><label class="check"><input id="follow" type="checkbox" checked>Follow live</label>
-</div><div class="pin-row"><button id="pin-toggle" type="button" disabled>Pin lap A</button><p id="pin-note" class="sub" role="status"></p></div><p id="new-laps" class="sub" role="status"></p><p id="selection-summary" class="sub" role="status">Waiting for analysis</p></section>
+<label>Lap B · inspect<select id="lap-b"></select></label><!--crew--><label>Reference source<select id="reference-source"><option value="">Selected session</option></select></label><!--/crew--><label>Lap A · reference<select id="lap-a"></select></label><label class="check"><input id="follow" type="checkbox" checked>Follow live</label>
+</div><div class="pin-row"><!--crew--><button id="pin-toggle" type="button" disabled>Pin lap A</button><!--/crew--><p id="pin-note" class="sub" role="status"></p></div><p id="new-laps" class="sub" role="status"></p><p id="selection-summary" class="sub" role="status">Waiting for analysis</p></section>
 <div id="analysis"><div id="plots" class="plots">
 <section class="card plot-card"><div class="plot-head"><h2>Distance comparison</h2><label>Chart channel<select id="channel"><option value="speed_kmh">Speed · km/h</option><option value="throttle">Throttle · %</option><option value="brake">Brake · %</option><option value="steer_deg">Steering · degrees</option><option value="gear">Gear</option></select></label></div><p class="legend">A blue · B orange · time delta B − A. Future values are not yet driven.</p>
 <svg id="chart" viewBox="0 0 720 300" aria-label="Telemetry chart" role="img"></svg><svg id="delta-chart" viewBox="0 0 720 170" aria-label="Time delta chart" role="img"></svg>
@@ -47,12 +47,14 @@ button:disabled{opacity:.5;cursor:default}
 </div>
 <details class="card mini-details"><summary>All diagnostic mini-sectors</summary><p class="sub">200 m segments; a short final segment is grouped with its predecessor. Future sectors are not yet driven.</p><div class="scroll"><table id="sectors"><thead><tr><th>Sector</th><th>A · m:ss.SSS</th><th>B · m:ss.SSS</th><th>B − A · s</th></tr></thead><tbody></tbody></table></div></details>
 </div>
-<div id="context-grid" class="context"><section class="card"><h2>Analysis context and notes</h2><p id="context" class="sub">No selected lap</p><ul id="notes"></ul><p id="limitations" class="sub"></p></section><section class="card"><h2>Shared references</h2><ul id="references"></ul><p id="history-state" class="sub"></p><p class="sub">References include producer context and notes. Feedback uses your team's existing voice channel.</p></section></div>
-<section class="card"><h2>Crew chat</h2><div id="chatlog" role="log" aria-label="Crew chat"></div><form id="chat-form" class="chat"><input id="chatin" aria-label="Crew message" maxlength="1000" placeholder="Message your crew"><button id="chatsend" type="submit">Send</button></form><p id="chat-status" class="sub"></p></section>
-</div></main><!--__CREW_FRAME__-->
+<div id="context-grid" class="context"><section class="card"><h2>Analysis context<!--crew--> and notes<!--/crew--></h2><p id="context" class="sub">No selected lap</p><!--crew--><ul id="notes"></ul><!--/crew--><!--guest <p id="history-state" class="sub"></p> guest--><p id="limitations" class="sub"></p></section><!--crew--><section class="card"><h2>Shared references</h2><ul id="references"></ul><p id="history-state" class="sub"></p><p class="sub">References include producer context and notes. Feedback uses your team's existing voice channel.</p></section><!--/crew--></div>
+<!--crew--><section class="card"><h2>Crew chat</h2><div id="chatlog" role="log" aria-label="Crew chat"></div><form id="chat-form" class="chat"><input id="chatin" aria-label="Crew message" maxlength="1000" placeholder="Message your crew"><button id="chatsend" type="submit">Send</button></form><p id="chat-status" class="sub"></p></section><!--/crew-->
+</div></main><!--crew--><!--__CREW_FRAME__--><!--/crew-->
 <script src="__RC_API_BASE__/telemetry-widgets.js"></script>
 <script>
 'use strict';
+// The public desk (#1714) is this page without its crew parts; DeskGuest answers from what the host pushed.
+const GUEST=window.DeskGuest||null;
 const NA='N/A', $=id=>document.getElementById(id), num=(v,d=1)=>typeof v==='number'&&Number.isFinite(v)?v.toFixed(d):NA, signed=(v,d=3)=>(Number.isFinite(v)&&v>0?'+':'')+num(v,d);
 function lapTime(value){
  if(!Number.isFinite(value)||value<0)return NA;
@@ -62,12 +64,13 @@ function lapTime(value){
 const state={stopped:false,busy:false,analysisBusy:false,epoch:0,generation:null,snapshot:null,received:0,connected:false,problem:null,historyRevision:null,laps:[],sessions:[],refs:[],refLaps:[],refSource:'',a:'',b:'',session:'',follow:true,zoom:null,detail:null,pair:null,outline:null,mapFrame:null,sectionView:'',sectionOpen:new Set(),sectionFocus:null,note:'',resizeFrame:0,known:new Set(),rejected:new Set(),newLaps:0,pick:null,aKind:'',pinFail:null,analysisAvailable:false,lastAccess:0,lastChat:0,controllers:new Set()};
 let timer;
 function say(text){$('notice').textContent=text;}
-function clearPlots(clearOutline=true){if(clearOutline){state.sectionView='';state.sectionOpen.clear();state.sectionFocus=null;}else{const active=document.activeElement;state.sectionFocus=null;for(const details of $('larger-sectors').querySelectorAll('details[data-section-index]')){const index=details.dataset.sectionIndex;if(details.open)state.sectionOpen.add(index);else state.sectionOpen.delete(index);if(details.querySelector('summary')===active)state.sectionFocus=index;}}$('selection-summary').textContent=state.note||'Waiting for selected lap detail';state.mapFrame=null;$('map-turns').textContent='';if(clearOutline)state.outline=null;for(const id of ['chart','delta-chart','map'])$(id).replaceChildren();$('sectors').tBodies[0].replaceChildren();$('context').textContent='No selected lap';$('notes').replaceChildren();$('limitations').textContent='';$('larger-sectors').replaceChildren();state.detail=null;state.pair=null;}
-function stop(message){state.stopped=true;state.pinFail=null;pgmHalt();trc.rows=[];trc.offset=null;state.pick=null;state.aKind='';$('program').removeAttribute('src');$('program-frame').classList.remove('loaded');state.note='';state.epoch++;clearInterval(timer);for(const c of state.controllers)c.abort();state.controllers.clear();state.snapshot=null;state.laps=[];state.sessions=[];state.refs=[];state.refLaps=[];state.a=state.b=state.session=state.refSource='';state.zoom=null;state.known.clear();state.connected=false;clearPlots();$('protected').hidden=true;for(const id of ['references','notes','chatlog','larger-sectors','session','lap-a','lap-b','reference-source'])$(id).replaceChildren();for(const el of document.querySelectorAll('.value strong'))el.textContent=NA;$('best-note').textContent='Measured by GT7';for(const id of ['source-state','history-state','new-laps'])$(id).textContent='';$('chatin').value='';$('context').textContent='';$('limitations').textContent='';$('receipt').textContent='';$('status').textContent=message;}
+function clearPlots(clearOutline=true){if(clearOutline){state.sectionView='';state.sectionOpen.clear();state.sectionFocus=null;}else{const active=document.activeElement;state.sectionFocus=null;for(const details of $('larger-sectors').querySelectorAll('details[data-section-index]')){const index=details.dataset.sectionIndex;if(details.open)state.sectionOpen.add(index);else state.sectionOpen.delete(index);if(details.querySelector('summary')===active)state.sectionFocus=index;}}$('selection-summary').textContent=state.note||'Waiting for selected lap detail';state.mapFrame=null;$('map-turns').textContent='';if(clearOutline)state.outline=null;for(const id of ['chart','delta-chart','map'])$(id).replaceChildren();$('sectors').tBodies[0].replaceChildren();$('context').textContent='No selected lap';$('notes')?.replaceChildren();$('limitations').textContent='';$('larger-sectors').replaceChildren();state.detail=null;state.pair=null;}
+function stop(message){state.stopped=true;state.pinFail=null;pgmHalt();trc.rows=[];trc.offset=null;state.pick=null;state.aKind='';$('program').removeAttribute('src');$('program-frame').classList.remove('loaded');state.note='';state.epoch++;clearInterval(timer);for(const c of state.controllers)c.abort();state.controllers.clear();state.snapshot=null;state.laps=[];state.sessions=[];state.refs=[];state.refLaps=[];state.a=state.b=state.session=state.refSource='';state.zoom=null;state.known.clear();state.connected=false;clearPlots();$('protected').hidden=true;for(const id of ['references','notes','chatlog','larger-sectors','session','lap-a','lap-b','reference-source'])$(id)?.replaceChildren();for(const el of document.querySelectorAll('.value strong'))el.textContent=NA;$('best-note').textContent='Measured by GT7';for(const id of ['source-state','history-state','new-laps'])$(id).textContent='';/*crew*/$('chatin').value='';/*/crew*/$('context').textContent='';$('limitations').textContent='';$('receipt').textContent='';$('status').textContent=message;}
 class AccessLost extends Error{}
 class ReferenceLost extends Error{}
 class SourceUnavailable extends Error{}
 async function request(route,query={},method='GET',body=null){
+ if(GUEST){if(GUEST.ended){stop(GUEST.ended);throw new AccessLost(GUEST.ended);}return GUEST.request(route,query);}
  const epoch=state.epoch, controller=new AbortController();state.controllers.add(controller);const timeout=setTimeout(()=>controller.abort(),4000);
  try{const qs=new URLSearchParams(query),response=await fetch(RC_API(route)+(qs.size?'?'+qs:''),{method,signal:controller.signal,cache:'no-store',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):null});
   const data=await response.json();if(epoch!==state.epoch||state.stopped)throw new AccessLost('Access state changed');
@@ -80,7 +83,7 @@ async function request(route,query={},method='GET',body=null){
 function resetGeneration(snap){const generation=snap.generation;if(state.generation&&state.generation!==generation){const was=!!state.snapshot?.replay?.active,now=!!snap.replay?.active;state.epoch++;state.laps=[];state.sessions=[];state.known.clear();state.historyRevision=null;state.rejected.clear();state.b=state.session='';if(!state.a.startsWith('r:'))state.a='';state.zoom=null;state.newLaps=0;clearPlots();
  // A source switch also starts a new generation; shared references do not depend on it.
  say(now&&!was?'Replay started. Live laps received meanwhile are not shown until it ends.':was&&!now?'Replay ended. Live telemetry resumed; the replay laps are no longer listed.':now?'A different replay started. The previous replay laps are no longer listed.':'Relay restarted. A new live generation is active; previous recordings remain history.');}state.generation=generation;}
-function options(id,rows,selected,empty){const el=$(id);el.replaceChildren();if(empty!==undefined){const o=document.createElement('option');o.value='';o.textContent=empty;el.append(o);}for(const row of rows){const o=document.createElement('option');o.value=row.id;o.textContent=row.label;el.append(o);}if(selected&&!rows.some(r=>r.id===selected)){const o=document.createElement('option');o.value=selected;o.textContent=NA;el.append(o);}el.value=selected;}
+function options(id,rows,selected,empty){const el=$(id);if(!el)return;el.replaceChildren();if(empty!==undefined){const o=document.createElement('option');o.value='';o.textContent=empty;el.append(o);}for(const row of rows){const o=document.createElement('option');o.value=row.id;o.textContent=row.label;el.append(o);}if(selected&&!rows.some(r=>r.id===selected)){const o=document.createElement('option');o.value=selected;o.textContent=NA;el.append(o);}el.value=selected;}
 function lapLabel(r){if(r.lap<=0)return 'Out lap · not timed';return `Lap ${r.lap} · ${r.state==='provisional'?'in progress':r.time_s==null?NA:lapTime(r.time_s)}${r.line_position!=null&&r.line_car_count!=null?' · finish P'+r.line_position+'/'+r.line_car_count:''}${r.detail_state==='evicted'?' · detail no longer kept':''}${!r.comparison_eligible&&r.state!=='provisional'?' · excluded from best':''}`;}
 // The automatic reference follows gt7_laps.pool: same car, same track, or the same session while the track is unknown.
 function sameCohort(r,b){return !!b&&r.car_id===b.car_id&&(b.track_id?r.track_id===b.track_id:!r.track_id&&r.session_id===b.session_id);}
@@ -109,6 +112,7 @@ function selections(){
  if(state.refSource){if(!state.a&&best&&comparable(lapB))state.a=best;state.aKind=state.a?'source':'';}
  else{if(pick&&!(usable.some(r=>r.id===pick.id)&&best===pick.best&&pick.pinRev===(state.snapshot?.pin_revision||0)))state.pick=null;
   [state.a,state.aKind]=state.pick?[state.pick.id,'pick']:pin&&lapB?.session_id===pin.session_id?[pin.lap_id,'pinned']:best&&comparable(lapB)?[best,'best']:['',''];}
+ if(GUEST)[state.a,state.aKind]=GUEST.reference(state.b);
  options('lap-a',eligible.map(r=>({id:r.id,label:(r.id.startsWith('r:')?referenceLabel(r)+' · ':'')+lapLabel(r)})),state.a,'No reference');
  options('reference-source',state.refs.map(r=>({id:r.id,label:r.label})),state.refSource,'Selected session');
  $('follow').checked=state.follow;$('new-laps').textContent=state.newLaps?`${state.newLaps} newly completed lap${state.newLaps===1?'':'s'}`:'';pinControls();
@@ -124,14 +128,14 @@ function referenceText(id){const row=state.laps.concat(state.refLaps).find(r=>r.
 function pinnableA(){const snap=state.snapshot,row=state.laps.find(r=>r.id===state.a);
  return !!row&&row.state==='confirmed'&&row.comparison_eligible&&row.session_id===snap?.session_id&&row.id!==snap?.pin?.lap_id;}
 function pinControls(){const snap=state.snapshot,pin=snap?.pin,b=$('pin-toggle'),kept=pin&&state.laps.find(r=>r.id===pin.lap_id)?.detail_state==='ready',pinnable=pinnableA();
- b.textContent=pinnable||!pin?'Pin lap A':`Unpin lap ${pin.lap}`;b.disabled=!pinnable&&!pin;
- $('pin-note').textContent=state.pinFail===(snap?.pin_revision||0)?'Pin could not be saved':!pin?'':kept?`Pinned by ${pin.by} · Lap ${pin.lap}`:state.historyRevision==null?'':'Pinned lap detail no longer kept';}
+ if(b){b.textContent=pinnable||!pin?'Pin lap A':`Unpin lap ${pin.lap}`;b.disabled=!pinnable&&!pin;}
+ $('pin-note').textContent=state.pinFail===(snap?.pin_revision||0)?'Pin could not be saved':!pin?'':kept?(GUEST?`Pinned by the Race Engineer · Lap ${pin.lap}`:`Pinned by ${pin.by} · Lap ${pin.lap}`):state.historyRevision==null?'':'Pinned lap detail no longer kept';}
 function renderShifts(snap){const s=snap.shifts,body=$('shift-table').tBodies[0];body.replaceChildren();
  if(!s){$('shift-note').textContent='Waiting for a car';return;}
  const ref=s.reference||{},targets=new Map((ref.targets||[]).map(t=>[t.gear,t.rpm])),ups=s.upshifts||[],gears=[...new Set([...targets.keys(),...ups.map(u=>u.from_gear)])].sort((a,b)=>a-b);
  for(const g of gears){const mine=ups.filter(u=>u.from_gear===g),last=mine.at(-1),row=body.insertRow();
   for(const text of [String(g),num(targets.get(g),0),last?(Number.isFinite(last.pre_cut_rpm)?num(last.pre_cut_rpm,0):NA):NA,last&&Number.isFinite(last.deviation_rpm)?signed(last.deviation_rpm,0):NA,String(mine.length)])row.insertCell().textContent=text;}
- $('shift-note').textContent=ref.kind==='unavailable'||!targets.size?'No local shift reference for this car. Fetch it in Telemetry → Data management → Shift references by car.':`Reference: full-throttle power-equality estimate, not verified for this event · ratios ${ref.ratio_source==='decoded transmission'?'decoded from the car':'from the stock source'}. Last upshift is the pre-cut RPM; N/A when the phase was not measurable.`;
+ $('shift-note').textContent=ref.kind==='unavailable'||!targets.size?GUEST?'No shift reference for this car.':'No local shift reference for this car. Fetch it in Telemetry → Data management → Shift references by car.':`Reference: full-throttle power-equality estimate, not verified for this event · ratios ${ref.ratio_source==='decoded transmission'?'decoded from the car':'from the stock source'}. Last upshift is the pre-cut RPM; N/A when the phase was not measurable.`;
 }
 // The live values come from the shared dashboard engine (snap.dash), as on the HUD and the driver dashboard.
 function instruments(snap){const v=snap.instruments||{},d=snap.dash||{},f=d.fuel||{},TW=window.TelemetryWidgets,ok=Number.isFinite,shown=(x,fn)=>TW&&ok(x)?fn(x):NA,time=x=>shown(x>0?x:NaN,TW?.lapTime);
@@ -200,12 +204,12 @@ function render(){const B=state.detail,pair=state.pair?.a?.id===state.a?state.pa
  const observed=trace.at(-1)?.d||0;const sectors=pair?.mini_sectors||{a:[],b:(B.sectors||[]).map((v,i)=>B.state==='provisional'&&(i+1)*200>observed?null:v),delta:[]},body=$('sectors').tBodies[0];for(const item of miniRows(fullSectors(sectors,length),length)){const row=body.insertRow(),future=B.state==='provisional'&&item.end>observed;row.insertCell().textContent=item.label;cellValue(row.insertCell(),item.a,false,A?NA:'No reference');cellValue(row.insertCell(),item.b,future);cellValue(row.insertCell(),item.delta,future,NA,true);}
  const end=pair?.delta?.at(-1);$('selection-summary').textContent=state.note||(!comparable(B)?(B.state==='provisional'?'Lap B is not comparable yet: out lap, pit lap or first lap of a stint':'Lap B is outside the comparable pool: out lap, pit lap, first lap of a stint or incomplete data'):pair?.compatible&&A?`Lap B ${B.lap} compared with A ${A.lap} · ${pair.provisional?(end?'delta through '+num(end.d,0)+' m':'Waiting for matching distance samples'):(Number.isFinite(pair.lap_delta_s)?signed(pair.lap_delta_s)+' s B − A':'Comparison time unavailable')}`:pair&&!pair.compatible?'Selected laps are outside the comparable pool':state.a?'Preparing selected comparison':'Choose an eligible reference to compare the selected lap');
  $('context').textContent=readableContext(B);
- $('notes').replaceChildren();for(const n of B.notes||[]){const li=document.createElement('li');li.textContent=n.text;$('notes').append(li);}
+ /*crew*/$('notes').replaceChildren();for(const n of B.notes||[]){const li=document.createElement('li');li.textContent=n.text;$('notes').append(li);}/*/crew*/
  $('limitations').textContent=[...(pair?.warnings||B.context_warnings||[]),...(B.track_definition_warnings||[])].filter((x,i,a)=>a.indexOf(x)===i).join(' · ');
  renderSections(B,A,pair,observed);
 }
 function revoke(message){state.epoch++;state.refSource='';state.refLaps=[];if(state.a.startsWith('r:'))state.a='';if(state.b.startsWith('r:')){state.b=state.snapshot?.current?.id||'';state.session=state.snapshot?.session_id||'';}clearPlots();say(message||'Shared reference was revoked or removed. Its protected view has been cleared.');}
-async function access(){const data=await request('/race-engineer/access');state.analysisAvailable=!!data.analysis_available;state.refs=data.references||[];$('references').replaceChildren();for(const r of state.refs){const li=document.createElement('li');li.textContent=r.label;$('references').append(li);}if(state.refSource&&!state.refs.some(r=>r.id===state.refSource))revoke();$('protected').hidden=false;pgmSync();return data;}
+async function access(){const data=await request('/race-engineer/access');state.analysisAvailable=!!data.analysis_available;state.refs=data.references||[];/*crew*/$('references').replaceChildren();for(const r of state.refs){const li=document.createElement('li');li.textContent=r.label;$('references').append(li);}/*/crew*/if(state.refSource&&!state.refs.some(r=>r.id===state.refSource))revoke();$('protected').hidden=false;pgmSync();return data;}
 // Before a lap of the layout completes, the downloaded racing line draws the map.
 async function referenceOutline(track){if(state.refOutline?.track_id!==track){let line=null;try{const r=await request('/race-engineer/outline',{track});if(r.state==='ready'&&r.trace?.length)line={id:'ref:'+track,track_id:track,trace:r.trace};}catch(e){line=null;}state.refOutline={track_id:track,line};}return state.refOutline.line;}
 async function selection(){const epoch=state.epoch,a=state.a,b=state.b;if(!b)return;
@@ -217,17 +221,18 @@ async function selection(){const epoch=state.epoch,a=state.a,b=state.b;if(!b)ret
   else if(a&&latest&&latest.id!==a){const fallback=await request('/race-engineer/lap',{id:latest.id});if(epoch!==state.epoch||b!==state.b||a!==state.a)return;if(fallback.state==='ready'&&fallback.lap.trace_complete)state.outline=fallback.lap;}
  }
  const result=await request('/race-engineer/lap',{id:b});if(epoch!==state.epoch||b!==state.b||a!==state.a)return;
- if(result.state!=='ready'){state.note=result.state==='pending'?'Preparing selected lap detail':'Selected lap detail unavailable';clearPlots(false);render();$('context').textContent=state.note;$('notes').replaceChildren();return;}state.detail=result.lap;state.pair=null;
+ if(result.state!=='ready'){state.note=result.state==='pending'?'Preparing selected lap detail':'Selected lap detail unavailable';clearPlots(false);render();$('context').textContent=state.note;$('notes')?.replaceChildren();return;}state.detail=result.lap;state.pair=null;
  if(!state.outline&&result.lap.track_id){const line=await referenceOutline(result.lap.track_id);if(epoch!==state.epoch||b!==state.b||a!==state.a)return;if(line)state.outline=line;}
  if(a){const pair=await request('/race-engineer/compare',{a,b});if(epoch!==state.epoch||b!==state.b||a!==state.a)return;
   if(pair.state==='ready'){if(!pair.compatible&&!comparable(pair.b)){state.detail=pair.b||state.detail;}else if(!pair.compatible&&recognising(pair.b)&&pair.a?.track_id){state.detail=pair.b;state.note='Lap B is not comparable yet: the track is recognised when this lap completes';}else if(!pair.compatible&&state.follow&&state.aKind!=='pinned'){state.rejected.add(a+'|'+b);state.a='';say('Reference cleared because the live lap changed to an incompatible pool.');}else{state.pair=pair;state.detail=pair.b;}}
   else if(pair.state==='unavailable')state.note='Comparison unavailable';
  }render();
 }
-async function chat(){try{const data=await request('/chat/data');$('chatlog').replaceChildren();for(const m of data.messages||[]){const row=document.createElement('div');row.textContent=(m.user||'Crew')+': '+m.text;$('chatlog').append(row);}}catch(e){if(e instanceof AccessLost)throw e;$('chat-status').textContent='Crew chat temporarily unavailable';}}
+/*crew*/
+async function chat(){try{const data=await request('/chat/data');$('chatlog').replaceChildren();for(const m of data.messages||[]){const row=document.createElement('div');row.textContent=(m.user||'Crew')+': '+m.text;$('chatlog').append(row);}}catch(e){if(e instanceof AccessLost)throw e;$('chat-status').textContent='Crew chat temporarily unavailable';}}/*/crew*/
 async function tick(){if(state.busy||state.stopped)return;state.busy=true;try{
  const now=performance.now();let granted;if(now-state.lastAccess>=900||!state.generation){granted=await access();state.lastAccess=now;}
- if(!state.analysisAvailable){$('status').textContent='Engineer access enabled. Live analysis unavailable.';return;}
+ if(!state.analysisAvailable){$('status').textContent=GUEST?'Waiting for live data':'Engineer access enabled. Live analysis unavailable.';return;}
  const snap=await request('/race-engineer/snapshot',chosenRef());resetGeneration(snap);state.snapshot=snap;state.received=performance.now();state.connected=true;state.problem=null;instruments(snap);renderShifts(snap);age();renderMarker();
  selections();refreshAnalysis(snap);
  }catch(e){if(!(e instanceof AccessLost)){state.connected=false;state.problem=e instanceof SourceUnavailable?'Telemetry source unavailable':'Browser disconnected · reconnecting';$('status').textContent=state.problem;age();}}finally{state.busy=false;}}
@@ -236,26 +241,28 @@ async function refreshAnalysis(snap){if(state.analysisBusy||state.stopped)return
   if(h.changed){if(!state.follow&&state.historyRevision!==null)state.newLaps+=h.laps.filter(r=>!state.known.has(r.id)).length;state.laps=h.laps;state.sessions=h.sessions;state.known=new Set(h.laps.map(r=>r.id));}state.historyRevision=h.revision;}
  if(state.refSource){const ref=await request('/race-engineer/reference',{id:state.refSource});if(ref.state==='ready')state.refLaps=ref.laps;else state.note=ref.state==='pending'?'Preparing shared reference':'Shared reference unavailable';}
  selections();await selection();
- const now=performance.now();if(now-state.lastChat>=3000){await chat();state.lastChat=now;}
+ /*crew*/const now=performance.now();if(now-state.lastChat>=3000){await chat();state.lastChat=now;}/*/crew*/
  }catch(e){if(e instanceof ReferenceLost){revoke(e.message);selections();}else if(!(e instanceof AccessLost)){state.note='Analysis temporarily unavailable';$('selection-summary').textContent=state.note;}}finally{state.analysisBusy=false;}}
 function changed(){state.epoch++;state.note='';clearPlots();state.zoom=null;selections();tick();}
 $('session').addEventListener('change',()=>{state.follow=false;state.session=$('session').value;state.b='';state.a='';changed();});
 $('lap-b').addEventListener('change',()=>{state.follow=false;state.b=$('lap-b').value;if(state.b===state.snapshot?.current?.id||state.b===state.laps.at(-1)?.id)state.newLaps=0;changed();});
+/*crew*/
 function pickA(){state.a=$('lap-a').value;state.pick=state.a?{id:state.a,best:usableRefs().best,pinRev:state.snapshot?.pin_revision||0}:null;changed();}
 $('lap-a').addEventListener('change',pickA);
-$('reference-source').addEventListener('change',()=>{state.refSource=$('reference-source').value;state.refLaps=[];state.a='';changed();});
+$('reference-source').addEventListener('change',()=>{state.refSource=$('reference-source').value;state.refLaps=[];state.a='';changed();});/*/crew*/
 $('follow').addEventListener('change',()=>{state.follow=$('follow').checked;if(state.follow)state.newLaps=0;changed();});
 $('channel').addEventListener('change',render);
 for(const id of ['zoom-from','zoom-to'])$(id).addEventListener('change',()=>{const a=Number($('zoom-from').value),b=Number($('zoom-to').value);if(Number.isFinite(a)&&Number.isFinite(b)&&a>=0&&b>a){state.zoom=[a,b];render();}});
 $('zoom-reset').addEventListener('click',()=>{state.zoom=null;render();});
 addEventListener('resize',()=>{cancelAnimationFrame(state.resizeFrame);state.resizeFrame=requestAnimationFrame(render);});
+/*crew*/
 async function togglePin(){if(state.stopped)return;const lapId=pinnableA()?state.a:null;state.pinFail=null;try{await request('/race-engineer/pin',{},'POST',{lap_id:lapId});tick();}catch(e){if(!(e instanceof AccessLost)){state.pinFail=state.snapshot?.pin_revision||0;pinControls();}}}
 $('pin-toggle').addEventListener('click',togglePin);
-$('chat-form').addEventListener('submit',async e=>{e.preventDefault();const text=$('chatin').value.trim();if(!text||state.stopped)return;try{await request('/chat/send',{},'POST',{text});$('chatin').value='';await chat();}catch(e){if(!(e instanceof AccessLost))$('chat-status').textContent='Crew message could not be sent';}});
+$('chat-form').addEventListener('submit',async e=>{e.preventDefault();const text=$('chatin').value.trim();if(!text||state.stopped)return;try{await request('/chat/send',{},'POST',{text});$('chatin').value='';await chat();}catch(e){if(!(e instanceof AccessLost))$('chat-status').textContent='Crew message could not be sent';}});/*/crew*/
 // Program still: cache-busted OBS stills from the cockpit endpoint, like Race Control. One
 // self-rescheduling probe; a generation bump drops a probe still in flight on Hide.
 const PGM_KEY='re_program_open',pgm={gen:0,timer:0,running:false,open:true};try{pgm.open=localStorage.getItem(PGM_KEY)!=='0';}catch(e){}
-function pgmPoll(){const gen=pgm.gen,next=new Image();next.onload=()=>{if(gen!==pgm.gen)return;$('program').src=next.src;$('program-frame').classList.add('loaded');pgm.timer=setTimeout(pgmPoll,1500);};next.onerror=()=>{if(gen!==pgm.gen)return;$('program-frame').classList.remove('loaded');$('program-note').textContent='Program unavailable';pgm.timer=setTimeout(pgmPoll,3000);};next.src=RC_API('/cockpit/program')+'?_='+Date.now();}
+function pgmPoll(){const gen=pgm.gen,next=new Image();next.onload=()=>{if(gen!==pgm.gen)return;$('program').src=next.src;$('program-frame').classList.add('loaded');pgm.timer=setTimeout(pgmPoll,1500);};next.onerror=()=>{if(gen!==pgm.gen)return;$('program-frame').classList.remove('loaded');$('program-note').textContent='Program unavailable';pgm.timer=setTimeout(pgmPoll,3000);};next.src=GUEST?GUEST.still():RC_API('/cockpit/program')+'?_='+Date.now();}
 function pgmHalt(){pgm.gen++;pgm.running=false;clearTimeout(pgm.timer);pgm.timer=0;}
 function pgmWanted(){return pgm.open&&!state.stopped&&!$('protected').hidden&&document.visibilityState!=='hidden';}
 function pgmSync(){$('program-card').classList.toggle('off',!pgm.open);$('program-toggle').textContent=pgm.open?'Hide':'Show';$('program-toggle').setAttribute('aria-expanded',String(pgm.open));if(!pgmWanted())pgmHalt();else if(!pgm.running){pgm.running=true;pgmPoll();}}
@@ -280,5 +287,5 @@ function trcDraw(){requestAnimationFrame(trcDraw);const c=$('input-trace'),w=Mat
   ctx.stroke();}}
 setInterval(trcPoll,250);requestAnimationFrame(trcDraw);
 window.EngineerDesk={state,tick,age,trc};timer=setInterval(tick,500);setInterval(age,250);tick();
-</script><!--__EVENT_INFO__-->
+</script><!--crew--><!--__EVENT_INFO__--><!--/crew-->
 </body></html>

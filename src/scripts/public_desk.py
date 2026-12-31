@@ -11,6 +11,7 @@ import gzip
 import hashlib
 import json
 import os
+import time
 
 import driver_invite
 import driver_telemetry
@@ -20,6 +21,7 @@ from race_engineer_api import TRACE, project, public_lap
 KEY = "RACE_ENGINEER_PUBLIC"
 FILENAME = "public-desk-link.json"
 MAX_LAPS = 60                    # completed laps a guest can open, the newest ones
+WORK_S = 0.1                     # encoding completed laps, per call
 CHUNK_ROWS = 100                 # trace rows per finished section of the running lap
 
 SNAPSHOT = ("version", "generation", "session_id", "best_s", "best_id", "pin_revision",
@@ -198,11 +200,11 @@ class Feed:
                 "d": pair.pop("delta") if pair else []}
         out, doc = {}, {"lap": lap, "pair": pair}
         for part, points in rows.items():
-            full = len(points) // CHUNK_ROWS
-            for i in range(full):
-                out[f"run.{part}{i}"] = encode(points[i * CHUNK_ROWS:(i + 1) * CHUNK_ROWS], True)
-            doc[part] = {"parts": full, "tail": points[full * CHUNK_ROWS:]}
-        return {"run": encode(doc, True), **out}
+            sections = [encode(points[i:i + CHUNK_ROWS], True)
+                        for i in range(0, len(points) - CHUNK_ROWS + 1, CHUNK_ROWS)]
+            out.update({f"run.{part}{i}": item for i, item in enumerate(sections)})
+            doc[part] = {"parts": [item.v for item in sections], "tail": points[len(sections) * CHUNK_ROWS:]}
+        return {**out, "run": encode(doc, True)}
 
     def _track_outline(self, snap):
         """The downloaded racing line, for the map before the first complete lap."""
@@ -214,7 +216,7 @@ class Feed:
 
     def items(self, held):
         """{key: Item} the room should hold, most urgent first; `held` is what it holds as
-        {key: version}. Each call encodes at most one lap or comparison."""
+        {key: version}. Completed laps are encoded for WORK_S per call, the rest follows."""
         snap = self._live.snapshot(compact=True)
         if snap["generation"] != self._generation:
             self._generation = snap["generation"]
@@ -226,7 +228,9 @@ class Feed:
         for lap_id in [i for i in self._laps if i not in listed]:
             del self._laps[lap_id]
             self._pairs.pop(lap_id, None)
-        self._refresh_one(laps[-MAX_LAPS:], snap)
+        until = time.monotonic() + WORK_S
+        while self._refresh_one(laps[-MAX_LAPS:], snap) and time.monotonic() < until:
+            pass
         out = dict(self._running(laps, snap))
         outline = self._track_outline(snap)
         if outline is not None:
@@ -244,6 +248,8 @@ class Feed:
                 key = _name(prefix, row["id"])
                 if key in stored and held.get(key) == stored[key].v:
                     entry[prefix] = [key, stored[key].v]
+            if "cmp" in entry:
+                entry["ref"] = self._pairs[row["id"]][0][1::-1]
             if entry:
                 index[row["id"]] = entry
         doc = {"generation": self._generation, "revision": history["revision"],

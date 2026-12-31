@@ -17,8 +17,9 @@ ROOM_CLASS = "TimingRoom"
 MIN_KEY = 16
 JS_MODULE = "application/javascript+module"
 INDEX_MODULE = (b'import page from "./page.js";\n'
-                b'import worker, { setPage, TimingRoom } from "./worker.js";\n'
-                b"setPage(page);\nexport default worker;\nexport { TimingRoom };\n")
+                b'import deskPage from "./desk-page.js";\n'
+                b'import worker, { setDeskPage, setPage, TimingRoom } from "./worker.js";\n'
+                b"setPage(page);\nsetDeskPage(deskPage);\nexport default worker;\nexport { TimingRoom };\n")
 SUBDOMAIN_HELP = ("The Cloudflare account has no workers.dev subdomain yet. Set one once in the "
                   "Cloudflare dashboard: Workers & Pages, Account details, Subdomain.")
 AUTH_HELP = ("Cloudflare refused the API token. It needs the account permissions "
