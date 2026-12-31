@@ -400,6 +400,21 @@ class FakeObs:
         return True, ""
 
 
+_MONOTONIC = m.time.monotonic
+
+
+def _poll_on_the_tests_clock(r, now, began):
+    """`_poll_play` with the real clock standing still: the tests pass a simulated `now`, so a
+    pause of the test machine would read as a stutter. A test with a clock of its own keeps it."""
+    if m.time.monotonic is not _MONOTONIC:
+        return m.Relay._poll_play(r, now, began)
+    m.time.monotonic = lambda: 0.0
+    try:
+        return m.Relay._poll_play(r, now, 0.0)
+    finally:
+        m.time.monotonic = _MONOTONIC
+
+
 def _relay_for_covers(obs, serving=True, stills=True):
     import tempfile
     r = m.Relay.__new__(m.Relay)            # no network, no threads
@@ -420,6 +435,7 @@ def _relay_for_covers(obs, serving=True, stills=True):
             self.fanout_server, self.still_epoch = None, 0
             self.cover_tap = SimpleNamespace(still_epoch=0 if stills else None)
     r.feeds = {"A": F("A"), "B": F("B")}
+    r._poll_play = lambda now, began=None: _poll_on_the_tests_clock(r, now, began)
     if stills:                              # the taps have written a still of this serve
         for k in r.feeds:
             with open(r._cover_latest_path(k), "wb") as fh:
