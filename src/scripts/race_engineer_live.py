@@ -23,7 +23,7 @@ PACKETS_MAX = 2048
 SAMPLES_MAX = 20001
 PENDING_MAX = 4
 SESSIONS_MAX = 8
-SUMMARIES_MAX = 512
+SUMMARIES_MAX = 4096             # a 24 h race on the shortest tracks stays below it
 DETAILS_MAX = 16
 DETAIL_BYTES_MAX = 16 * 1024 * 1024
 ENTRY_BYTES_MAX = 1024 * 1024
@@ -1258,6 +1258,13 @@ class Store:
                 laps=copy.deepcopy(doc["laps"]), sessions=copy.deepcopy(doc["sessions"])
             )
         return result
+
+    def kept_detail(self, lid):
+        """A lap with its trace while it is in memory, else None; never reads a recording."""
+        with self._lock:
+            current = self._published["current"]
+            row = current if current and current["id"] == lid else getattr(self, "_detail_publication", {}).get(lid)
+        return copy.deepcopy(row)
 
     def detail(self, lid):
         with self._lock:

@@ -88,7 +88,11 @@
       const h = items.get('history').data;
       return {generation: h.generation, revision: h.revision, changed: q.since !== h.revision, laps: h.laps, sessions: h.sessions};
     },
-    lap(q) { const found = lap(q.id); return answer(found && {lap: found}); },
+    lap(q) {
+      const found = lap(q.id);
+      if (!found && items.get('history').data.laps.some(r => r.id === q.id && r.detail_state !== 'ready')) return {state: 'unavailable'};
+      return answer(found && {lap: found});
+    },
     compare(q) {
       const pair = running?.lap.id === q.b ? running.pair : load(index()[q.b]?.cmp), a = lap(q.a), b = lap(q.b);
       return answer(pair?.a === q.a && a && b ? {...pair, a, b} : null);

@@ -568,6 +568,14 @@ Deno.test("a guest who joins in the middle of a lap gets all of it", async () =>
   eq(g.sent.at(-1), { t: "drop", keys: ["run.t1", "lap.x"] }, "guests hear of it");
 });
 
+Deno.test("a race of a thousand laps fits into the room", async () => {
+  const env = makeEnv();
+  const { room, ws } = await deskPublisher(env);
+  await publish(room, ws, live(1));
+  for (let i = 0; i < 1000; i++) for (const kind of ["lap", "cmp"]) await publish(room, ws, put(`${kind}.${i}`, "a", false));
+  for (const key of ["lap.0", "cmp.999"]) eq((await worker.fetch(req(`/e/${LINK}/d/${key}`), env)).status, 200, key);
+});
+
 Deno.test("a room that lost its memory still names and serves what it stored", async () => {
   const env = makeEnv();
   const { room, ws } = await deskPublisher(env);

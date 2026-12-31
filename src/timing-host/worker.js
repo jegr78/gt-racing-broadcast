@@ -22,7 +22,7 @@ const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 // The desk's caps; the relay stays far below them (public_desk.py, public_desk_publish.py).
 const ITEM_KEY = /^[a-z0-9.]{1,64}$/;
 const ITEM_MAX_CHARS = 1024 * 1024;
-const MAX_ITEMS = 512;
+const MAX_ITEMS = 10000; // two per lap: no race reaches it
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 const RUNNING = "run"; // replaced every few seconds, so it is never stored
 

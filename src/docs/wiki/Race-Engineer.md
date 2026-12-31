@@ -185,7 +185,7 @@ shared recordings remain selectable historical sources and never replace live va
 Collection starts with the profile opt-in and incoming packets, without waiting for
 an Engineer browser and without starting permanent recording. Without recording,
 history is volatile and disappears on relay restart. Memory retains at most eight
-sessions, 512 summaries and sixteen detailed completed laps totaling at most
+sessions, 4096 summaries and sixteen detailed completed laps totaling at most
 16 MiB, plus the protected current lap. Older session details go first, then the
 oldest current-session details. **Evicted**, **pending** and **unavailable** detail
 states are visible. Matching recorded detail is recovered locally in the background
@@ -219,7 +219,7 @@ timing host there is no public desk, and it has no Funnel page to fall back to.
    `racecast event public-desk --new` replaces it, and the old one stops working.
 
 Guests see the live values, the input trace, the shift points, the track map, the running
-lap and up to 60 completed laps. Every lap is compared with the engineer's pin, or with the best lap while nothing is pinned. Guests
+lap and every completed lap of the event, however many the race has. Every lap is compared with the engineer's pin, or with the best lap while nothing is pinned. Guests
 choose the lap, the chart channel and the zoom, but not the reference lap.
 
 ![Public desk without the crew parts](images/console-race-engineer-public.png)

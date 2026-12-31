@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import time
+import zlib
 
 import driver_invite
 import driver_telemetry
@@ -20,7 +21,6 @@ from race_engineer_api import TRACE, project, public_lap
 
 KEY = "RACE_ENGINEER_PUBLIC"
 FILENAME = "public-desk-link.json"
-MAX_LAPS = 60                    # completed laps a guest can open, the newest ones
 WORK_S = 0.1                     # encoding completed laps, per call
 CHUNK_ROWS = 100                 # trace rows per finished section of the running lap
 
@@ -94,7 +94,8 @@ def public_snapshot(snap):
 
 def guest_lap(row, detailed=True):
     out = public_lap(row, detailed)
-    out.pop("notes", None)
+    for key in ("notes", "detail_state"):
+        out.pop(key, None)
     return out
 
 
@@ -128,21 +129,30 @@ def _name(prefix, lap_id):
     return prefix + "." + hashlib.sha256(lap_id.encode("utf-8")).hexdigest()[:20]
 
 
-def _digest(value):
-    return hashlib.sha256(json.dumps(value, sort_keys=True, default=str).encode("utf-8")).hexdigest()
+def _digest(row):
+    """What a lap's summary says; whether the desk still holds its detail is no part of it."""
+    said = {k: v for k, v in row.items() if k != "detail_state"}
+    return hashlib.sha256(json.dumps(said, sort_keys=True, default=str).encode("utf-8")).hexdigest()
+
+
+def _pack(row):
+    return zlib.compress(json.dumps(row, default=str).encode("utf-8"), 6)
+
+
+Lap = collections.namedtuple("Lap", "digest item packed")
 
 
 class Feed:
     """What the guests' room holds, built from the Engineer desk's own service. Not thread
-    safe: the publisher's thread is its only caller. It never uses the engineer's
-    comparison queue."""
+    safe: the publisher's thread is its only caller. It keeps every completed lap itself, so it
+    never uses the engineer's comparison queue nor reads a recording."""
 
     def __init__(self, service):
         self._service = service
         self._live = service.live
         self._generation = None
-        self._laps = collections.OrderedDict()     # lap id -> (summary digest, Item)
-        self._pairs = {}                           # lap id -> (inputs, Item)
+        self._laps = {}                            # lap id -> Lap
+        self._pairs = {}                           # lap id -> (inputs, Item | None)
         self._outline = (None, None)               # (track id, Item | None)
 
     def _refuse(self, _source):
@@ -156,35 +166,50 @@ class Feed:
         return _rounded({"snap": public_snapshot(full), "trace": self._service.trace(since)})
 
     def _raw(self, lap_id):
-        detail = self._live.detail(lap_id)
-        return detail["lap"] if detail["state"] == "ready" else None
+        """A lap with its trace from memory: the desk's, else the one kept here."""
+        row = self._live.kept_detail(lap_id)
+        if row is None and lap_id in self._laps:
+            row = json.loads(zlib.decompress(self._laps[lap_id].packed))
+        return row
 
     def _pair(self, a, b, kind):
         return dict(project(gt7_comparison.compare(a, b), PAIR), a=a["id"], kind=kind)
 
-    def _refresh_one(self, laps, snap):
-        """Encode one lap or one comparison that is new or changed; True when it did."""
+    def _refresh(self, laps, snap):
+        """Encode what is new or changed, newest first, for WORK_S; the rest follows on the
+        next call."""
+        until = time.monotonic() + WORK_S
         for row in reversed(laps):
-            digest = _digest(row)
-            if self._laps.get(row["id"], (None,))[0] != digest:
-                raw = self._raw(row["id"])
-                if raw is not None:
-                    self._laps[row["id"]] = (digest, encode(guest_lap(raw), False))
-                    return True
-        for row in reversed(laps):
-            ref, kind = reference_for(row, laps, snap)
-            held, base = self._laps.get(row["id"]), self._laps.get(ref)
-            inputs = (kind, ref, base and base[0], held and held[0])
-            if held is None or self._pairs.get(row["id"], (None,))[0] == inputs:
+            digest, held = _digest(row), self._laps.get(row["id"])
+            if held and held.digest == digest:
                 continue
-            if ref is None:
+            raw = self._raw(row["id"])
+            if raw is None:
+                continue
+            raw.update((k, v) for k, v in row.items() if k != "detail_state")
+            self._laps[row["id"]] = Lap(digest, encode(guest_lap(raw), False), _pack(raw))
+            if time.monotonic() >= until:
+                return
+        references = {}
+        for row in reversed(laps):
+            held = self._laps.get(row["id"])
+            if held is None:
+                continue
+            pool = (row.get("session_id"), row.get("car_id"), row.get("track_id"), row.get("comparison_eligible"))
+            if pool not in references:
+                references[pool] = reference_for(row, laps, snap)
+            ref, kind = references[pool]
+            base = self._laps.get(ref)
+            inputs = (kind, ref, base and base.digest, held.digest)
+            if self._pairs.get(row["id"], (None,))[0] == inputs:
+                continue
+            if base is None:
                 self._pairs[row["id"]] = (inputs, None)
                 continue
-            a, b = self._raw(ref), self._raw(row["id"])
-            if a is not None and b is not None:
-                self._pairs[row["id"]] = (inputs, encode(self._pair(a, b, kind), False))
-                return True
-        return False
+            pair = self._pair(self._raw(ref), self._raw(row["id"]), kind)
+            self._pairs[row["id"]] = (inputs, encode(pair, False))
+            if time.monotonic() >= until:
+                return
 
     def _running(self, laps, snap):
         """The running lap: finished sections as items of their own, so each is sent once."""
@@ -216,7 +241,7 @@ class Feed:
 
     def items(self, held):
         """{key: Item} the room should hold, most urgent first; `held` is what it holds as
-        {key: version}. Completed laps are encoded for WORK_S per call, the rest follows."""
+        {key: version}."""
         snap = self._live.snapshot(compact=True)
         if snap["generation"] != self._generation:
             self._generation = snap["generation"]
@@ -228,21 +253,19 @@ class Feed:
         for lap_id in [i for i in self._laps if i not in listed]:
             del self._laps[lap_id]
             self._pairs.pop(lap_id, None)
-        until = time.monotonic() + WORK_S
-        while self._refresh_one(laps[-MAX_LAPS:], snap) and time.monotonic() < until:
-            pass
+        self._refresh(laps, snap)
         out = dict(self._running(laps, snap))
         outline = self._track_outline(snap)
         if outline is not None:
             out["outline"] = outline
         stored = {}
-        for row in reversed(laps[-MAX_LAPS:]):
-            pair = self._pairs.get(row["id"], (None, None))[1]
-            for prefix, item in (("lap", self._laps.get(row["id"], (None, None))[1]), ("cmp", pair)):
+        for row in reversed(laps):
+            lap, pair = self._laps.get(row["id"]), self._pairs.get(row["id"], (None, None))[1]
+            for prefix, item in (("lap", lap and lap.item), ("cmp", pair)):
                 if item is not None:
                     stored[_name(prefix, row["id"])] = item
         index = {}
-        for row in laps[-MAX_LAPS:]:
+        for row in laps:
             entry = {}
             for prefix in ("lap", "cmp"):
                 key = _name(prefix, row["id"])
@@ -254,7 +277,8 @@ class Feed:
                 index[row["id"]] = entry
         doc = {"generation": self._generation, "revision": history["revision"],
                "sessions": [project(s, SESSION) for s in history["sessions"]],
-               "laps": [guest_lap(r, False) for r in laps[-MAX_LAPS:]], "index": index}
+               "laps": [dict(guest_lap(r, False), detail_state="ready" if r["id"] in self._laps else r["detail_state"])
+                        for r in laps], "index": index}
         return {"history": encode(doc, True), **out, **stored}
 
 

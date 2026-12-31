@@ -47,7 +47,7 @@ class _Rig:
     def settle(self, held=None):
         """The items once every lap and comparison is encoded and held by the room."""
         held = {} if held is None else held
-        for _ in range(40):
+        for _ in range(400):
             items = self.feed.items(held)
             new = {k: i.v for k, i in items.items()}
             if new == held:
@@ -129,6 +129,81 @@ def t_the_index_names_only_what_the_room_holds():
         items = r.settle()
         assert opened(r.feed.items({})["history"])["index"] == {}, "no link to a lap still on its way"
         assert opened(items["history"])["index"]
+
+
+class _LongRace:
+    """A store after `count` laps: like the real one it keeps the detail of the newest 16 only."""
+    KEPT = 16
+
+    def __init__(self, store, count):
+        self._store, self.opened_recording = store, 0
+        doc = store.history()
+        row = next(x for x in doc["laps"] if x["comparison_eligible"])
+        full = store.detail(row["id"])["lap"]
+        self.count, self.pin, self.details, rows = 0, None, {}, []
+        for n in range(1, count + 1):
+            facts = {"id": f"race:l{n}", "lap": n, "time_s": 90.0 if n == 3 else 100 + n / 1000}
+            rows.append(dict(row, **facts, detail_state="ready"))
+            self.details[facts["id"]] = dict(full, **facts)
+        self.rows, self.doc = rows, doc
+
+    def drive(self, laps):
+        self.count = min(len(self.rows), self.count + laps)
+
+    def history(self, since=None):
+        rows = [dict(r, detail_state="ready" if n >= self.count - self.KEPT else "evicted")
+                for n, r in enumerate(self.rows[:self.count])]
+        return dict(self.doc, laps=rows, revision=self.count)
+
+    def snapshot(self, compact=False):
+        return dict(self._store.snapshot(compact=compact), best_id="race:l3", pin=self.pin)
+
+    def kept_detail(self, lap_id):
+        n = int(lap_id.rsplit("l", 1)[1]) if lap_id.startswith("race:") else None
+        if n is None:
+            return self._store.kept_detail(lap_id)
+        return dict(self.details[lap_id]) if n > self.count - self.KEPT else None
+
+    def detail(self, lap_id):
+        raise AssertionError("the public desk reads a lap from the recording")
+
+    def reference_outline(self, track):
+        return None
+
+
+def _drive_long_race(r, count):
+    race = _LongRace(r.store, count)
+    r.feed._live = race
+    held = {}
+    while race.count < count:
+        race.drive(8)
+        items = r.settle(held)
+    return race, held, items
+
+
+def t_a_race_of_any_length_keeps_every_lap():
+    with _Rig() as r:
+        race, held, items = _drive_long_race(r, 250)
+        doc = opened(items["history"])
+        assert [x["lap"] for x in doc["laps"]] == list(range(1, 251)), "the list starts at lap 1"
+        assert len(doc["index"]) == 250 and all({"lap", "cmp"} <= set(e) for e in doc["index"].values())
+        assert {x["detail_state"] for x in doc["laps"]} == {"ready"}, "a lap the room holds can be opened"
+        assert {tuple(e["ref"]) for e in doc["index"].values()} == {("race:l3", "best")}, \
+            "lap 3 stays the reference of every later lap"
+        race.pin = {"lap_id": "race:l5", "session_id": race.rows[0]["session_id"], "lap": 5}
+        doc = opened(r.settle(held)["history"])
+        assert {tuple(e["ref"]) for e in doc["index"].values()} == {("race:l5", "pinned")}, \
+            "a pin on an early lap reaches every lap, also those the desk no longer holds"
+
+
+def t_a_lap_the_desk_never_held_is_marked():
+    with _Rig() as r:
+        race = _LongRace(r.store, 40)
+        r.feed._live = race
+        race.drive(40)
+        doc = opened(r.settle()["history"])
+        states = [x["detail_state"] for x in doc["laps"]]
+        assert states == ["evicted"] * 24 + ["ready"] * 16, states
 
 
 def t_the_running_lap_puts_together_again():

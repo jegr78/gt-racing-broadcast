@@ -133,6 +133,33 @@ def t_an_oversized_item_never_blocks_the_rest():
     assert [p["key"] for p in r.sent("put")] == ["run"]
 
 
+def t_a_long_lap_goes_out_while_guests_watch():
+    r = _Rig(viewers=5)
+    r.run(5)
+    r.feed.data["lap.long"] = "x" * 400000
+    r.run(20)
+    assert [p["key"] for p in r.sent("put")][-1] == "lap.long", "a lap larger than the burst never waits forever"
+    r.run(10)
+    at = [t for t, _n, d in r.rooms[0].frames if d["t"] == "live"]
+    assert max(b - a for a, b in zip(at, at[1:], strict=False)) <= 1, "the live values keep flowing meanwhile"
+
+
+def t_a_new_link_never_stalls_the_running_lap():
+    r = _Rig(viewers=5)
+    r.feed.data = {"run": "r0", **{f"lap.{i}": "x" * 50000 for i in range(200)}}
+    calls, items = [0], r.feed.items
+
+    def moving(held):
+        calls[0] += 1
+        r.feed.data["run"] = f"r{calls[0]}"
+        return items(held)
+    r.feed.items = moving
+    r.run(400)
+    at = [t for t, _n, d in r.rooms[0].frames if d.get("key") == "run"]
+    assert max(b - a for a, b in zip(at, at[1:], strict=False)) <= 6, "the running lap goes before 200 old ones"
+    assert len({d["key"] for d in r.sent("put")}) == 201, "the old laps still arrive"
+
+
 def t_the_old_room_ends_with_its_link():
     r = _Rig()
     r.run(2)

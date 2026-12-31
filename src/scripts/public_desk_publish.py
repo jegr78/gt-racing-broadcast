@@ -54,9 +54,9 @@ class Budget:
         return self._tokens
 
     def fits(self, nbytes):
-        """Whether `nbytes` may go out now; a frame larger than the burst waits for a full
-        bucket and is then paid back."""
-        return self.left() >= min(nbytes, self._burst)
+        """Whether `nbytes` may go out now. A larger frame needs half the bucket and is then
+        paid back: the live values keep the bucket from ever being full."""
+        return self.left() >= min(nbytes, self._burst / 2)
 
     def spend(self, nbytes):
         self.left()
@@ -107,7 +107,7 @@ class DeskPublisher(timing_publish.Publisher):
             self._send_live(feed, now)
         if self._conn is None or self._held is None:
             return LIVE_S
-        if not self._owed and self._due(self._items_at, ITEMS_S if self._viewers else IDLE_S, now):
+        if self._due(self._items_at, ITEMS_S if self._viewers else IDLE_S, now):
             self._items_at = now
             self._plan(feed)
         self._send_owed()
@@ -121,7 +121,7 @@ class DeskPublisher(timing_publish.Publisher):
             return
         text = live_frame(self._seq + 1, data)
         self._live_at = now
-        if self._fits(text) and self._send(text):
+        if self._send(text):            # small, so it also goes out while a large lap is paid back
             self._seq += 1
             self._last_sent = now
             samples = data["trace"]["samples"]
