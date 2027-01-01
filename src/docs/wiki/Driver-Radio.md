@@ -532,7 +532,8 @@ runtime, hash-pinned packages and the model. **Test Kokoro** (`racecast radio sm
 cores at below-normal priority; check OBS and your game under real load before relying
 on it during a broadcast. An answer starts as soon as its first sentence is ready; the
 next ones are synthesized while it plays. On a busy PC a pause between two sentences can
-follow. Intel macOS is not supported. The runtime contains GPL components (eSpeak NG, phonemizer), is downloaded
+follow. An answer that is being spoken ends normally when the game is paused; nothing new
+starts until it runs again. Intel macOS is not supported. The runtime contains GPL components (eSpeak NG, phonemizer), is downloaded
 separately and runs as its own process: see [Third-party licenses](Third-Party-Licenses).
 
 **Google Studio-Q** must be selected deliberately. It uses Google Cloud Text-to-Speech **en-US-Studio-Q**. Configure the

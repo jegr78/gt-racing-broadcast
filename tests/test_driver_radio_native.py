@@ -112,6 +112,55 @@ def t_an_answer_that_loses_its_rest_ends_and_is_not_reported_as_spoken():
         h.n.close()
 
 
+def _game(h,state):
+    h.f.snap['receipt']={'state':state};h.f.snap['revision']+=1;h.f.poll()
+
+
+def t_an_answer_being_spoken_ends_in_a_paused_game():
+    for state in ('paused','menu','stale'):
+        with tempfile.TemporaryDirectory() as d:
+            h=Harness(d);message=_speaking(h,True);player=h.players[0]
+            _game(h,state);h.n.step()
+            assert not player.closed,state
+            assert h.f.service.provider_current(message['id'],message['epoch']) and h.f.service.remaining_for(message['id'],message['epoch'])>0,'the rest is still synthesised'
+            assert h.f.service.attach(message['id'],message['epoch'],{'audio':_wav(),'audio_state':'ready','audio_more':False})
+            h.n.step();assert len(player.fed)==1 and player.finished,'the last sentence is spoken as well'
+            player.done=True;h.n.step()
+            assert h.f.service.history()['messages'][-1]['state']=='spoken'
+            assert h.f.service.take_playback() is None,'nothing new starts in a paused game'
+            h.n.close()
+
+
+def t_a_paused_game_drops_an_answer_that_has_not_started():
+    with tempfile.TemporaryDirectory() as d:
+        h=Harness(d);h.n.step();message=h.f.request('pace');h.n.step()
+        _game(h,'paused')
+        assert not h.f.service.attach(message['id'],message['epoch'],{'audio':_wav(),'audio_state':'ready'})
+        h.n.step();assert h.players==[]
+        h.n.close()
+
+
+def t_a_long_answer_is_not_cut_at_its_time_limit():
+    with tempfile.TemporaryDirectory() as d:
+        h=Harness(d);_speaking(h,True);h.f.at+=45;h.f.poll();h.n.step()
+        assert not h.players[0].closed
+        h.f.at+=20;h.f.poll();h.n.step()
+        assert h.players[0].closed,'a player that never ends is still stopped'
+        h.n.close()
+
+
+def t_a_cut_answer_leaves_a_log_line():
+    out=io.StringIO();handler=logging.StreamHandler(out);log=logging.getLogger('racecast');level=log.level
+    log.addHandler(handler);log.setLevel(logging.INFO)
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            h=Harness(d);message=_speaking(h,True)
+            assert h.f.service.attach(message['id'],message['epoch'],{'audio_state':'failed','audio_error':'timed_out'})
+            h.n.step();h.players[0].done=True;h.n.step();h.n.close()
+    finally:log.removeHandler(handler);log.setLevel(level)
+    assert 'cut off while it was spoken: pace (timed_out)' in out.getvalue(),out.getvalue()
+
+
 def t_mute_stops_an_answer_between_two_sentences():
     with tempfile.TemporaryDirectory() as d:
         h=Harness(d);message=_speaking(h,True);h.control(muted=True);h.n.step()
@@ -161,7 +210,7 @@ def t_revocation_expiry_mute_and_shutdown_stop_owned_output_before_reuse():
             h.f.service.attach(message['id'],message['epoch'],{'audio':b'fixture audio','audio_state':'ready'})
             h.n.step();assert len(h.players)==1 and h.workers[0].window is None
             if action=='revocation':h.f.access.update({'expected':1,'features':features()})
-            elif action=='expiry':h.f.at+=31
+            elif action=='expiry':h.f.at+=61
             elif action=='mute':h.control(muted=True)
             else:h.n.close()
             h.n.step();assert h.players[0].closed
