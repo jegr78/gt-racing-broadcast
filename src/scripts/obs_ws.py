@@ -754,6 +754,28 @@ def get_health_stats(host="127.0.0.1", port=None, password=None, timeout=2.0, se
             session.close()
 
 
+def outputs_active(host="127.0.0.1", port=None, password=None, timeout=2.0, session=None):
+    """(True/False, "") whether OBS streams or records now, (None, reason) when it cannot be
+    read. Never raises."""
+    note = ""
+    own = session is None
+    if own:
+        session, note = _connect(host, port, password, timeout)
+    if session is None:
+        return None, note
+    try:
+        states = [(session.request(req, {}) or {}).get("outputActive")
+                  for req in ("GetStreamStatus", "GetRecordStatus")]
+        if any(states):
+            return True, ""
+        return (False, "") if all(s is False for s in states) else (None, "no output state")
+    except Exception as exc:                         # noqa: BLE001  best-effort contract
+        return None, str(exc) or exc.__class__.__name__
+    finally:
+        if own:
+            session.close()
+
+
 def probe(host="127.0.0.1", port=None, password=None, timeout=2.0):
     """Lightweight OBS reachability check used by the relay's /status: open an
     obs-websocket session, handshake and auth, and close it at once, touching

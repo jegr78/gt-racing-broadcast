@@ -116,6 +116,7 @@ import audience_widgets
 import audience_proxy
 import fonts_bundle as fb
 import ports as pt
+import update_services
 import app_version as _app_version
 
 # PyInstaller marks the frozen binary with sys.frozen and unpacks bundled data
@@ -494,23 +495,29 @@ def ensure_bundled_fonts():
     return False
 
 
+def _old_binaries(exe_dir):
+    """The program files an update moved aside in `exe_dir`."""
+    pattern = re.compile(r"racecast(-ui)?-old(-\d+)?\.exe", re.IGNORECASE)
+    try:
+        return [os.path.join(exe_dir, n) for n in os.listdir(exe_dir) if pattern.fullmatch(n)]
+    except OSError:
+        return []
+
+
 def cleanup_old_binary(exe_dir, frozen=None, platform=None):
-    """Best-effort removal of the *-old.exe leftovers that `racecast update` leaves
-    behind on Windows (a running exe can only be renamed, not deleted, during the
-    swap): racecast-old.exe for the CLI itself, plus racecast-ui-old.exe when the
-    running Control Center was renamed aside so the new launcher could land.
+    """Best-effort removal of the racecast*-old*.exe leftovers that `racecast update` leaves
+    behind on Windows (a running exe can only be renamed, not deleted, during the swap).
+    Skipped while an update may still need them for its way back.
     Returns True iff at least one leftover existed and was removed."""
     frozen = IS_FROZEN if frozen is None else frozen
     platform = sys.platform if platform is None else platform
-    if not frozen or not platform.startswith("win"):
+    if not frozen or not platform.startswith("win") or os.environ.get(update_services.SWAPPING):
         return False
     removed = False
-    for leftover in ("racecast-old.exe", "racecast-ui-old.exe"):
-        old = os.path.join(exe_dir, leftover)
+    for old in _old_binaries(exe_dir):
         try:
-            if os.path.exists(old):
-                os.remove(old)
-                removed = True
+            os.remove(old)
+            removed = True
         except OSError:
             pass  # still locked by a lingering process; retried on the next run
     return removed
@@ -655,8 +662,8 @@ def _script_invocation(rel, args, frozen, base=None):
         return ("subprocess", simulation.guarded_argv(sys.executable, script, list(args)), None)
     return ("subprocess", [sys.executable, script] + list(args), None)
 
-def _run_module(path, args):
-    """Load a bundled script by file path and run its main() with patched argv.
+def _run_module(path, args, **kwargs):
+    """Load a bundled script by file path and run its main(**kwargs) with patched argv.
     Returns an exit code (SystemExit from argparse/sys.exit is translated; an int
     return value from main() is honored, e.g. preflight returns 1 on failure)."""
     import importlib.util
@@ -671,7 +678,7 @@ def _run_module(path, args):
         if fn is None:
             print(f"racecast: {os.path.basename(path)} has no main()", file=sys.stderr)
             return 1
-        result = fn()
+        result = fn(**kwargs)
         return result if isinstance(result, int) else 0
     except SystemExit as e:
         if e.code is None:
@@ -683,11 +690,12 @@ def _run_module(path, args):
     finally:
         sys.argv = old_argv
 
-def _run_script(rel, args):
+def _run_script(rel, args, **kwargs):
+    """Run a bundled script; `kwargs` reach its main() in the frozen binary only."""
     kind, target, extra = _script_invocation(rel, args, IS_FROZEN)
     if kind == "subprocess":
         return subprocess.call(target)
-    return _run_module(target, extra)
+    return _run_module(target, extra, **kwargs)
 
 def _relay_daemon_argv(rest, frozen):
     """Detached relay child: frozen -> the binary re-invokes itself in foreground
@@ -9438,7 +9446,56 @@ def _oneshot_code(command, rest):
         extra += ["--overlay-dir", _od]
     if command == "update" and "--current" not in rest:
         extra += ["--current", version()]
-    return _run_script(ONESHOT_MAP[command], list(rest) + extra)
+    kwargs = {"services": update_services.Services(sys.modules[__name__])} \
+        if command == "update" and IS_FROZEN else {}
+    return _run_script(ONESHOT_MAP[command], list(rest) + extra, **kwargs)
+
+
+def _update_live_reason():
+    """Why `racecast update` must not replace the running parts now, "" when it may."""
+    import obs_ws
+    relay = relay_status_data()
+    status = (_relay_status_probe() or {}) if relay["http_ok"] else {}
+    outputs, note = obs_ws.outputs_active()
+    return update_services.live_reason(
+        relay=relay, active_profile=_active_profile_name(), streams=_streams_is_alive(),
+        simulcast=update_services.simulcast.client_status(_runtime_base_dir()),
+        outputs=outputs, obs_note=note, obs_running=_obs_up(_event_modules()[0]),
+        part_live=status.get("part_live") is True)
+
+
+def _own_ui_port():
+    """The port of a running Control Center of THIS install, else 0."""
+    srv = _ui_modules()[0]
+    port = srv.ui_port(os.environ)
+    if srv.probe_instance("127.0.0.1", port) != "ours":
+        return 0
+    home = os.path.normcase(os.path.realpath(_app_home(_real_executable())))
+    for pid in pt.pids_on_port(port):
+        path = update_services.process_path(pid)
+        if path and os.path.normcase(os.path.realpath(_app_home(path))) == home:
+            return port
+    print(f"note: the Control Center on port {port} belongs to another install and keeps running.")
+    return 0
+
+
+def _update_hidden(argv):
+    """The steps an update runs in the NEW binary (update_services)."""
+    if argv[0] == update_services.RESUME_SIMULCAST:
+        st, note = update_services.simulcast.ensure_running(_runtime_base_dir())
+        print("simulcast: started" if st is not None else f"simulcast: {note}")
+        return 0 if st is not None else 1
+    home = _app_home(_real_executable())
+    ui_mod = {"win": "racecast-ui.exe", "dar": "racecast-ui.app/Contents/MacOS/racecast-ui"}
+    ui = os.path.join(home, *ui_mod.get(sys.platform[:3], "racecast-ui").split("/"))
+    ui_argv = [ui] if os.path.isfile(ui) else [_real_executable(), "ui"]
+
+    def cleaned():
+        cleanup_old_binary(home)
+        return not _old_binaries(home)
+    return update_services.finish_main(
+        argv[1:], home=home, ui_argv=ui_argv + ["--no-browser"], cleanup=cleaned,
+        port_free=lambda port: not pt.pids_on_port(port))
 
 
 def oneshot(command, rest):
@@ -13671,6 +13728,9 @@ def main(argv=None):
             sys.exit("Private speech worker takes no arguments")
         from driver_radio_tts_worker import main as speech_worker
         return speech_worker()
+    if argv[:1] in ([update_services.FINISH], [update_services.RESUME_SIMULCAST]):
+        _force_utf8_io()
+        raise SystemExit(_update_hidden(argv))
     try:
         argv = _bootstrap(argv)
     except ValueError as e:
