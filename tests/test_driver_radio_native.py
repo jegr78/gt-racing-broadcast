@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Native lifecycle uses fake devices and owned-process adapters, never a microphone."""
-import io,math,struct,sys,tempfile,types,wave
+import contextlib,io,logging,math,os,struct,sys,tempfile,threading,time,types,wave
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src/scripts'))
 import driver_radio_native as native
@@ -193,6 +193,61 @@ def t_worker_failure_retries_are_bounded_and_controls_are_revisioned():
         try:h.n.control(dict(binding=state['binding'],expected=state['revision'],paused=True))
         except access.RadioError as e:assert e.code=='conflict'
         else:raise AssertionError('Stale native control accepted')
+        h.n.close()
+
+
+def t_a_signal_starts_at_once_beside_a_busy_relay():
+    stop=threading.Event()
+    def busy():
+        while not stop.is_set():sum(range(1000))
+    thread=threading.Thread(target=busy,daemon=True);thread.start();proc=None
+    try:
+        began=time.monotonic();proc=native.Owned([sys.executable,'-c','pass'],b'',dict(os.environ))
+        took=time.monotonic()-began
+    finally:
+        stop.set();thread.join()
+        if proc is not None:proc.close()
+    assert took<5,f'starting an owned process took {took:.1f} s beside a busy thread'
+
+
+@contextlib.contextmanager
+def _logged():
+    records=[];handler=logging.Handler();handler.emit=lambda record:records.append(record.getMessage())
+    level=native.LOG.level;native.LOG.setLevel(logging.INFO);native.LOG.addHandler(handler)
+    try:yield records
+    finally:native.LOG.removeHandler(handler);native.LOG.setLevel(level)
+
+
+def t_a_lost_capture_is_logged_with_its_reason():
+    for held in (False,True):
+        with _logged() as records,tempfile.TemporaryDirectory() as d:
+            h=Harness(d);h.n.step();records.clear();h.workers[0].dead=True
+            if held:h.n._hold()
+            h.n.step()
+            assert h.workers[0].closed and any('worker_failed' in r for r in records),(held,records)
+            h.n.close()
+
+
+def t_a_lasting_capture_failure_is_logged_once_until_the_driver_is_heard_again():
+    with _logged() as records,tempfile.TemporaryDirectory() as d:
+        h=Harness(d);h.n.step()
+        def fail():
+            h.workers[-1].events=[{'event':'error','code':'microphone_unavailable'}];h.n.step();h.f.at+=6;h.n.step()
+        def lost():return sum('microphone_unavailable' in r for r in records)
+        fail();fail();fail()
+        assert len(h.workers)==4 and lost()==1,records
+        h.workers[-1].events=[{'event':'listening','n':h.workers[-1].window['n']}];h.n.step();fail()
+        assert lost()==2,'a new failure after a working capture was not logged'
+        h.n.close()
+
+
+def t_a_capture_stopped_by_the_relay_is_logged_with_what_changed():
+    with _logged() as records,tempfile.TemporaryDirectory() as d:
+        h=Harness(d);h.n.step();assert not records,records
+        h.f.access.update({'expected':1,'voice':dict(enabled=True,microphone='Engineer Mic',input_language='en')})
+        h.n.step();assert h.workers[0].closed and any('settings' in r for r in records),records
+        records.clear();h.control(paused=True);h.n.step()
+        assert any('controls' in r for r in records),records
         h.n.close()
 
 
