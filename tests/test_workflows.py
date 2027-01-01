@@ -245,15 +245,19 @@ def t_ci_plays_every_bundled_scenario_and_needs_them_to_pass():
         "ci-ok, the required check, waits for both"
 
 
+MAIN_RUN = "&event=push&branch=main"
+
+
 def t_the_release_pr_waits_for_a_green_main():
     job = _job("ci.yml", "main-tested")
-    assert "if: needs.scope.outputs.release_only == 'true'" in job and "check_name=ci-ok" in job, job
+    assert "if: needs.scope.outputs.release_only == 'true'" in job and MAIN_RUN in job, job
     assert "pull_request.base.sha" in job, "it asks for the main commit the release ships"
 
 
 def t_a_tag_is_built_only_after_ci_passed_on_main_for_its_commit():
     gate = _job("release.yml", "ci-gate")
-    assert "check_name=ci-ok" in gate and "merge-base --is-ancestor" in gate, gate
+    assert MAIN_RUN in gate, "a pull request's green run skips macOS and ARM64, so only main's own run counts"
+    assert "merge-base --is-ancestor" in gate, gate
     assert "CHANGELOG\\.md|version\\.txt|\\.release-please-manifest\\.json" in gate, "a release commit is judged by its parent"
     assert "needs: [create-release, ci-gate]" in _job("release.yml", "build"), "no build before the gate"
     assert "needs:" not in _job("release.yml", "create-release"), "the release turns into a draft at once, gate or not"

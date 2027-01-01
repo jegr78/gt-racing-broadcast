@@ -18,7 +18,7 @@ research-first).
   `release.yml`. Without the secret it falls back to `GITHUB_TOKEN`, which **cannot**
   trigger on-tag workflows, and `release-please.yml` dispatches `release.yml`
   explicitly. A manually pushed `v*` tag also triggers `release.yml` directly.
-- The `ci-gate` job of `release.yml` holds the builds until `ci-ok` passed on main for
+- The `ci-gate` job of `release.yml` holds the builds until main's own CI run passed for
   the tagged commit, for a release commit on its parent. A tag off main or on a red
   commit leaves a draft release without files.
 - `release.yml` checks out **the tag**, builds and smoke-tests the

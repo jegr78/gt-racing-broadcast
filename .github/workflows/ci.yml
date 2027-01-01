@@ -411,7 +411,7 @@ jobs:
     timeout-minutes: 180
     runs-on: ubuntu-latest
     permissions:
-      checks: read
+      actions: read
     steps:
       - name: CI passed on the main commit this release ships
         env:
@@ -420,9 +420,9 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           while :; do
-            state=$(gh api "repos/$REPO/commits/$BASE_SHA/check-runs?check_name=ci-ok&filter=latest" \
-              --jq '.check_runs | map(.conclusion // "pending") | if length == 0 then "pending" else .[0] end') || state=pending
-            echo "ci-ok on $BASE_SHA: $state"
+            state=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$BASE_SHA&event=push&branch=main" \
+              --jq '.workflow_runs | map(.conclusion // "pending") | if length == 0 then "pending" else .[0] end') || state=pending
+            echo "CI on main for $BASE_SHA: $state"
             case "$state" in
               success) exit 0 ;;
               pending) sleep 60 ;;

@@ -20,7 +20,7 @@ companion-pi systemd service via `companion_linux.py`; other Linux setups. WSL/D
 manual AppImage: remain manual, matching the pre-existing guidance).
 Releases: merge the standing **release-please** Release PR (or push a `v*` tag manually,
 both work). The `ci-gate` job of `.github/workflows/release.yml` holds the builds until
-`ci-ok` passed on main for the tagged commit, for a release commit on its parent; a tag
+main's own CI run passed for the tagged commit (a pull request's run has no macOS and ARM64), for a release commit on its parent; a tag
 off main or on a red commit publishes nothing and leaves a draft. `release.yml` then builds, smoke-tests and uploads
 `racecast-windows.zip` / `racecast-macos.tar.gz` / `racecast-linux.tar.gz` /
 `racecast-linux-arm64.tar.gz` (each contains the `racecast` binary + `.env.example`;
