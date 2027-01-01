@@ -253,7 +253,7 @@ speaks at once, for a car that left without enough fuel. About 5 seconds after t
 follows, with the position, the laps to go and the fuel, for example
 `P5, 4 to go, fuel for 9.5 laps.` It has no lap time, because the pit lap says nothing about the
 pace, and it leaves out the laps to go while no race length in laps is set. Without the
-interview below it needs **Short status after every lap**. From the next lap on the lap update comes as usual.
+question below it needs **Short status after every lap**. From the next lap on the lap update comes as usual.
 
 **Ask for the compound after a tyre change** in the **AI Race Engineer** card is off by default.
 With it on, Jeff asks `Which compound?` before that status when the stop brought new tyres.

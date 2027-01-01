@@ -196,10 +196,10 @@ live store's `race_clock_s`, which stands still in a game pause; saying the minu
 `visiting` from the first sign of the pit lane, `stop` once the car has left it.
 `Service._after_stop` holds lap status, position calls and non-urgent warnings back from
 `visiting` on (an urgent fuel call too, until `visiting` ends), not from the stand, because the lap counter can step long before the box. A stop
-found at relay start is no news. The interview (`announcements.pit_interview`, off by default)
-runs as an `_interview` of kind `pit`; `POST /console/driver-radio/answer` is the same answer as a
-tap, bound to the question's message id. A stop answered with no goes to `assess` as
-`dismissed_stops`; the detector itself never learns from an answer. In the live store only the
+found at relay start is no news. After a stop with new tyres the compound question
+(`announcements.pit_interview`, off by default) runs as an `_interview` of kind `pit`; `POST /console/driver-radio/answer` is the same answer as a
+tap, bound to the question's message id. The detector's stop and tyre change stand without a
+question. In the live store only the
 telemetry engine starts a session: a lap recognised as another layout stays in its race.
 
 The panel's **sheet controls** write back through one Apps Script webhook
