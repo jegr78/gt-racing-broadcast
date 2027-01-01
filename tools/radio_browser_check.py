@@ -241,14 +241,14 @@ def check_pit_interview(browser,outdir,shots=None):
             assert ask.is_hidden(),'no question without a stop'
             snap['pit']={'visiting':False,'stop':dict(id='1-6-1',lap=6,entry=1.0,exit=2.0,stand_s=9.0,tyres=True,fuel_l=20.0,line='before')}
             step();step(6)
-            for text,answer in (('Confirm pit stop?','yes'),('I see new tyres, confirm?','changed'),('Which compound?','RH')):
+            for text,answer in (('Which compound?','RH'),):
                 ask.get_by_text(text).wait_for(state='visible')
                 for width,view in ((1440,'desktop'),(390,'phone')):
                     page.set_viewport_size({'width':width,'height':1000})
                     assert page.evaluate("Array.from(document.getElementById('driver-radio').shadowRoot.querySelectorAll('#ask button')).every(n=>n.getBoundingClientRect().right<=innerWidth+1&&n.getBoundingClientRect().height>=44)"),text
                     path=out/('pit-interview-%s-%s.png'%(answer,view));ask.screenshot(path=str(path))
                     results.append(V.SurfaceResult('pit-interview-'+answer,view,path.name,[],0,None))
-                    if shots and answer=='changed' and view=='desktop':
+                    if shots and view=='desktop':
                         import shutil
                         shutil.copyfile(path,Path(shots)/'console-driver-radio-pit-interview.png')
                 page.set_viewport_size({'width':1440,'height':1000})

@@ -282,13 +282,9 @@ def confirm_reply(text):
     return ('session', session) if session else ('unclear', None)
 
 
-# --- The interview after a pit stop (#1660) ------------------------------------------------
+# --- The compound after a pit stop (#1660) and the final lap question ----------------------
 
 _NO = ('no', 'nope', 'nein', 'wrong', 'falsch')
-_NO_STOP = ('no stop', 'no pit stop', 'not a stop', 'kein stopp', 'kein boxenstopp')
-_CHANGED = ('new tyres', 'new tires', 'tyre change', 'tyres changed', 'neue reifen', 'reifenwechsel')
-_UNCHANGED = ('no change', 'no tyre change', 'no new tyres', 'same tyres', 'same tires', 'old tyres', 'keine neuen reifen',
-              'kein reifenwechsel', 'gleiche reifen', 'alte reifen')
 
 
 def final_reply(text):
@@ -300,33 +296,18 @@ def final_reply(text):
 
 
 def pit_words():
-    """Every single word an answer after a pit stop can use, for a grammar-limited recogniser."""
-    words = {word for table in (_YES, _NO, _NO_STOP, _CHANGED, _UNCHANGED, _FAMILIES, _GRADES, _SINGLE)
+    """Every single word an answer to `pit_reply` or `final_reply` can use, for a grammar-limited recogniser."""
+    words = {word for table in (_YES, _NO, _FAMILIES, _GRADES, _SINGLE)
              for entry in table for word in entry.split()} | set('now on jetzt auf'.split())
     return tuple(sorted({w for word in words for w in _model_spellings(word) if w.isalpha()}))
 
 
-def pit_reply(step, text):
-    """One answer after a pit stop: ('yes'|'no'|'changed'|'unchanged'|'unclear', None) or ('compound', code)."""
+def pit_reply(text):
+    """The compound code in the answer to "Which compound?", or None."""
     if not isinstance(text, str) or not text.strip() or len(text) > 400 or any(ord(c) < 32 for c in text):
-        return 'unclear', None
-    clean = _clean(text)
-    if step == 'stop' and clean in _NO_STOP:
-        return 'no', None
-    said = clean.split()
-    if step == 'stop':  # "Yes, confirm pit stop"
-        said = [w for w in said if w not in ('pit', 'stop', 'boxenstopp')] or said
-    if step != 'compound':
-        for kind, table in (('yes', _YES), ('no', _NO)):
-            if all(w in table for w in said):
-                return kind, None
-    if step == 'stop':
-        return 'unclear', None
-    if step == 'tyres' and clean in _CHANGED + _UNCHANGED:
-        return ('changed' if clean in _CHANGED else 'unchanged'), None
-    named = re.sub(r'^(?:now on|jetzt auf) ', '', clean)
-    code = compound(named) or compound('racing ' + named)  # a plain "hard" is the racing tyre
-    return ('compound', code) if code else ('unclear', None)
+        return None
+    named = re.sub(r'^(?:now on|jetzt auf) ', '', _clean(text))
+    return compound(named) or compound('racing ' + named)  # a plain "hard" is the racing tyre
 
 
 # --- Session interview (#1088): one wake phrase, then one question per setting ------------
@@ -370,7 +351,7 @@ def interview_words():
     """Every single word an interview answer can use, for a grammar-limited recogniser."""
     words = set(_ANSWER_WORDS.split())
     for table in (SESSIONS_SPOKEN, _FAMILIES, _GRADES, _SINGLE, _UNITS, _TENS, _ZERO, _NONE, _SKIP, _STOP,
-                  _OPENING, _OPENING_SHORT, _YES, _NEXT_SETUP, _NO, _NO_STOP, _CHANGED, _UNCHANGED):
+                  _OPENING, _OPENING_SHORT, _YES, _NEXT_SETUP, _NO):
         for entry in table:
             words.update(entry.split())
     # German tens are spoken as one word: fuenfundzwanzig.
