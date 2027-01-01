@@ -2,6 +2,7 @@
 
 import collections
 import copy
+import logging
 import math
 import threading
 import time
@@ -16,9 +17,12 @@ import driver_radio_setup_voice as setup_voice
 import race_setups
 from driver_radio_providers import ACK_TEXT, ANSWER_PREFIX, LIVE_ANSWER_MAX_CHARS, LIVE_ANSWER_MAX_S
 
+LOG = logging.getLogger('racecast.relay.radio')
+
 HISTORY_MAX = 32
 QUEUE_MAX = 4
 ROUTINE_TTL = 30
+PLAYBACK_MAX_S = 60  # longer than any answer: only a player that hangs reaches it
 URGENT_TTL = 15
 PACE_COOLDOWN = 60
 TEXT_STATES = ('queued','playing','text_only','spoken','failed')
@@ -150,15 +154,29 @@ class Service:
                     self._invalidate()
             self._stop.wait(.25)
 
-    def _cancel(self):
-        for message in self._messages.values():
-            if message['state'] in ('queued', 'playing'):
+    def _cancel(self, keep=None):
+        """Drop all unspoken output, except the message *keep*."""
+        for mid, message in self._messages.items():
+            if mid != keep and message['state'] in ('queued', 'playing'):
                 message['state'] = 'cancelled'
+                self._audio.pop(mid, None)
         self._queue.clear()
-        self._audio.clear()
-        if self._ticket is not None:
+        if self._ticket is not None and self._ticket.message['id'] != keep:
             self._ticket.cancelled.set()
         self._revision += 1
+
+    def _being_spoken(self):
+        """The id of the answer the driver hears right now, or None. A question of an
+        interview is none: without telemetry its answer cannot be booked."""
+        ticket = self._ticket
+        message = self._messages.get(ticket.message['id']) if ticket is not None else None
+        return (message['id'] if message is not None and message['state'] == 'playing'
+                and message.get('_audio_started') and message['kind'] != 'coach'
+                and message['preset'] != 'interview' else None)
+
+    def _audible(self, message_id):
+        """Output needs live telemetry; an answer being spoken also ends in a paused game."""
+        return not self._closed and (self._live or message_id == self._being_spoken())
 
     def _invalidate(self):
         self._interview = None
@@ -407,7 +425,7 @@ class Service:
                                            self._final, self._race_left(snapshot, declared['setup']))
                 self._assessment = result
                 if self._live and not result['live']:
-                    self._cancel()
+                    self._cancel(keep=self._being_spoken())
                     if self._pit_asking():
                         # Without telemetry no answer can be booked; the questions start over with it.
                         self._interview, self._stop_open['asked'] = None, False
@@ -892,6 +910,7 @@ class Service:
             message = self._messages.get(self._ticket.message['id'])
             if message is not None:
                 message['_audio_started'] = True
+                message['_deadline'] = max(message['_deadline'], self.clock()+PLAYBACK_MAX_S)
             self._revision += 1
             return True
 
@@ -1305,8 +1324,12 @@ class Service:
             if self._ticket is None or self._ticket.id != ticket_id or outcome not in ('spoken','text_only','failed'):
                 return False
             mid = self._ticket.message['id']
-            if mid in self._messages:
-                self._messages[mid]['state'] = 'cancelled' if self._ticket.cancelled.is_set() else outcome
+            message = self._messages.get(mid)
+            if message is not None:
+                if message.get('_audio_started') and (outcome != 'spoken' or self._ticket.cancelled.is_set()):
+                    LOG.info('radio message cut off while it was spoken: %s (%s)', message['preset'],
+                             message.get('audio_error') or (message['state'] if message['state'] != 'playing' else outcome))
+                message['state'] = 'cancelled' if self._ticket.cancelled.is_set() else outcome
             self._audio.pop(mid, None)
             self._ticket = None
             self._revision += 1
@@ -1319,7 +1342,7 @@ class Service:
             message = self._messages.get(message_id)
             text_only_fields=isinstance(fields,dict) and not set(fields)-{'explanation','ai_state','ai_error'}
             eligible_states=TEXT_STATES if text_only_fields else ('queued','playing')
-            if (self._closed or not self._live or epoch != self._epoch or message is None
+            if (not self._audible(message_id) or epoch != self._epoch or message is None
                     or message['epoch'] != epoch or self.clock() >= message['_deadline']
                     or message['state'] not in eligible_states):
                 return False
@@ -1366,7 +1389,7 @@ class Service:
         self.refresh(force=True)
         with self._lock:
             message=self._messages.get(message_id)
-            if (self._closed or not self._live or epoch!=self._epoch or message is None
+            if (not self._audible(message_id) or epoch!=self._epoch or message is None
                     or message['state'] not in (TEXT_STATES if kind=='ai' else ('queued','playing'))):
                 return 0
             return max(0,message['_deadline']-self.clock())
@@ -1379,7 +1402,7 @@ class Service:
         Each coach message retains its own never-reset cancellation event.
         """
         message=self._messages.get(message_id)
-        return (not self._closed and self._live and epoch==self._epoch
+        return (self._audible(message_id) and epoch==self._epoch
                 and message is not None and message['epoch']==epoch
                 and message['state'] in (TEXT_STATES if kind=='ai' else ('queued','playing'))
                 and self.clock()<message['_deadline']
@@ -1413,8 +1436,9 @@ class Service:
         """The sentences ready so far and whether they are all, or None without any."""
         self.refresh(force=True)
         with self._lock:
-            if (self._closed or not self._live or not self._voice_enabled or self._ticket is None
-                    or self._ticket.id!=ticket_id or self._ticket.cancelled.is_set()):
+            if (not self._voice_enabled or self._ticket is None
+                    or self._ticket.id!=ticket_id or self._ticket.cancelled.is_set()
+                    or not self._audible(self._ticket.message['id'])):
                 return None
             mid = self._ticket.message['id']
             clips = self._audio.get(mid)
