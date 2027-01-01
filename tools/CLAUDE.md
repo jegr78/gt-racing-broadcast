@@ -788,6 +788,11 @@ tab's labels, since the relay writes no other; the load refuses any other. `at` 
 `state:<name>` (`race.state`); the leader's lap is the relay's `race.lap.leader`. `${id.key}` in args reads an earlier step's result; such a
 step waits for that step and is skipped when it failed. `after:` and `${...}` must name an
 earlier step in the file (a typo, a forward or a mutual reference is refused at load).
+A file with a `[part]` table plays a cut of another scenario: `of` names the whole beside it,
+`from` and `to` the first and last step id of the cut. Only `description`, `max_minutes` and own
+`[[step]]` tables stand beside it, everything else comes from the whole. The own steps run
+before the cut: `copy = "<id>"` takes that step of the whole, and a step without `at` follows the
+one before it.
 Names that become files (scenario, shot) are letters, digits, `.`, `_`, `-`, start with a
 letter or digit, and are no Windows device name (`con`, `nul`, `com1`, ...).
 
@@ -1156,7 +1161,7 @@ The race events (`EVENT_SCENARIOS` in `tests/test_event_sim_roles.py`, which hol
 it) play three stints in three lobbies with one commentator per stint (Comms 1, 2, 3), check
 each commentator's picture on program at their stint, swap every driver in each new lobby and
 end with Stop event or, in `full`, the end of the last Part. The others play what their name
-says. CI plays every bundled scenario on each PR. Run times on a maintainer machine, start and
+says. CI plays every bundled scenario on each PR, `full` as its two parts. Run times on a maintainer machine, start and
 teardown included:
 
 - `quick` (4.5 min): Start event, qualifying mode, two Add lap times and one Set time
@@ -1225,6 +1230,13 @@ teardown included:
   `-director`), `pits-after-swap`, `dc-rejoin-mark`, `dc-rejoin-gap`, `swaps-2-early`, and
   further numbers of `dc-decided`, `dc-onair`, `dc-states`, `dc-tower`, `lapped`,
   `new-cockpit-timing`, `new-dnf` and `tower-full`.
+- `full-qualifying` (about 17 min) and `full-race` (about 42 min): `full` as the two parts CI
+  plays side by side, cut with `[part]`, so `full.toml` stays the only source and the film's
+  storyboard. `full-qualifying` goes on past the race day's start to the starting grid, so the
+  grid is checked against laps the cars drove. `full-race` starts with a fixture of about a
+  minute: the qualifying event with lap times entered on the desk, whose result the relay itself
+  writes and reads. A test holds the two to every step of `full`. Waiting for laps and timers in
+  real time is nearly all of `full`'s run time, so its length follows its laps.
 - `multiclass` (6 min): Hypercar and GT3 in one lobby; asserts the GT3 leader is
   P2 overall but P1 in its class with class gap 0, the public timing lists both, and a GT3
   lap count set on the desk. In stint 1 it takes four deck images: the overlay's tower with

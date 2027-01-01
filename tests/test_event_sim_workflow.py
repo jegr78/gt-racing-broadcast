@@ -46,8 +46,8 @@ def t_it_runs_only_when_dispatched():
 
 
 def t_the_timeout_follows_the_profile_or_the_full_scenario():
-    want = "timeout-minutes: ${{ (inputs.profile == 'full' || inputs.scenario == 'full') && 120 || 30 }}"
-    assert want in _text(), "120 min for the full profile or the full scenario, else 30"
+    want = "timeout-minutes: ${{ (inputs.profile == 'full' || startsWith(inputs.scenario, 'full')) && 120 || 30 }}"
+    assert want in _text(), "120 min for the full profile, the full scenario and its parts, else 30"
 
 
 def t_the_report_is_kept_fourteen_days_even_after_a_failure():

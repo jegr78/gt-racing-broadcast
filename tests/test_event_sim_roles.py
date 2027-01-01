@@ -4,6 +4,7 @@ drivers role on a fake relay client, the selectors against the shipped pages and
 stack's helpers for them. No browser, no socket, nothing spawned.
 Run: python3 tests/test_event_sim_roles.py"""
 import contextlib
+import dataclasses
 import glob
 import json
 import os
@@ -4086,6 +4087,38 @@ FULL_CHAPTERS = ["Qualifying (the day before)", "On air: Q1 (the day before)", "
 
 def _full():
     return scenario.load(os.path.join(SIM, "scenarios", "full.toml"), REG)
+
+
+def _raw(name):
+    with open(os.path.join(SIM, "scenarios", name + ".toml"), "rb") as fh:
+        return tomllib.load(fh)
+
+
+def t_cis_two_parts_play_every_step_and_check_of_full():
+    full = _full()
+    first, second = (scenario.load(os.path.join(SIM, "scenarios", f"full-{n}.toml"), REG)
+                     for n in ("qualifying", "race"))
+    own = len(_raw("full-race")["step"])
+
+    def bare(steps):
+        return [dataclasses.replace(s, index=0) for s in steps]
+    whole, head, tail = bare(full.steps), bare(first.steps), bare(second.steps[own:])
+    assert head == whole[:len(head)] and tail == whole[-len(tail):], "a part changes no step it plays"
+    assert len(head) + len(tail) >= len(whole), \
+        f"no step of full is left out: {len(head)} + {len(tail)} of {len(whole)}"
+    assert {"grid_quali", "grid_cars"} <= {s.id for s in first.steps}, \
+        "the race day's grid is checked against laps the cars drove"
+    for part in (first, second):
+        assert (part.event, part.tabs, part.tolerances) == (full.event, full.tabs, full.tolerances), part.name
+
+
+def t_the_race_parts_own_steps_are_a_plain_fixture():
+    raw = _raw("full-race")["step"]
+    written = [s for s in raw if "copy" not in s]
+    assert written and all(s["id"].startswith("fixture_") for s in written), [s.get("id") for s in written]
+    shown = [s["id"] for s in written if set(s) & {"caption", "chapter", "card", "focus", "shot"}]
+    assert shown == [], f"a fixture is no crew flow, so it is in no film or image: {shown}"
+    assert not [s for s in written if s["role"].startswith("drivers")], "no car drives before the race day"
 
 
 def t_the_race_day_reloads_every_crew_page_before_any_other_step():

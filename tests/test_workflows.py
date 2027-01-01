@@ -239,7 +239,12 @@ def t_ci_plays_every_bundled_scenario_and_needs_them_to_pass():
     bundled = sorted(f[:-5] for f in os.listdir(folder) if f.endswith(".toml"))
     job = _job("ci.yml", "event-sim")
     played = sorted(s for line in re.findall(r"^            scenarios: (.+)$", job, re.M) for s in line.split())
-    assert played == bundled, f"each scenario runs in exactly one shard: {played} != {bundled}"
+    whole = set()
+    for name in bundled:
+        with open(os.path.join(folder, name + ".toml"), encoding="utf-8") as fh:
+            whole |= set(re.findall(r'^\[part\]\nof = "([\w.-]+)"$', fh.read(), re.M))
+    assert whole == {"full"}, f"only full is played as its parts: {whole}"
+    assert played == sorted(set(bundled) - whole), f"each scenario runs in exactly one shard: {played} != {bundled}"
     assert "--no-skips" in job, "a skipped step fails the gate"
     assert re.search(r"^    needs: \[.*\bevent-sim\b.*\bmain-tested\b.*\]", _job("ci.yml", "ci-ok"), re.M), \
         "ci-ok, the required check, waits for both"
