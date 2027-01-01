@@ -528,8 +528,9 @@ voices are Michael (default), Fenrir, Heart and George. Choose **Install Kokoro 
 runtime, hash-pinned packages and the model. **Test Kokoro** (`racecast radio smoke
 --kokoro`) measures the model load and the speed. Each synthesis uses about four CPU
 cores at below-normal priority; check OBS and your game under real load before relying
-on it during a broadcast. A long answer plays once it is complete. Intel macOS is not
-supported. The runtime contains GPL components (eSpeak NG, phonemizer), is downloaded
+on it during a broadcast. An answer starts as soon as its first sentence is ready; the
+next ones are synthesized while it plays. On a busy PC a pause between two sentences can
+follow. Intel macOS is not supported. The runtime contains GPL components (eSpeak NG, phonemizer), is downloaded
 separately and runs as its own process: see [Third-party licenses](Third-Party-Licenses).
 
 **Google Studio-Q** must be selected deliberately. It uses Google Cloud Text-to-Speech **en-US-Studio-Q**. Configure the

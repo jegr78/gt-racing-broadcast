@@ -1350,6 +1350,7 @@ class Service:
             return True
 
     def attach(self, message_id, epoch, fields):
+        """*audio* with *audio_more* is one sentence of several: the next call adds to it."""
         self.refresh(force=True)
         with self._lock:
             message = self._messages.get(message_id)
@@ -1359,7 +1360,7 @@ class Service:
                     or message['epoch'] != epoch or self.clock() >= message['_deadline']
                     or message['state'] not in eligible_states):
                 return False
-            if not isinstance(fields, dict) or set(fields)-{'explanation','audio','audio_state','ai_state','audio_error','ai_error'}:
+            if not isinstance(fields, dict) or set(fields)-{'explanation','audio','audio_more','audio_state','ai_state','audio_error','ai_error'}:
                 return False
             if 'explanation' in fields and (not isinstance(fields['explanation'],str) or len(fields['explanation'])>600):
                 return False
@@ -1389,10 +1390,12 @@ class Service:
                     return False
                 if not isinstance(fields['audio'],bytes) or len(fields['audio'])>2*1024*1024:
                     return False
-                self._audio[message_id] = fields['audio']
+                clips = self._audio.get(message_id, []) if message.get('_audio_more') else []
+                self._audio[message_id] = [*clips, fields['audio']]
                 message['audio_state'] = 'ready'
+            if 'audio_state' in fields:message['_audio_more'] = fields.get('audio_more') is True
             if answer_text is not None:self._answer_text(message,answer_text)
-            message.update({k:v for k,v in fields.items() if k!='audio' and not (live_answer and k=='explanation')})
+            message.update({k:v for k,v in fields.items() if k not in ('audio','audio_more') and not (live_answer and k=='explanation')})
             self._revision += 1
             return True
 
@@ -1444,12 +1447,15 @@ class Service:
             return self._public(pending[0]) if pending else None
 
     def audio_for(self,ticket_id):
+        """The sentences ready so far and whether they are all, or None without any."""
         self.refresh(force=True)
         with self._lock:
             if (self._closed or not self._live or not self._voice_enabled or self._ticket is None
                     or self._ticket.id!=ticket_id or self._ticket.cancelled.is_set()):
                 return None
-            return self._audio.get(self._ticket.message['id'])
+            mid = self._ticket.message['id']
+            clips = self._audio.get(mid)
+            return None if clips is None else (list(clips), not self._messages[mid].get('_audio_more'))
 
     def close(self):
         with self._lock:

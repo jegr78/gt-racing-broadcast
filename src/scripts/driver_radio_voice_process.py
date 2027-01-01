@@ -66,6 +66,14 @@ class Owned:
         """Queue one JSON line for the process; never blocks on a process that still starts."""
         self._lines.put(json.dumps(command).encode()+b'\n')
 
+    def feed(self,data):
+        """Queue raw bytes for the process; needs *commands*."""
+        self._lines.put(data)
+
+    def finish(self):
+        """Close stdin after everything queued."""
+        self._lines.put(None)
+
     def poll(self):
         rc=self.proc.poll()
         if rc is not None and self._errors is not None:self._errors.join(1)  # its last line may still be unread

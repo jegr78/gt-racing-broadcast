@@ -44,5 +44,4 @@ is unmeasured.
 
 ## Not included
 
-- Starting playback after the first sentence. A long answer plays once it is complete.
 - Intel macOS: ONNX Runtime publishes no wheel for it, so provisioning refuses.

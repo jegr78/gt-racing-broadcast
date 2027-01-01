@@ -243,6 +243,48 @@ class Speech:
         return wav()
 
 
+def t_an_answer_is_cut_at_its_sentences_only():
+    parts = providers.spoken_parts
+    assert parts('Fuel 49.6 litres. Consumption 5.17 litres per lap. Range 9.6 laps, 9.5 after reserve.') == [
+        'Fuel 49.6 litres.', 'Consumption 5.17 litres per lap.', 'Range 9.6 laps, 9.5 after reserve.'], 'no cut at a decimal point'
+    assert parts('Copy. Fuel for five laps. P3.') == ['Copy. Fuel for five laps. P3.'], 'a word or two is no part of its own'
+    assert parts('Say again.') == ['Say again.']
+
+
+def t_each_sentence_is_ready_before_the_next_is_synthesised():
+    with tempfile.TemporaryDirectory() as d:
+        f = Fixture(d)
+        f.access.update({'expected': 1, 'providers': {'speech': True, 'engine': 'kokoro', 'voice': 'am_michael'}})
+        f.poll()
+        message = f.request('fuel')
+        ticket = f.service.take_playback()
+        heard = []
+
+        class Local(Speech):
+            def synthesize(self, text, stopped, budget, **kwargs):
+                ready = f.service.audio_for(ticket.id)
+                heard.append((text, len(ready[0]) if ready else 0))
+                if len(heard) == fail_at:
+                    raise ProviderError('speech_failed')
+                return wav()
+        fail_at = None
+        parts = providers.spoken_parts(message['text'])
+        assert len(parts) > 1
+        assert providers.Enricher(f.service, kokoro=Local()).step('audio')
+        assert heard == [(part, i) for i, part in enumerate(parts)]
+        assert f.service.audio_for(ticket.id) == ([wav()] * len(parts), True)
+        f.service.finish_playback(ticket.id)
+
+        heard.clear()
+        fail_at = 2
+        f.at += 61
+        f.request('fuel')
+        ticket = f.service.take_playback()
+        providers.Enricher(f.service, kokoro=Local()).step('audio')
+        assert f.service.audio_for(ticket.id) == ([wav()], True), 'nothing more follows a failed sentence'
+        assert f.service.ticket_audio_state(ticket.id) == 'failed'
+
+
 def t_enricher_uses_the_selected_engine_and_voice_without_fallback():
     with tempfile.TemporaryDirectory() as d:
         f = Fixture(d)
@@ -252,7 +294,7 @@ def t_enricher_uses_the_selected_engine_and_voice_without_fallback():
         worker = providers.Enricher(f.service, speech=google, kokoro=local)
         first = f.request('pace')
         worker.step('audio')
-        assert local.calls == [{'voice': 'bm_george'}] and google.calls == []
+        assert local.calls == [{'voice': 'bm_george'}] * len(providers.spoken_parts(first['text'])) and google.calls == []
         message = next(m for m in f.service.history()['messages'] if m['id'] == first['id'])
         assert message['audio_state'] == 'ready', message
 
