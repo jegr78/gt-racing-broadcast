@@ -4,6 +4,7 @@ name: Preview
 # workflow_dispatch (builds a chosen ref, default main). Publishes a
 # `preview-*` pre-release with public download URLs. preview-* tags never match
 # v*, so release.yml and release-please are never triggered by a preview.
+# A preview runs no test suite, so it does not show that the tests passed: CI does.
 #
 # SECURITY: the jobs that run PR-HEAD code (meta, build) hold a read-only token
 # and keep no credentials in .git/config. Only publish and comment write, and
@@ -150,8 +151,6 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.12"
-      - name: Run test suite (full gate, preview is green-built)
-        run: python tools/run-tests.py
       - name: Install PyInstaller
         run: python -m pip install pyinstaller
       - name: Build + smoke-test the binary

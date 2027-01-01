@@ -106,7 +106,7 @@ jobs:
           done
   build:
     needs: [create-release, ci-gate]
-    timeout-minutes: 90
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -145,8 +145,6 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.12"
-      - name: Run test suite
-        run: python tools/run-tests.py
       - name: Install PyInstaller
         run: python -m pip install pyinstaller
       - name: Build + smoke-test the binary

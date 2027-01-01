@@ -3,12 +3,12 @@ name: CI
 # Test gate. Runs the stdlib test suite + build self-verify (tokenization,
 # blanked password, no secrets shipped). Two orthogonal axes, NOT a full cross
 # product: the Python-version axis (3.12/3.13) runs on ubuntu only (fast/free,
-# catches version-specific stdlib drift), while the OS axis (Windows/macOS,
-# the binary ships for all three) runs on the pinned ship version (3.12) only,
+# catches version-specific stdlib drift), while the OS axis (Windows, macOS
+# and Linux ARM64, the binary ships for all of them) runs on the pinned ship version (3.12) only,
 # catching OS-specific path/process bugs (#97). macOS runners are the slow,
-# scarce ones, so they get exactly one job, not three, and only after the merge: a
-# pull request waits for no macOS arm64 runner, and main-tested holds the release
-# PR until CI, macOS included, passed on main. The ruleset requires ci-ok,
+# scarce ones, so they get exactly one job, and only after the merge, as Linux ARM64
+# does: a pull request waits for neither, and main-tested holds the release PR until
+# CI, both included, passed on main. The preview and release builds run no test suite. The ruleset requires ci-ok,
 # not the matrix job names, so changing a combo needs no ruleset change.
 # The event-sim job plays every bundled event simulation scenario, so a broken race-day
 # flow blocks the merge like a broken unit test.
@@ -84,16 +84,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["windows-latest", "ubuntu-latest"]' || '["windows-latest", "macos-latest", "ubuntu-latest"]') }}
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["windows-latest", "ubuntu-latest"]' || '["windows-latest", "macos-latest", "ubuntu-latest", "ubuntu-24.04-arm"]') }}
         python-version: ["3.12", "3.13"]
-        # Full version sweep on ubuntu only; the slow Windows/macOS runners run
-        # just the pinned ship version (3.12). 4 jobs instead of a 6-job cross
-        # product (and one macOS job, not three). exclude (not include) keeps the
+        # Full version sweep on ubuntu x86-64 only; Windows, macOS and Linux ARM64 run
+        # just the pinned ship version (3.12). exclude (not include) keeps the
         # job names as "test (<os>, <ver>)" so the ruleset's required checks match.
         exclude:
           - os: windows-latest
             python-version: "3.13"
           - os: macos-latest
+            python-version: "3.13"
+          - os: ubuntu-24.04-arm
             python-version: "3.13"
     runs-on: ${{ matrix.os }}
     steps:

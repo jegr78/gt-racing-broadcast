@@ -277,6 +277,24 @@ def t_macos_runs_after_the_merge_not_on_a_pull_request():
         assert "macos-latest" in otherwise, f"{name}: main still runs on macOS, main-tested holds the release for it: {os_line}"
 
 
+def t_linux_arm64_is_tested_on_main_not_on_a_pull_request():
+    job = _job("ci.yml", "test")
+    os_line = next(ln for ln in job.splitlines() if ln.strip().startswith("os:"))
+    on_pr, _, otherwise = os_line.partition("github.event_name == 'pull_request' &&")[2].partition("||")
+    assert "ubuntu-24.04-arm" in otherwise, f"main tests the system of the ARM64 binary: {os_line}"
+    assert "ubuntu-24.04-arm" not in on_pr, f"a PR starts no ARM64 test: {os_line}"
+    assert re.search(r'- os: ubuntu-24\.04-arm\n\s+python-version: "3\.13"', job), "ARM64 runs the ship version only"
+    assert re.search(r"^    needs: \[.*\btest\b.*\]", _job("ci.yml", "ci-ok"), re.M), "ci-ok waits for the test jobs"
+
+
+def t_the_binary_builds_leave_the_test_suite_to_ci_and_keep_their_smoke_test():
+    for base in ("release.yml", "preview.yml"):
+        job = _job(base, "build")
+        assert "run-tests" not in job, f"{base}: CI ran the suite for this commit, the build does not repeat it"
+        assert "run: python tools/build-binary.py --version" in job and "--skip-smoke" not in job, \
+            f"{base}: the build smoke-tests its binary"
+
+
 def t_the_preview_builds_get_their_unacquired_jobs_rerun_too():
     with open(os.path.join(WF_DIR, "rerun-unacquired.yml"), encoding="utf-8") as fh:
         text = fh.read()

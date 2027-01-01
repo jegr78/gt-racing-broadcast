@@ -21,7 +21,7 @@ research-first).
 - The `ci-gate` job of `release.yml` holds the builds until `ci-ok` passed on main for
   the tagged commit, for a release commit on its parent. A tag off main or on a red
   commit leaves a draft release without files.
-- `release.yml` checks out **the tag**, runs the test suite, builds the
+- `release.yml` checks out **the tag**, builds and smoke-tests the
   PyInstaller binary per OS (`tools/build-binary.py --version <tag>`), and
   uploads **7 assets**: `racecast-windows.zip` / `racecast-macos.tar.gz` /
   `racecast-linux.tar.gz` / `racecast-linux-arm64.tar.gz` (the two Linux archives
