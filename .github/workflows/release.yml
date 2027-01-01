@@ -65,7 +65,7 @@ jobs:
     timeout-minutes: 180
     permissions:
       contents: read
-      checks: read
+      actions: read
     steps:
       - name: Refuse a ref that is not a v* tag
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
@@ -95,9 +95,9 @@ jobs:
             check=$(git rev-parse "$sha^")
           fi
           while :; do
-            state=$(gh api "repos/$REPO/commits/$check/check-runs?check_name=ci-ok&filter=latest" \
-              --jq '.check_runs | map(.conclusion // "pending") | if length == 0 then "pending" else .[0] end') || state=pending
-            echo "ci-ok on $check: $state"
+            state=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$check&event=push&branch=main" \
+              --jq '.workflow_runs | map(.conclusion // "pending") | if length == 0 then "pending" else .[0] end') || state=pending
+            echo "CI on main for $check: $state"
             case "$state" in
               success) exit 0 ;;
               pending) sleep 60 ;;
@@ -106,7 +106,7 @@ jobs:
           done
   build:
     needs: [create-release, ci-gate]
-    timeout-minutes: 90
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -145,8 +145,6 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.12"
-      - name: Run test suite
-        run: python tools/run-tests.py
       - name: Install PyInstaller
         run: python -m pip install pyinstaller
       - name: Build + smoke-test the binary

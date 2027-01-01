@@ -245,15 +245,20 @@ def t_ci_plays_every_bundled_scenario_and_needs_them_to_pass():
         "ci-ok, the required check, waits for both"
 
 
+MAIN_RUN = "&event=push&branch=main"
+
+
 def t_the_release_pr_waits_for_a_green_main():
     job = _job("ci.yml", "main-tested")
-    assert "if: needs.scope.outputs.release_only == 'true'" in job and "check_name=ci-ok" in job, job
+    assert "if: needs.scope.outputs.release_only == 'true'" in job, "it runs for the release PR only"
+    assert MAIN_RUN in job, "a pull request's green run skips macOS and ARM64, so only main's own run counts"
     assert "pull_request.base.sha" in job, "it asks for the main commit the release ships"
 
 
 def t_a_tag_is_built_only_after_ci_passed_on_main_for_its_commit():
     gate = _job("release.yml", "ci-gate")
-    assert "check_name=ci-ok" in gate and "merge-base --is-ancestor" in gate, gate
+    assert MAIN_RUN in gate, "a pull request's green run skips macOS and ARM64, so only main's own run counts"
+    assert "merge-base --is-ancestor" in gate, gate
     assert "CHANGELOG\\.md|version\\.txt|\\.release-please-manifest\\.json" in gate, "a release commit is judged by its parent"
     assert "needs: [create-release, ci-gate]" in _job("release.yml", "build"), "no build before the gate"
     assert "needs:" not in _job("release.yml", "create-release"), "the release turns into a draft at once, gate or not"
@@ -275,6 +280,24 @@ def t_macos_runs_after_the_merge_not_on_a_pull_request():
         on_pr, _, otherwise = os_line.partition("github.event_name == 'pull_request' &&")[2].partition("||")
         assert "macos-latest" not in on_pr and "windows-latest" in on_pr, f"{name}: a PR waits for no macOS runner: {os_line}"
         assert "macos-latest" in otherwise, f"{name}: main still runs on macOS, main-tested holds the release for it: {os_line}"
+
+
+def t_linux_arm64_is_tested_on_main_not_on_a_pull_request():
+    job = _job("ci.yml", "test")
+    os_line = next(ln for ln in job.splitlines() if ln.strip().startswith("os:"))
+    on_pr, _, otherwise = os_line.partition("github.event_name == 'pull_request' &&")[2].partition("||")
+    assert "ubuntu-24.04-arm" in otherwise, f"main tests the system of the ARM64 binary: {os_line}"
+    assert "ubuntu-24.04-arm" not in on_pr, f"a PR starts no ARM64 test: {os_line}"
+    assert re.search(r'- os: ubuntu-24\.04-arm\n\s+python-version: "3\.13"', job), "ARM64 runs the ship version only"
+    assert re.search(r"^    needs: \[.*\btest\b.*\]", _job("ci.yml", "ci-ok"), re.M), "ci-ok waits for the test jobs"
+
+
+def t_the_binary_builds_leave_the_test_suite_to_ci_and_keep_their_smoke_test():
+    for base in ("release.yml", "preview.yml"):
+        job = _job(base, "build")
+        assert "run-tests" not in job, f"{base}: CI ran the suite for this commit, the build does not repeat it"
+        assert "run: python tools/build-binary.py --version" in job and "--skip-smoke" not in job, \
+            f"{base}: the build smoke-tests its binary"
 
 
 def t_the_preview_builds_get_their_unacquired_jobs_rerun_too():

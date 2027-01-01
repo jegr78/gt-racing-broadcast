@@ -56,8 +56,8 @@ at build time).
 Sometimes a build must be tested *before* a real release, a single PR, or
 `main` after several PRs merged with no release yet. The **Preview** workflow
 publishes real, downloadable binaries as a GitHub **pre-release** (public
-download URLs, but never the "Latest" slot), built green (full test gate runs
-first).
+download URLs, but never the "Latest" slot). A preview only smoke-tests its
+binaries. Whether the tests passed shows in the CI run of the same commit.
 
 - **From a PR:** add the **`preview`** label to the PR. Every push to the
   labeled PR (re)builds a `preview-pr-<N>` pre-release for all three OSes, and a

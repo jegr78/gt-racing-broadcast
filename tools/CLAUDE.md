@@ -20,8 +20,8 @@ companion-pi systemd service via `companion_linux.py`; other Linux setups. WSL/D
 manual AppImage: remain manual, matching the pre-existing guidance).
 Releases: merge the standing **release-please** Release PR (or push a `v*` tag manually,
 both work). The `ci-gate` job of `.github/workflows/release.yml` holds the builds until
-`ci-ok` passed on main for the tagged commit, for a release commit on its parent; a tag
-off main or on a red commit publishes nothing and leaves a draft. `release.yml` then tests, builds, smoke-tests and uploads
+main's own CI run passed for the tagged commit (a pull request's run has no macOS and ARM64), for a release commit on its parent; a tag
+off main or on a red commit publishes nothing and leaves a draft. `release.yml` then builds, smoke-tests and uploads
 `racecast-windows.zip` / `racecast-macos.tar.gz` / `racecast-linux.tar.gz` /
 `racecast-linux-arm64.tar.gz` (each contains the `racecast` binary + `.env.example`;
 the Windows and macOS jobs also upload the driver sender as `racecast-sender-windows.exe`
@@ -41,8 +41,9 @@ and upgrade steps, e.g. for a major release) goes above the generated notes of t
 release, once; without the file the notes stay as release-please wrote them. Notes too
 long for a PR body live in `release-notes.md` on `release-please--branches--main--release-notes`;
 `release_notes_heal.py` rebuilds a missing one from the Release PR's `CHANGELOG.md` before each
-release-please run. `ci.yml` runs the suite on all
-three OSes for every PR. A PR whose diff touches only `CHANGELOG.md`, `version.txt` and
+release-please run. `ci.yml` runs the suite on
+Windows and Linux x86-64 for every PR, and on main also on macOS and Linux ARM64. Neither
+`release.yml` nor `preview.yml` runs it again. A PR whose diff touches only `CHANGELOG.md`, `version.txt` and
 `.release-please-manifest.json` (the release-please PR) skips every `ci.yml` job but
 `lint`: the `scope` job decides from the diff, never the branch name, which a fork can
 choose. CodeQL always runs.
@@ -57,9 +58,9 @@ after multiple attempts" (no runner, no step); `rerun-unacquired.yml` then rerun
 CI or Preview run through `tools/rerun-unacquired.py`, only when every failed job is of
 that kind and at most twice, so a real failure stays red (#1080). GitHub reruns a job only
 once its whole run ended, so a pull request runs no macOS job at all: the macOS test and
-package run on main, and `main-tested` holds the release PR until they passed there. Raising `timeout-minutes`
+package and the Linux ARM64 test run on main, and `main-tested` holds the release PR until they passed there. Raising `timeout-minutes`
 does not help: the test job was cancelled this way while it had no timeout at all.
-The test job stops after 40 minutes, a release build after 90, and
+The test job stops after 40 minutes, a release build after 30, and
 `tools/run-tests.py` fails a test file that runs longer than 600 seconds and names it.
 Unsigned binaries: SmartScreen/Gatekeeper show a one-time "run anyway" warning.
 
@@ -68,7 +69,8 @@ A separate **preview** channel (`.github/workflows/preview.yml`, helper
 real release: triggered by the `preview` label on a PR or by `workflow_dispatch`
 against a ref. Its tags are `preview-*` (never `v*`), so it never triggers
 `release.yml` or release-please; `preview-cleanup.yml` deletes a PR's pre-release
-on close. The jobs that run the PR's code (`meta`, `build`) hold a read-only token
+on close. It runs no test suite, so a preview built right after a merge, or from a branch
+without a PR, can be published before or without a green CI. The jobs that run the PR's code (`meta`, `build`) hold a read-only token
 and keep no credentials; `publish` runs only when every build succeeded and creates
 the tag and pre-release from the run's artifacts without checking out the PR and refuses any tag outside `preview-*`, since
 the tag name comes from PR-head code. `comment` only writes the PR comment, which also
