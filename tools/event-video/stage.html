@@ -129,6 +129,8 @@ async function setup(cfg) {
 const FRAME_SLACK = 0.1;
 /* How often a seek is repeated while the video keeps presenting another frame. */
 const MAX_SEEKS = 3;
+/* How long a finished seek waits for a new picture before it is sought again, without using up a try. */
+const PICTURE_MS = 5000;
 
 /* Resolves true once the seek to t has finished and the video presents the frame at t, false on an
    error or when it keeps presenting another frame. 'seeked' alone is not enough: under load Chrome
@@ -143,7 +145,9 @@ function seek(video, t) {
     let seeks = 0;
     let sought = false;
     let watch = null;
+    let nudge = null;
     const settle = ok => {
+      clearTimeout(nudge);
       video.cancelVideoFrameCallback(watch);
       video.removeEventListener('seeked', landed);
       video.removeEventListener('error', failed);
@@ -152,6 +156,12 @@ function seek(video, t) {
     const go = () => {
       if (seeks++ === MAX_SEEKS) return settle(false);
       sought = false;
+      video.currentTime = t;
+    };
+    /* Chrome presents nothing for a seek to where the video already stands, so it leaves and comes back. */
+    const again = () => {
+      sought = false;
+      video.currentTime = t > FRAME_SLACK ? 0 : t + 1;
       video.currentTime = t;
     };
     const presented = (now, frame) => {
@@ -163,7 +173,9 @@ function seek(video, t) {
     };
     const landed = () => {
       sought = true;
-      if (at(video.shownAt)) settle(true);
+      if (at(video.shownAt)) return settle(true);
+      clearTimeout(nudge);
+      nudge = setTimeout(again, PICTURE_MS);
     };
     const failed = () => settle(false);
     video.addEventListener('seeked', landed);

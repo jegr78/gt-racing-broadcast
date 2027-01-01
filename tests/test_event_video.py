@@ -5,6 +5,7 @@ renders only where Playwright and ffmpeg are installed; EVENT_VIDEO_REQUIRE_STAG
 their absence a failure.
 Run: python3 tests/test_event_video.py"""
 import contextlib
+import faulthandler
 import importlib.util
 import io
 import json
@@ -1335,6 +1336,20 @@ def _stage(pw, url):
     return browser, page, errors
 
 
+def _settled(page, call, arg):
+    """The result of an async stage function; names what each video waits for when it never settles."""
+    page.evaluate("([call, arg]) => { window.settled = null; window[call](arg).then(r => { window.settled = {r}; }); }",
+                  [call, arg])
+    try:
+        page.wait_for_function("() => window.settled !== null")
+    except Exception as exc:
+        videos = page.evaluate("""() => [...document.querySelectorAll('.view video')].map(v => ({
+            view: v.closest('.view').dataset.view, shownAt: v.shownAt, currentTime: v.currentTime, seeking: v.seeking,
+            readyState: v.readyState, networkState: v.networkState, error: v.error && v.error.message}))""")
+        raise AssertionError(f"{call} never settled: {videos}") from exc
+    return page.evaluate("() => window.settled.r")
+
+
 def t_the_stage_page_lays_out_a_frame_without_overlap():
     sync_playwright = _playwright()
     if sync_playwright is None or not _has_ffmpeg():
@@ -1344,9 +1359,9 @@ def t_the_stage_page_lays_out_a_frame_without_overlap():
     with _served_video() as url, sync_playwright() as pw:
         browser, page, errors = _stage(pw, url + "/stage/stage.html")
         try:
-            page.evaluate("cfg => setup(cfg)", p.stage_config(_every_recording(p, url)))
+            _settled(page, "setup", p.stage_config(_every_recording(p, url)))
             for state in states:
-                done = page.evaluate("s => setFrame(s)", state)
+                done = _settled(page, "setFrame", state)
                 assert done["ok"], done
                 boxes = page.evaluate("""() => [...document.querySelectorAll('.view')]
                     .filter(e => +getComputedStyle(e).opacity > 0)
@@ -1392,10 +1407,10 @@ def t_a_long_caption_shrinks_or_wraps_and_is_never_cut():
     with sync_playwright() as pw:
         browser, page, errors = _stage(pw, url)
         try:
-            page.evaluate("cfg => setup(cfg)", p.stage_config({}))
+            _settled(page, "setup", p.stage_config({}))
             for words in (12, 22, 34):
                 state["caption"] = " ".join(["Race Control approves the request"] * (words // 5 + 1))
-                page.evaluate("s => setFrame(s)", state)
+                _settled(page, "setFrame", state)
                 fit = page.evaluate("""() => { const t = document.querySelector('#text'),
                     c = document.querySelector('#caption').getBoundingClientRect(), r = t.getBoundingClientRect();
                     return {wide: t.scrollWidth > t.clientWidth, tall: t.scrollHeight > t.clientHeight + 1,
@@ -1420,12 +1435,12 @@ def t_the_stage_page_lays_a_card_out_inside_the_canvas_over_everything():
     with _served_video() as url, sync_playwright() as pw:
         browser, page, errors = _stage(pw, url + "/stage/stage.html")
         try:
-            page.evaluate("cfg => setup(cfg)", p.stage_config(_every_recording(p, url)))
-            done = page.evaluate("s => setFrame(s)", before)
+            _settled(page, "setup", p.stage_config(_every_recording(p, url)))
+            done = _settled(page, "setFrame", before)
             assert done["ok"] and shown, f"the stage shows views before the card: {done}"
             for i in (a, a + n // 2):
                 state = p.frame(i)
-                done = page.evaluate("s => setFrame(s)", state)
+                done = _settled(page, "setFrame", state)
                 assert done["ok"], done
                 texts = page.evaluate("""() => ['#cardTitle', '#cardSub'].map(sel => {
                     const e = document.querySelector(sel), r = e.getBoundingClientRect();
@@ -1437,7 +1452,7 @@ def t_the_stage_page_lays_a_card_out_inside_the_canvas_over_everything():
                 hit = page.evaluate("pts => pts.map(([x, y]) => document.elementFromPoint(x, y).closest('#card') !== null)",
                                     [[40, 40], [1280, 1380], [2520, 720], *shown])
                 assert all(hit), f"the card covers the whole stage, no picture behind it: {hit}"
-            page.evaluate("s => setFrame(s)", p.frame(a - 1))
+            _settled(page, "setFrame", p.frame(a - 1))
             assert page.evaluate("() => getComputedStyle(document.querySelector('#card')).display") == "none", \
                 "the card leaves with its last frame"
             assert not errors, errors
@@ -1459,15 +1474,15 @@ def t_the_stage_page_seeks_a_real_video_and_reports_a_broken_one():
     with _served_video() as url, sync_playwright() as pw:
         browser, page, errors = _stage(pw, url + "/stage/stage.html")
         try:
-            page.evaluate("cfg => setup(cfg)", p.stage_config({0: url + "/media/0.webm"}))
-            done = page.evaluate("s => setFrame(s)", state)
+            _settled(page, "setup", p.stage_config({0: url + "/media/0.webm"}))
+            done = _settled(page, "setFrame", state)
             assert done["ok"], done
             at = page.evaluate("() => document.querySelector('.view video').currentTime")
             assert abs(at - state["sources"]["director"][1]) < 0.05, f"the video stands at {at}"
             page2 = browser.new_page(viewport={"width": fp.CANVAS[0], "height": fp.CANVAS[1]})
             page2.goto(url + "/stage/stage.html")
-            page2.evaluate("cfg => setup(cfg)", p.stage_config({0: url + "/media/missing.webm"}))
-            bad = page2.evaluate("s => setFrame(s)", state)
+            _settled(page2, "setup", p.stage_config({0: url + "/media/missing.webm"}))
+            bad = _settled(page2, "setFrame", state)
             assert not bad["ok"] and any("director" in x and "media error 4" in x for x in bad["problems"]), \
                 f"the problem names the browser's media error: {bad}"
             assert not errors, errors
@@ -1500,7 +1515,7 @@ def t_a_recording_that_loads_late_still_loads():
             for route in held:
                 route.fallback()
             page.evaluate("() => window.setupDone")
-            done = page.evaluate("s => setFrame(s)", state)
+            done = _settled(page, "setFrame", state)
             assert done["ok"], f"a recording that loads after any fixed wait is a loaded recording: {done}"
         finally:
             browser.close()
@@ -1518,7 +1533,7 @@ def t_a_seek_that_lands_late_still_lands():
             page = browser.new_page(viewport={"width": fp.CANVAS[0], "height": fp.CANVAS[1]})
             page.clock.install()
             page.goto(url + "/stage/stage.html")
-            page.evaluate("cfg => setup(cfg)", p.stage_config({0: url + "/media/0.webm"}))
+            _settled(page, "setup", p.stage_config({0: url + "/media/0.webm"}))
             page.evaluate("""() => {
                 const time = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'currentTime');
                 window.heldSeeks = [];
@@ -1579,7 +1594,7 @@ def t_a_video_that_never_presents_the_seeked_frame_is_reported():
     with _served_video() as url, sync_playwright() as pw:
         browser, page, errors = _stage(pw, url + "/stage/stage.html")
         try:
-            page.evaluate("cfg => setup(cfg)", p.stage_config({0: url + "/media/0.webm"}))
+            _settled(page, "setup", p.stage_config({0: url + "/media/0.webm"}))
             page.evaluate("""() => {
                 window.pending = [];
                 window.seekedCount = 0;
@@ -1601,6 +1616,35 @@ def t_a_video_that_never_presents_the_seeked_frame_is_reported():
             browser.close()
 
 
+def t_a_seek_whose_picture_was_lost_is_sought_again():
+    sync_playwright = _playwright()
+    if sync_playwright is None or not _has_ffmpeg():
+        return
+    p = fp.Plan(_one_view_timeline(), available={0})
+    state = _at(p, 1.0)
+    with _served_video() as url, sync_playwright() as pw:
+        browser, page, errors = _stage(pw, url + "/stage/stage.html")
+        try:
+            _settled(page, "setup", p.stage_config({0: url + "/media/0.webm"}))
+            page.evaluate("""() => {
+                const request = HTMLVideoElement.prototype.requestVideoFrameCallback;
+                window.lost = 0;
+                HTMLVideoElement.prototype.requestVideoFrameCallback = function (cb) {
+                    return request.call(this, (now, frame) => {
+                        const stale = !window.lost && Math.abs(frame.mediaTime - 1) < 0.1;
+                        if (stale) window.lost++;
+                        cb(now, stale ? {mediaTime: 0} : frame);
+                    });
+                };
+            }""")
+            done = _settled(page, "setFrame", state)
+            assert page.evaluate("() => window.lost") == 1, "the first picture at the sought time is lost"
+            assert done["ok"], f"the video presents its picture again: {done}"
+            assert not errors, errors
+        finally:
+            browser.close()
+
+
 def t_a_frame_waits_until_its_video_presents_the_seeked_frame():
     sync_playwright = _playwright()
     if sync_playwright is None or not _has_ffmpeg():
@@ -1610,7 +1654,7 @@ def t_a_frame_waits_until_its_video_presents_the_seeked_frame():
     with _served_video() as url, sync_playwright() as pw:
         browser, page, errors = _stage(pw, url + "/stage/stage.html")
         try:
-            page.evaluate("cfg => setup(cfg)", p.stage_config({0: url + "/media/0.webm"}))
+            _settled(page, "setup", p.stage_config({0: url + "/media/0.webm"}))
             t = state["sources"]["director"][1]
             page.evaluate("""() => {
                 window.pending = [];
@@ -2212,9 +2256,14 @@ def t_a_timeline_without_steps_is_refused():
         raise AssertionError("an empty timeline is refused")
 
 
+HANG_S = 120    # a hung test names itself before the CI job's own limit cuts it off
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("t_") and callable(fn):
+            faulthandler.dump_traceback_later(HANG_S, exit=True)
+            print("run", name, flush=True)
             fn()
-            print("ok", name)
+            faulthandler.cancel_dump_traceback_later()
+            print("ok", name, flush=True)
     print("ALL PASS")
