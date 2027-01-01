@@ -102,7 +102,7 @@ class Supervisor:
         self._phase='disabled';self._error=None;self._retry_at=0;self._heartbeat=0;self._settle=0;self._armed=False
         self._volume=.8;self._muted=False;self._language='en';self._wake='hey_jeff';self._enabled=False
         self._control_changed=False
-        self._held=False;self._window=0;self._cue_proc=None
+        self._held=False;self._window=0;self._cue_proc=None;self._lost=None
 
     def _worker(self,body):
         executable=([sys.executable,'_radio-voice-worker'] if getattr(sys,'frozen',False) else
@@ -158,7 +158,12 @@ class Supervisor:
             self._worker_proc.close();self._worker_proc=None
 
     def _lost_capture(self,code):
-        LOG.warning('radio voice capture lost (%s), starting it again',code)
+        """Log a failure once; the same one counts again only after a working capture."""
+        if code!=self._lost:LOG.warning('radio voice capture lost (%s), starting it again',code)
+        self._lost=code;self._stop_capture()
+
+    def _end_capture(self,reason):
+        if self._worker_proc is not None:LOG.info('radio voice capture stopped: %s',reason)
         self._stop_capture()
 
     def _hold(self):
@@ -345,7 +350,8 @@ class Supervisor:
                      and self.service.settings.available and voice['enabled'])
             if signature!=self._signature:
                 old_binding=self._binding
-                self._stop_capture();self._stop_output('text_only')
+                reasons=[name for name,old,new in zip(('settings','session','radio epoch'),self._signature or signature,signature,strict=True) if old!=new]
+                self._end_capture(' and '.join(reasons)+' changed');self._stop_output('text_only')
                 with self._lock:
                     self._binding=copy.deepcopy(state['binding']);self._signature=copy.deepcopy(signature)
                     self._volume,self._muted=native['volume'],native['muted']
@@ -358,9 +364,9 @@ class Supervisor:
                 output=enabled and not self._closed and not self._paused and not self._muted
             self.service.set_audio_output(output)
             if changed:
-                self._stop_capture();self._stop_output('text_only')
+                self._end_capture('controls changed');self._stop_output('text_only')
             if self._closed or not enabled or self._paused:
-                self._stop_capture();self._stop_output('text_only')
+                self._end_capture('closed, off or paused');self._stop_output('text_only')
                 self._set('disabled' if not enabled else 'paused');return
             if self._ticket is not None:
                 self._drain_held()
@@ -450,7 +456,9 @@ class Supervisor:
                     if event.get('event') in ('heartbeat','listening','transcribing'):
                         self._heartbeat=self.clock()
                         if event['event']!='heartbeat':self._set(event['event'])
-                        if event['event']=='listening' and self._armed:self._cue()
+                        if event['event']=='listening':
+                            self._lost=None
+                            if self._armed:self._cue()
                     elif event.get('event')=='error':
                         if event.get('code')=='transcription_uncertain':
                             LOG.info('radio voice unsure, heard %r (confidence %s, %s)',event.get('heard'),
@@ -487,7 +495,7 @@ class Supervisor:
             except (OSError,ValueError):
                 self._retry_at=self.clock()+5;self._set('error','worker_failed');return
             if not self._current(signature):
-                self._stop_capture();return
+                self._end_capture('state changed during the start');return
             self._heartbeat=self.clock();self._open(native,waiting)
 
     def fail_closed(self):

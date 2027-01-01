@@ -8,6 +8,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 from unittest import mock
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src/scripts'))
@@ -429,6 +430,12 @@ def t_windows_tree_waits_for_descendants_before_releasing_handle():
     tree=object.__new__(j.WindowsTree);tree.handle=1;tree.kernel=FailedKernel()
     error(tree.close,'cleanup_failed')
     assert tree.handle is None and calls[-1]=='close'
+
+
+def t_a_failed_resume_is_reported():
+    if os.name!='nt':return
+    tree=object.__new__(j.WindowsTree);tree.handle=None
+    error(lambda:tree.resume(types.SimpleNamespace(_handle=0)),'isolation_unavailable')
 
 
 def t_persistence_failure_never_returns_a_completed_report():
