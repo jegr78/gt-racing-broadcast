@@ -396,6 +396,16 @@ def t_the_hud_values_without_the_shared_widgets_keep_updating():
     assert "if (TW" in poll, "the shared values wait for the widget script"
 
 
+def t_the_time_of_day_is_an_icon_and_hours_and_minutes_without_a_box():
+    import re
+    html = _hud()
+    own = re.search(r"#tele-clock\{([^}]*)\}", html).group(1)
+    assert "background" not in own, "the time of day stands on the game picture"
+    icon = re.search(r"#tele-clock::before\{(.*)", html, re.S).group(1).split("/* Tyre blocks")[0]
+    assert "background:currentColor" in icon and "--clock-icon:url(" in icon, "the icon follows the text colour"
+    assert "clock.textContent = d.time_of_day.slice(0, 5);" in html, "no seconds"
+
+
 def t_a_shown_negative_delta_is_green():
     poll = _hud()
     assert 'const sign = TW.deltaSign(s.delta_s);' in poll and \

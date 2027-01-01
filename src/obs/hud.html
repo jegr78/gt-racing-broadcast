@@ -126,7 +126,7 @@
 
   /* Telemetry panel, bottom-right. Each label is its own slot above its value so
      the value stays large and the label stays independently editable. */
-  #tele-pred,#tele-fuel,#tele-top,#tele-clock,#tele-avg,#tele-dist{line-height:1.05;
+  #tele-pred,#tele-fuel,#tele-top,#tele-avg,#tele-dist{line-height:1.05;
     font-family:"SF Mono","Consolas",monospace;color:#eef2f6}
   #tele-pred-lbl,#tele-fuel-lbl,#tele-top-lbl,#tele-avg-lbl,#tele-dist-lbl{font:700 11px "SF Mono","Consolas",monospace;
     letter-spacing:.16em;color:#e0b24a;text-shadow:none}
@@ -156,8 +156,13 @@
   #tele-steer svg{width:100%;height:100%;transition:transform .1s linear}
   /* Time of day (on-track clock): top-left, in the gap between GT7's lap-count
      header and its standings tower, left-aligned to the driver-name column. */
-  #tele-clock{left:80px;top:120px;font-size:26px;padding:2px 11px;border-radius:3px;
-    background:rgba(24,26,29,.66);text-shadow:0 1px 3px rgba(0,0,0,.55)}
+  #tele-clock{left:80px;top:120px;font-size:28px;line-height:1.15;font-family:"Arial",sans-serif;
+    font-variant-numeric:tabular-nums;color:#f4f6f8;text-shadow:none;
+    filter:drop-shadow(0 0 1px rgba(0,0,0,.9)) drop-shadow(0 1px 3px rgba(0,0,0,.8))}
+  /* A mask, so the clock icon takes the slot's text colour and size. */
+  #tele-clock::before{content:"";flex:none;width:1em;height:1em;margin-right:.22em;background:currentColor;
+    -webkit-mask:var(--clock-icon) center/contain no-repeat;mask:var(--clock-icon) center/contain no-repeat;
+    --clock-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 6v6l4 2.5'/%3E%3C/svg%3E")}
 
   /* Tyre blocks: a 2x2 grid with one gradient per temperature band. */
   #tele-tyres{left:1522px;top:856px;width:356px;height:94px;
@@ -518,7 +523,7 @@
         }
         const clock = document.getElementById("tele-clock");
         if (d.time_of_day) {
-          clock.style.display = ""; clock.textContent = d.time_of_day;
+          clock.style.display = ""; clock.textContent = d.time_of_day.slice(0, 5);
         } else {
           clock.style.display = "none";
         }
