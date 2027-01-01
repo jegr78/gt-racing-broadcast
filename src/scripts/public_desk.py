@@ -38,7 +38,7 @@ NESTED = {
 FAST_DASH = ("speed_mps", "gear", "rpm", "throttle", "brake", "lap_clock_s", "predicted_s", "delta_s", "delta_trend")
 FAST_INSTRUMENTS = ("position", "steer_rad")
 DASH_REFERENCE = ("predicted_s", "best_s", "delta_s", "delta_trend", "ref_id", "ref_s")
-FUEL = ("level", "per_lap", "laps_left", "time_left_s")
+FUEL = ("level", "per_lap", "laps_left", "time_left_s", "projected")
 SESSION = ("id", "car_id", "car", "track_id", "track", "laps")
 PAIR = ("compatible", "provisional", "warnings", "delta", "lap_delta_s", "mini_sectors",
         "definition_compatible")

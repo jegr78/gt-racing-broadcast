@@ -92,7 +92,7 @@ def t_lap_text_uses_the_newest_confirmed_lap():
 
 def t_pace_answer_gives_lap_times_as_minutes_seconds_millis():
     answer=review(snapshot((83.467,83.25)))['answers']['pace']
-    assert 'Last eligible comparable lap 1:23.250.' in answer and 'Best eligible comparable lap 1:23.250.' in answer,answer
+    assert answer.startswith('Last clean lap 1:23.250. ') and 'eligible' not in answer and 'comparable' not in answer,answer
     assert radio._lap_clock(59.9996)=='1:00.000.' and radio._lap_clock(58.1234)=='58.123 seconds.'
 
 
@@ -311,6 +311,46 @@ def t_bad_or_stale_measurements_are_explicitly_unavailable():
     assert review({})['pace']['state']=='insufficient'
 
 
+def _after_stop(first, second=None, **service):
+    """Six laps, a stop in lap 7, the out lap 8 and one or two flying laps."""
+    snap=snapshot((90,90,90,90,90,90,110,100,first,*([second] if second else [])))
+    snap['laps'][6].update(analysis_role='pit',comparison_eligible=False)
+    snap['laps'][7]['after_service']=True
+    return snap,dict(service=dict(lap_id='L7',confirmed_at=1,**service))
+
+
+def t_the_first_flying_lap_after_a_stop_is_weighed_against_the_stint_before():
+    def say(*laps,**service):return review(*_after_stop(*laps,**service))['answers']['pace']
+    assert say(91.4)=='Last clean lap 1:31.400. That is 1.4 seconds slower than your laps before the stop.'
+    assert say(90.1)=='Last clean lap 1:30.100. That is about as fast as your laps before the stop.'
+    assert say(88,88.4)=='Last clean lap 1:28.400, best 1:28.000. Your first 2 laps are 1.8 seconds faster than your laps before the stop.'
+    other=say(91.4,compound='RH',fitted=['RM','RH'])
+    assert other=='Last clean lap 1:31.400. No pace trend yet.','another compound compares with nothing before'
+    result=review(*_after_stop(95,95))
+    assert result['pace']['state']=='insufficient' and not result['tyres']['concern'],'an early trend is an answer, never an alert'
+
+
+def t_the_second_lap_and_a_relay_restart_already_give_a_trend():
+    assert review(snapshot((90,91.5)))['answers']['pace'].endswith('That is 1.5 seconds slower than the lap before.')
+    assert review(snapshot((90,)))['answers']['pace']=='Last clean lap 1:30.000. No pace trend yet.'
+    snap=snapshot((90,));snap['dash']['fuel']['resumed_s']=[88,88.2,88.1]
+    assert review(snap)['answers']['pace'].endswith('That is 1.9 seconds slower than your laps before.')
+
+
+def t_a_projected_fuel_use_is_named_as_such():
+    snap=snapshot(());snap['dash']['fuel']=dict(per_lap=3.0,laps=0,projected=True)
+    result=review(snap)
+    assert result['fuel']['state']=='provisional' and result['fuel']['usable_laps']==5
+    assert 'about 3.0 litres per lap, projected from the lap so far' in result['answers']['fuel'] and 'provisional' in result['answers']['fuel']
+    assert result['quick_answers']['consumption']=='About 3.0 litres per lap, projected from the lap so far.'
+    assert 'for about 5.0 laps' in result['quick_answers']['fuel_finish'] and 'fuel for about 5.0 laps' in result['answers']['status']
+    assert 'about' not in review(snapshot())['answers']['status']
+    snap['instruments']['fuel_l']=3.5;low=review(snap)
+    assert low['fuel']['box'] is None and low['fuel']['severity']=='normal','a projection never calls the car in'
+    assert 'for about 1.2 laps' in low['quick_answers']['fuel_finish'],low['quick_answers']['fuel_finish']
+    snap['dash']['fuel'].update(laps=1,projected=False);assert review(snap)['fuel']['box']=='this'
+
+
 def t_a_service_restarts_pace_but_fuel_per_lap_keeps_every_lap():
     snap=snapshot();snap['current']['after_service']=True
     result=review(snap)
@@ -487,8 +527,7 @@ def t_preset_text_contains_required_measurements_and_status_stays_brief():
     snap['current']['tyre_age_laps']=3
     result=radio.assess(snap)
     assert 'Consumption ' in result['answers']['fuel'] and 'litres per lap' in result['answers']['fuel']
-    assert 'Last eligible comparable lap' in result['answers']['pace']
-    assert 'Best eligible comparable lap' in result['answers']['pace']
+    assert 'Last clean lap' in result['answers']['pace']
     assert '3 completed laps' in result['answers']['tyres']
     assert len(result['answers']['status'].split())<=55
 

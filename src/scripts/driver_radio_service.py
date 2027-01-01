@@ -279,7 +279,7 @@ class Service:
             text = (('Urgent fuel. ' if severity == 'urgent' else '')
                     + f"Fuel for {fuel['usable_laps']:.1f} laps, {assessment.BOX_CALLS[fuel['box']]}.")
         elif kind == 'pace':
-            text = f"Recent comparable pace is {result['pace']['delta_s']:.1f} seconds slower."
+            text = f"Your pace has dropped by {result['pace']['delta_s']:.1f} seconds a lap."
         source = source or ('coach' if kind == 'coach' else 'engineer')
         message = dict(id=mid, version=1, epoch=self._epoch, binding=self._binding,
                        source=source, kind=kind, preset=preset, severity=severity, text=text,

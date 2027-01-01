@@ -136,6 +136,73 @@ def t_fuel_per_lap_counts_every_driven_lap():
     assert fuel["time_left_s"] == fuel["laps_left"] * sim.snap()["avg_s"], "time left = laps left x clean average"
 
 
+def t_the_first_lap_projects_its_fuel_use():
+    sim = _Sim(fuel=60.0)
+    sim.eng.lap_length_m = 4500.0
+    sim.run(20.0, fuel_per_s=3.0 / 90)
+    assert sim.eng.fuel()["per_lap"] is None, "a fifth of a lap says nothing yet"
+    sim.run(15.0, fuel_per_s=3.0 / 90)
+    fuel = sim.eng.fuel()
+    assert abs(fuel["per_lap"] - 3.0) < 0.05 and fuel["projected"] and fuel["laps"] == 0, fuel
+    assert fuel["laps_left"] == fuel["level"] / fuel["per_lap"]
+    sim.line(60.0)
+    sim.run(1.0, fuel_per_s=3.0 / 90)
+    assert abs(sim.eng.fuel()["per_lap"] - 3.0) < 0.05, "the joined lap still counts once the next one runs"
+    sim.run(89.0, fuel_per_s=3.6 / 90)
+    sim.line(90.0)
+    sim.run(4.0, fuel_per_s=3.0 / 90)
+    fuel = sim.eng.fuel()
+    assert not fuel["projected"] and fuel["laps"] == 1 and abs(fuel["per_lap"] - 3.6) < 0.05, "a measured lap replaces the projection"
+
+
+def t_without_a_track_length_nothing_is_projected():
+    sim = _Sim()
+    sim.run(80.0, fuel_per_s=3.0 / 90)
+    fuel = sim.eng.fuel()
+    assert fuel["per_lap"] is None and fuel["projected"] is False, fuel
+
+
+def _measured():
+    sim = _Sim()
+    _three_clean(sim)
+    sim.run(4.0, best_ms=90000)
+    return sim.eng.measured()
+
+
+def t_laps_from_before_a_restart_count_on():
+    doc = _measured()
+    assert doc["lap"] == 5 and len(doc["burns"]) == 3 and doc["laps_s"] == [90.0] * 3, doc
+    sim = _Sim(lap=6)
+    assert sim.eng.resumes(doc) is None, "no packet yet"
+    sim.run(1.0, best_ms=90000)
+    assert sim.eng.resumes(doc) is True
+    sim.eng.resume(doc)
+    snap = sim.snap()
+    assert snap["fuel"]["laps"] == 3 and abs(snap["fuel"]["per_lap"] - 3.0) < 0.01 and not snap["fuel"]["projected"]
+    assert snap["avg_s"] == 90.0 and sim.eng.resumed_s == [90.0] * 3
+    sim.lap_of(90.0, litres=5.0)
+    sim.run(4.0)
+    sim.lap_of(88.0, litres=5.0)
+    sim.run(4.0)
+    snap = sim.snap()
+    assert snap["fuel"]["laps"] == 4 and abs(snap["fuel"]["per_lap"] - 3.5) < 0.01, snap["fuel"]
+    assert snap["optimal_s"] <= 88.1, "the kept laps have no sectors and never hide a faster lap"
+
+
+def t_another_session_takes_no_laps_from_before_a_restart():
+    doc = _measured()
+    for what, lap, fields, want in (
+            ("another car", 6, dict(car_id=2, best_ms=90000), False),
+            ("an earlier lap", 2, dict(best_ms=90000), False),
+            ("a slower best lap", 6, dict(best_ms=95000), False),
+            ("no best lap shown", 6, dict(best_ms=-1), None),
+            ("the menu", 6, dict(flags=0, best_ms=90000), None),
+            ("a faster best lap", 6, dict(best_ms=89000), True)):
+        sim = _Sim(lap=lap)
+        sim.packet(speed=50.0, **fields)
+        assert sim.eng.resumes(doc) is want, (what, sim.eng.resumes(doc))
+
+
 def t_the_roll_from_the_grid_to_the_line_is_no_lap():
     # GT7 may show lap -1 while the race loads, so lap 0 starts with a counter step.
     sim = _Sim(fuel=100.0, lap=-1)

@@ -11,11 +11,13 @@ import json
 import logging
 import math
 import os
+import statistics
 import struct
 import threading
 import time
 from collections import namedtuple
 
+import atomic_replace
 import pit_stops
 
 # The relay's telemetry logger: one line per finished lap says whether it became
@@ -817,6 +819,11 @@ def format_snapshot(snap, units):
     }
 
 
+LAPS_KEPT_S = 24 * 3600   # a race can be paused for hours
+LAPS_KEPT = 2000
+LAPS_SLACK_S = 600     # game pauses while the relay was down
+
+
 def dash_packet(dash, pkt):
     """`pkt` as the shared dashboard engine's Packet; fields a GT7Packet lacks stay unset."""
     return dash.Packet(
@@ -836,10 +843,15 @@ class TelemetryStore:
 
     def __init__(self, units="metric", thresholds=(70, 85, 95), view_path=None,
                  cars=None, recorder=None, tracks=None, engineer=None,
-                 clock=time.monotonic, packets=None, dash=None):
+                 clock=time.monotonic, packets=None, dash=None, laps_path=None, wall=time.time):
         self._eng = TelemetryEngine()
+        self._laps_path, self._wall = laps_path, wall
+        self._laps_failed = False
+        self._length_of = (None, None)
         self._dash_mod = dash          # gt7_dash_engine: the HUD's shared values, or None
         self._dash = dash.DashEngine() if dash is not None else None
+        self._resume = self._load_laps()   # measured before a restart, until the session is known
+        self._saved = (0, 0)
         self._track_pick = None        # the event's picked layout, kept across analysis resets
         self._replaying = False
         self._clock = clock
@@ -868,21 +880,107 @@ class TelemetryStore:
             self._reset_dash()
             self._replaying = bool((metadata or {}).get("active"))
             self._eng.set_track_pick(None if self._replaying else self._track_pick)
+            self._resume, self._saved = None if self._replaying else self._load_laps(), (0, 0)
         if self.engineer is not None:
             self.engineer.reset(metadata)
+
+    def _load_laps(self):
+        """The laps measured before a relay restart (`_save_laps`), or None."""
+        if self._laps_path is None or self._dash is None:
+            return None
+        try:
+            with open(self._laps_path, encoding="utf-8") as fh:
+                doc = json.load(fh)
+        except (OSError, ValueError, RecursionError):
+            return None
+        def positive(v):
+            return type(v) in (int, float) and math.isfinite(v) and v > 0
+        if (not isinstance(doc, dict) or not all(type(doc.get(k)) is int for k in ("car_id", "lap", "best_ms"))
+                or not isinstance(doc.get("track_id"), str) or not positive(doc.get("at"))
+                or not 0 <= self._wall() - doc["at"] <= LAPS_KEPT_S
+                or not all(isinstance(doc.get(k), list) and len(doc[k]) <= LAPS_KEPT
+                           and all(map(positive, doc[k])) for k in ("burns", "laps_s"))):
+            return None
+        return doc
+
+    def _fits_clock(self, doc):
+        """Whether the lap counter moved as far as the time since `doc` allows: another session
+        on the same track rarely does. A counter that stood still was a paused race."""
+        laps = self._eng._last.lap - doc["lap"]
+        if laps <= 1:
+            return True
+        lap_s = statistics.median(doc["laps_s"]) if doc["laps_s"] else max(0, doc["best_ms"]) / 1000.0
+        return (laps - 1) * lap_s * 0.9 <= self._wall() - doc["at"] <= (laps + 1) * lap_s * 1.5 + LAPS_SLACK_S
+
+    def _resume_laps(self):
+        """Go on with the laps from before a restart once car, track and lap counter match."""
+        doc, track = self._resume, self._eng.track
+        known = self._dash.resumes(doc)
+        if known is None or known and not (track and "id" in track):
+            return
+        self._resume = None
+        if known and track["id"] == doc["track_id"] and self._fits_clock(doc):
+            self._dash.resume(doc)
+            LOG.info("GT7 laps from before the restart kept: %d with fuel use", len(doc["burns"]))
+
+    def _changed_laps(self):
+        """The document to save when a lap was measured since the last call, else None.
+        An empty one stands for a new session."""
+        dash, track = self._dash, self._eng.track
+        now = dash.lap_counts()
+        if self._laps_path is None or self._replaying or now == self._saved:
+            return None
+        if now != (0, 0) and not (track and "id" in track):
+            return None
+        self._saved = now
+        if now == (0, 0):
+            return {}
+        doc = dict(dash.measured(), track_id=track["id"], at=self._wall())
+        doc.update({k: doc[k][-LAPS_KEPT:] for k in ("burns", "laps_s")})
+        return doc
+
+    def _save_laps(self, doc):
+        try:
+            if not doc:
+                if os.path.exists(self._laps_path):
+                    os.remove(self._laps_path)
+                return
+            tmp = self._laps_path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as fh:
+                json.dump(doc, fh)
+            atomic_replace.replace(tmp, self._laps_path)
+        except OSError as exc:
+            if not self._laps_failed:
+                LOG.warning("GT7 laps not kept for a relay restart: %s", type(exc).__name__)
+            self._laps_failed = True
+
+    def _lap_length(self):
+        track_id = (self._eng.track or {}).get("id")
+        if track_id != self._length_of[0]:
+            self._length_of = (track_id, self._eng.track_db.line_length(track_id)
+                               if track_id is not None and self._eng.track_db is not None else None)
+        return self._length_of[1]
 
     def _reset_dash(self):
         if self._dash_mod is not None:
             self._dash = self._dash_mod.DashEngine()
 
     def update(self, pkt, now):
+        laps = None
         with self._lock:
             session = self._eng.session
             self._eng.update(pkt, now)
             if self._dash is not None:
                 if self._eng.session != session:
                     self._reset_dash()
+                    self._resume = None
+                self._dash.lap_length_m = self._lap_length()
                 self._dash.update(dash_packet(self._dash_mod, self._eng._last), now)
+                if self._resume is not None:
+                    self._resume_laps()
+                laps = self._changed_laps()
+        if laps is not None:
+            self._save_laps(laps)
         if self.engineer is not None:
             try:
                 self.engineer.put(pkt, now)
@@ -962,9 +1060,12 @@ class TelemetryStore:
         return self._shape_dash(dash)
 
     def fuel(self):
-        """The shared engine's fuel values (gt7_dash_engine.DashEngine.fuel), or None."""
+        """The shared engine's fuel values (gt7_dash_engine.DashEngine.fuel) with the last clean
+        lap times from before a relay restart (`resumed_s`), or None."""
         with self._lock:
-            return self._dash.fuel() if self._dash is not None and self._dash.ready() else None
+            if self._dash is None or not self._dash.ready():
+                return None
+            return dict(self._dash.fuel(), resumed_s=list(self._dash.resumed_s))
 
     def _shape_dash(self, dash):
         """Without the trace, which has its own route, and with the league's tyre bands."""
