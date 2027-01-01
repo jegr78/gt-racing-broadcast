@@ -250,7 +250,8 @@ MAIN_RUN = "&event=push&branch=main"
 
 def t_the_release_pr_waits_for_a_green_main():
     job = _job("ci.yml", "main-tested")
-    assert "if: needs.scope.outputs.release_only == 'true'" in job and MAIN_RUN in job, job
+    assert "if: needs.scope.outputs.release_only == 'true'" in job, "it runs for the release PR only"
+    assert MAIN_RUN in job, "a pull request's green run skips macOS and ARM64, so only main's own run counts"
     assert "pull_request.base.sha" in job, "it asks for the main commit the release ships"
 
 

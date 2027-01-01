@@ -3,13 +3,14 @@ name: CI
 # Test gate. Runs the stdlib test suite + build self-verify (tokenization,
 # blanked password, no secrets shipped). Two orthogonal axes, NOT a full cross
 # product: the Python-version axis (3.12/3.13) runs on ubuntu only (fast/free,
-# catches version-specific stdlib drift), while the OS axis (Windows, macOS
-# and Linux ARM64, the binary ships for all of them) runs on the pinned ship version (3.12) only,
-# catching OS-specific path/process bugs (#97). macOS runners are the slow,
-# scarce ones, so they get exactly one job, and only after the merge, as Linux ARM64
-# does: a pull request waits for neither, and main-tested holds the release PR until
-# CI, both included, passed on main. The preview and release builds run no test suite. The ruleset requires ci-ok,
-# not the matrix job names, so changing a combo needs no ruleset change.
+# catches version-specific stdlib drift), while the OS axis (Windows, macOS and
+# Linux ARM64, the binary ships for all of them) runs on the pinned ship version
+# (3.12) only, catching OS-specific path/process bugs (#97). macOS runners are the
+# slow, scarce ones, so they get exactly one job, and only after the merge, as Linux
+# ARM64 does: a pull request waits for neither, and main-tested holds the release PR
+# until CI, both included, passed on main. The preview and release builds run no test
+# suite. The ruleset requires ci-ok, not the matrix job names, so changing a combo
+# needs no ruleset change.
 # The event-sim job plays every bundled event simulation scenario, so a broken race-day
 # flow blocks the merge like a broken unit test.
 # A PR whose diff touches only CHANGELOG.md, version.txt and the manifest (the
