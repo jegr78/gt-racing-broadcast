@@ -39,6 +39,17 @@ def t_commands_reach_the_running_worker_without_blocking_the_sender():
     assert child.closed and child.proc.poll() is not None
 
 
+def t_fed_bytes_arrive_in_order_and_finish_ends_the_input():
+    script='import sys,json;print(json.dumps({"got":sys.stdin.buffer.read().decode()}),flush=True)'
+    child=p.Owned([sys.executable,'-c',script],b'one ',config.execution_env(),events=True,commands=True)
+    try:
+        child.feed(b'two ');child.feed(b'three');child.finish()
+        deadline=time.monotonic()+10;events=[]
+        while time.monotonic()<deadline and not events:events+=child.read();time.sleep(.01)
+        assert events==[{'got':'one two three'}],events
+    finally:child.close()
+
+
 def t_an_error_line_fails_a_process_that_still_exits_cleanly():
     # ffplay exits with 0 when it cannot open its output device.
     for line,expected in (('No more combinations to try, audio open failed',1),('harmless',0)):

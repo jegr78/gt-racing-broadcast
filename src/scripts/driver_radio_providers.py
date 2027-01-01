@@ -36,6 +36,19 @@ LOCAL_SPEECH_BUDGET = 20.0
 ACK_TEXT = 'Copy, checking.'
 
 
+# A shorter part is spoken with its neighbour: it ends before the next one is ready.
+SPOKEN_PART_MIN = 12
+
+
+def spoken_parts(text):
+    """*text* cut at its sentence ends, for speech that starts with the first one."""
+    parts=[]
+    for sentence in re.split(r'(?<=[.!?])\s+',text.strip()):
+        if parts and min(len(parts[-1]),len(sentence))<SPOKEN_PART_MIN:parts[-1]+=' '+sentence
+        else:parts.append(sentence)
+    return parts
+
+
 def validate_wav(audio):
     if not isinstance(audio,bytes) or len(audio)>AUDIO_MAX:
         raise ProviderError('response_too_large')
@@ -336,6 +349,19 @@ class Enricher:
         settings=self.service.settings.read()['providers']
         if settings['speech'] and settings['engine']=='kokoro':self.kokoro.prepare()
 
+    def _by_sentence(self,message,stopped,budget,voice):
+        """Attach each sentence as soon as it is ready and return the last one,
+        or None once the message takes no more audio."""
+        deadline=self.clock()+budget;size=0
+        *parts,last=spoken_parts(message['text'])
+        for part in parts:
+            audio=self.kokoro.synthesize(part,stopped,deadline-self.clock(),voice=voice)
+            size+=len(audio)
+            if size>AUDIO_MAX:raise ProviderError('response_too_large')
+            if stopped.is_set() or not self.service.attach(message['id'],message['epoch'],
+                    {'audio':audio,'audio_more':True,'audio_state':'ready','audio_error':None}):return None
+        return self.kokoro.synthesize(last,stopped,deadline-self.clock(),voice=voice)
+
     def step(self,kind):
         if kind=='audio':self._warm_kokoro()
         with self._step_locks[kind]:
@@ -358,7 +384,8 @@ class Enricher:
                     # No fallback between engines: answer text never reaches a cloud unasked.
                     if local:
                         if self.kokoro is None:raise ProviderError('unconfigured')
-                        audio=self.kokoro.synthesize(message['text'],stopped,budget,voice=config['voice'])
+                        audio=self._by_sentence(message,stopped,budget,config['voice'])
+                        if audio is None:return False
                     else:
                         audio=self.speech.synthesize(message['text'],stopped,budget)
                     fields={'audio':audio,state_key:'ready',error_key:None}

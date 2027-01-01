@@ -21,8 +21,10 @@ class Worker:
 
 
 class Player:
-    def __init__(self):self.closed=False;self.done=False
+    def __init__(self):self.closed=False;self.done=False;self.fed=[];self.finished=False
     def poll(self):return 0 if self.done else None
+    def feed(self,data):self.fed.append(data)
+    def finish(self):self.finished=True
     def close(self):self.closed=True
 
 
@@ -31,8 +33,8 @@ class Harness:
         self.f=Fixture(d);self.f.poll();self.workers=[];self.players=[];self.args=[]
         def worker(config):
             self.args.append(config);w=Worker();self.workers.append(w);return w
-        def player(audio,volume):
-            self.args.append(volume);p=Player();self.players.append(p);return p
+        def player(audio,volume,more=False):
+            self.args.append(volume);p=Player();p.audio,p.more=audio,more;self.players.append(p);return p
         self.n=native.Supervisor(self.f.service,Path(d)/'machine',microphone=lambda:'Machine Mic',
                                  worker=worker,player=player,clock=lambda:self.f.at,ready=lambda:True)
     def control(self,**fields):
@@ -66,6 +68,61 @@ def t_playback_waits_for_slow_speech_while_the_text_is_held():
         assert h.f.service.attach(first['id'],first['epoch'],{'audio':b'wav','audio_state':'ready'})
         h.n.step();assert len(h.players)==1,'the speech never reached the player'
         h.n.close()
+
+
+def _speaking(h,more):
+    """A message whose first sentence plays; *more* says the rest is still synthesised."""
+    h.n.step();message=h.f.request('pace')
+    assert h.f.service.attach(message['id'],message['epoch'],{'audio':_wav(),'audio_state':'ready','audio_more':more})
+    h.n.step()
+    return message
+
+
+def t_the_first_sentence_plays_while_the_rest_is_synthesised():
+    with tempfile.TemporaryDirectory() as d:
+        h=Harness(d);message=_speaking(h,True);player=h.players[0]
+        assert player.more and player.audio==native.with_signal(_wav()),'the radio signal comes once, in front'
+        h.n.step();assert player.fed==[] and not player.finished,'an answer with more to come keeps its player open'
+        for more in (True,False):
+            assert h.f.service.attach(message['id'],message['epoch'],{'audio':_wav(),'audio_state':'ready','audio_more':more})
+        h.n.step();h.n.step()
+        assert player.fed==[native.pause(24000)+native.pcm(_wav())[1]]*2 and player.finished,'each sentence once, then the end'
+        player.done=True;h.n.step()
+        assert len(h.players)==1 and h.f.service.history()['messages'][-1]['state']=='spoken'
+        h.n.close()
+
+
+def t_sentences_ready_before_playback_join_into_one_sound():
+    with tempfile.TemporaryDirectory() as d:
+        h=Harness(d);h.n.step();message=h.f.request('pace')
+        for more in (True,False):
+            assert h.f.service.attach(message['id'],message['epoch'],{'audio':_wav(),'audio_state':'ready','audio_more':more})
+        h.n.step();player=h.players[0];samples=native.pcm(_wav())[1]
+        assert not player.more and native.pcm(player.audio)[1].endswith(samples+native.pause(24000)+samples)
+        h.n.close()
+
+
+def t_an_answer_that_loses_its_rest_ends_and_is_not_reported_as_spoken():
+    with tempfile.TemporaryDirectory() as d:
+        h=Harness(d);message=_speaking(h,True);player=h.players[0]
+        assert h.f.service.attach(message['id'],message['epoch'],{'audio_state':'failed','audio_error':'speech_failed'})
+        h.n.step();assert player.finished and not player.closed,'the started sentence is spoken to its end'
+        player.done=True;h.n.step()
+        assert h.f.service.history()['messages'][-1]['state']=='failed' and h.n.status()['error'] is None
+        h.n.close()
+
+
+def t_mute_stops_an_answer_between_two_sentences():
+    with tempfile.TemporaryDirectory() as d:
+        h=Harness(d);message=_speaking(h,True);h.control(muted=True);h.n.step()
+        assert h.players[0].closed
+        assert not h.f.service.attach(message['id'],message['epoch'],{'audio':_wav(),'audio_state':'ready','audio_more':False})
+        h.n.close()
+
+
+def t_an_open_ended_wav_keeps_its_sound_and_leaves_the_length_open():
+    audio=native.open_ended(_wav())
+    assert audio[:4]==b'RIFF' and audio[40:44]==b'\xff'*4 and audio[44:]==native.pcm(_wav())[1]
 
 
 def t_enabled_startup_pause_resume_and_device_override_do_not_depend_on_views():
@@ -162,7 +219,7 @@ def t_only_engineer_messages_get_the_radio_signal():
         h=Harness(d);played=[]
         h.n.player_factory=lambda audio,volume:played.append(audio) or Player()
         for source in ('engineer','coach'):
-            h.n._ticket=types.SimpleNamespace(message={'source':source});h.n._play(_wav())
+            h.n._ticket=types.SimpleNamespace(message={'source':source});h.n._play([_wav()],True)
         h.n._ticket=None
         assert played==[native.with_signal(_wav()),_wav()]
         h.n.close()

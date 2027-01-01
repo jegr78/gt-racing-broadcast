@@ -34,6 +34,8 @@ INTERVIEW_LISTEN_S=5
 SIGNAL=(('noise',.05,.2),('pause',.08,0))
 LISTEN_SIGNAL=(('noise',.035,.2),('beep',.05,.07),('pause',.09,0))
 SIGNAL_BEEP_HZ=1250
+# Silence between two sentences, on top of the little each one ends with.
+SENTENCE_PAUSE_S=.25
 SIGNAL_NOISE_BAND_HZ=(318,2283)
 
 
@@ -74,6 +76,36 @@ def cue(rate=24000):
     return out.getvalue()
 
 
+def pcm(audio):
+    """Sample rate and samples of a mono 16-bit WAV."""
+    try:
+        with wave.open(io.BytesIO(audio),'rb') as stream:
+            if stream.getnchannels()!=1 or stream.getsampwidth()!=2:raise ValueError('unsupported_audio')
+            return stream.getframerate(),stream.readframes(stream.getnframes())
+    except (wave.Error,EOFError) as exc:raise ValueError('unsupported_audio') from exc
+
+
+def pause(rate):
+    return bytes(2*round(rate*SENTENCE_PAUSE_S))
+
+
+def joined(clips):
+    """The sentences *clips* as one WAV. A single one unchanged."""
+    if len(clips)==1:return clips[0]
+    rate=pcm(clips[0])[0];out=io.BytesIO()
+    with wave.open(out,'wb') as stream:
+        stream.setnchannels(1);stream.setsampwidth(2);stream.setframerate(rate)
+        stream.writeframes(pause(rate).join(pcm(clip)[1] for clip in clips))
+    return out.getvalue()
+
+
+def open_ended(audio):
+    """*audio* as a WAV of unknown length, to be continued with bare samples."""
+    rate,samples=pcm(audio)
+    return struct.pack('<4sI4s4sIHHIIHH4sI',b'RIFF',0xffffffff,b'WAVE',b'fmt ',16,1,1,rate,2*rate,2,16,
+                       b'data',0xffffffff)+samples
+
+
 def with_signal(audio):
     """*audio* (mono 16-bit WAV) with the radio signal in front. Anything else unchanged."""
     try:
@@ -102,24 +134,37 @@ class Supervisor:
         self._phase='disabled';self._error=None;self._retry_at=0;self._heartbeat=0;self._settle=0;self._armed=False
         self._volume=.8;self._muted=False;self._language='en';self._wake='hey_jeff';self._enabled=False
         self._control_changed=False
-        self._held=False;self._window=0;self._cue_proc=None;self._lost=None
+        self._fed=None;self._held=False;self._window=0;self._cue_proc=None;self._lost=None
 
     def _worker(self,body):
         executable=([sys.executable,'_radio-voice-worker'] if getattr(sys,'frozen',False) else
                     [sys.executable,str(Path(__file__).with_name('driver_radio_voice_worker.py'))])
         return Owned(executable,json.dumps(body).encode()+b'\n',config.execution_env(),events=True,commands=True)
 
-    def _player(self,audio,volume):
+    def _player(self,audio,volume,more=False):
+        """*more* keeps the player open for feed() until finish()."""
         exe=shutil.which('ffplay')
         if not exe:raise ValueError('player_unavailable')
+        # Without these limits ffplay reads far ahead and stays silent until the rest arrives.
+        early=['-f','wav','-analyzeduration','1','-probesize','32'] if more else []
         return Owned([exe,'-nodisp','-autoexit','-loglevel','error','-volume',str(round(volume*100)),
-                      '-i','pipe:0'],audio,player_env(config.execution_env(),os.environ.get('RACECAST_RADIO_OUTPUT')),
-                     error_line=b'audio open failed')
+                      *early,'-i','pipe:0'],open_ended(audio) if more else audio,player_env(config.execution_env(),os.environ.get('RACECAST_RADIO_OUTPUT')),
+                     commands=more,error_line=b'audio open failed')
 
-    def _play(self,audio):
+    def _play(self,clips,complete):
+        audio=joined(clips)
         if self._ticket.message['source']=='engineer':
             audio=with_signal(audio)
-        return self.player_factory(audio,self._volume)
+        self._fed=None if complete else len(clips)
+        return self.player_factory(audio,self._volume) if complete else self.player_factory(audio,self._volume,more=True)
+
+    def _feed(self,clips,complete):
+        """Pass the sentences finished since the last call to the running player."""
+        if self._fed is None:return
+        for clip in clips[self._fed:]:
+            rate,samples=pcm(clip);self._player_proc.feed(pause(rate)+samples)
+        self._fed=len(clips)
+        if complete:self._player_proc.finish();self._fed=None
 
     def _set(self,phase,error=None):
         with self._lock:
@@ -377,16 +422,18 @@ class Supervisor:
                 if self._player_proc is not None:
                     rc=self._player_proc.poll()
                     if rc is not None:
-                        self._stop_output('spoken' if rc==0 else 'failed')
+                        cut=self._radio_read(lambda:self.service.ticket_audio_state(self._ticket.id))=='failed'
+                        self._stop_output('failed' if rc or cut else 'spoken')
                         if rc:
                             LOG.warning('radio voice playback failed on output device %r (RACECAST_RADIO_OUTPUT)',
                                         os.environ.get('RACECAST_RADIO_OUTPUT') or 'default')
                             self._set('error','playback_failed')
+                    elif audio is not None:self._feed(*audio)
                     return
                 if audio is not None:
                     if not self._current(signature,output=True):return
                     try:
-                        self._player_proc=self._play(audio)
+                        self._player_proc=self._play(*audio)
                         self.service.playback_started(self._ticket.id)
                     except (OSError,ValueError):
                         self._stop_output('failed');self._set('error','playback_unavailable')
@@ -410,7 +457,7 @@ class Supervisor:
                         if audio is not None:
                             if not self._current(signature,output=True):self._stop_output('text_only');return
                             try:
-                                self._player_proc=self._play(audio)
+                                self._player_proc=self._play(*audio)
                                 self.service.playback_started(self._ticket.id)
                             except (OSError,ValueError):self._stop_output('failed');self._set('error','playback_unavailable')
                             else:self._prearm(voice,native,signature)
