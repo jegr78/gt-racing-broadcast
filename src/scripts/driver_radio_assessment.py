@@ -591,7 +591,8 @@ def assess(snapshot, session=None, limits=None, dismissed_stops=(), start_span_s
     left = _lap_left(snapshot, rows)
     race_left_s = _time_left(snapshot, race_setup, race_left_s) if live else None
     finish = _finish(snapshot, race_setup, left, consumption, usable, rows, race_left_s)
-    box = _box_call(usable, left, finish['finish'], limits)
+    # A projection is too rough to call the car in.
+    box = None if rough else _box_call(usable, left, finish['finish'], limits)
     severity = {None: 'normal', 'now': 'urgent'}.get(box, 'warning')
     if not live:
         severity, box = 'normal', None

@@ -11,6 +11,7 @@ import json
 import logging
 import math
 import os
+import statistics
 import struct
 import threading
 import time
@@ -820,6 +821,7 @@ def format_snapshot(snap, units):
 
 LAPS_KEPT_S = 24 * 3600   # a race can be paused for hours
 LAPS_KEPT = 2000
+LAPS_SLACK_S = 600     # game pauses while the relay was down
 
 
 def dash_packet(dash, pkt):
@@ -901,6 +903,15 @@ class TelemetryStore:
             return None
         return doc
 
+    def _fits_clock(self, doc):
+        """Whether the lap counter moved as far as the time since `doc` allows: another session
+        on the same track rarely does. A counter that stood still was a paused race."""
+        laps = self._eng._last.lap - doc["lap"]
+        if laps <= 1:
+            return True
+        lap_s = statistics.median(doc["laps_s"]) if doc["laps_s"] else max(0, doc["best_ms"]) / 1000.0
+        return (laps - 1) * lap_s * 0.9 <= self._wall() - doc["at"] <= (laps + 1) * lap_s * 1.5 + LAPS_SLACK_S
+
     def _resume_laps(self):
         """Go on with the laps from before a restart once car, track and lap counter match."""
         doc, track = self._resume, self._eng.track
@@ -908,7 +919,7 @@ class TelemetryStore:
         if known is None or known and not (track and "id" in track):
             return
         self._resume = None
-        if known and track["id"] == doc["track_id"]:
+        if known and track["id"] == doc["track_id"] and self._fits_clock(doc):
             self._dash.resume(doc)
             LOG.info("GT7 laps from before the restart kept: %d with fuel use", len(doc["burns"]))
 

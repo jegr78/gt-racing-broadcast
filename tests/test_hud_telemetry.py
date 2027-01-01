@@ -292,7 +292,10 @@ def _two_laps_then_restart(path, wall, **second):
 
 def t_a_relay_restart_keeps_the_measured_laps_of_this_session_only():
     with tempfile.TemporaryDirectory() as d:
-        for what, change, kept in (("the same race", {}, True), ("two laps later", {"lap": 9}, True),
+        for what, change, kept in (("the same race", {}, True), ("four laps later", {"lap": 11, "later": 400}, True),
+                                   ("four laps in no time", {"lap": 11}, False),
+                                   ("a later race joined on the way", {"lap": 11, "later": 3 * 3600}, False),
+                                   ("a race paused for hours", {"later": 9 * 3600}, True),
                                    ("another track", {"track": "spa"}, False), ("another car", {"car_id": 7}, False),
                                    ("a new race", {"lap": 1}, False), ("the day after next", {"later": 48 * 3600}, False)):
             before, after = _two_laps_then_restart(os.path.join(d, "laps.json"), [1e9], **dict(change))

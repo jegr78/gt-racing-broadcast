@@ -345,6 +345,10 @@ def t_a_projected_fuel_use_is_named_as_such():
     assert result['quick_answers']['consumption']=='About 3.0 litres per lap, projected from the lap so far.'
     assert 'for about 5.0 laps' in result['quick_answers']['fuel_finish'] and 'fuel for about 5.0 laps' in result['answers']['status']
     assert 'about' not in review(snapshot())['answers']['status']
+    snap['instruments']['fuel_l']=3.5;low=review(snap)
+    assert low['fuel']['box'] is None and low['fuel']['severity']=='normal','a projection never calls the car in'
+    assert 'for about 1.2 laps' in low['quick_answers']['fuel_finish'],low['quick_answers']['fuel_finish']
+    snap['dash']['fuel'].update(laps=1,projected=False);assert review(snap)['fuel']['box']=='this'
 
 
 def t_a_service_restarts_pace_but_fuel_per_lap_keeps_every_lap():
