@@ -157,6 +157,10 @@ class Supervisor:
         if self._worker_proc is not None:
             self._worker_proc.close();self._worker_proc=None
 
+    def _lost_capture(self,code):
+        LOG.warning('radio voice capture lost (%s), starting it again',code)
+        self._stop_capture()
+
     def _hold(self):
         """Close the window; the capture stays up for the next one."""
         if self._worker_proc is not None and not self._held:
@@ -311,9 +315,9 @@ class Supervisor:
         if self._worker_proc is None or not self._held:return
         for event in self._worker_proc.read():
             # A window that closed meanwhile may still report; only the capture's own failure counts.
-            if event.get('event')=='error' and event.get('n') is None:self._stop_capture();return
+            if event.get('event')=='error' and event.get('n') is None:self._lost_capture(event.get('code'));return
             self._heartbeat=self.clock()
-        if self._worker_proc.poll() is not None or self.clock()-self._heartbeat>20:self._stop_capture()
+        if self._worker_proc.poll() is not None or self.clock()-self._heartbeat>20:self._lost_capture('worker_failed')
 
     def _unclear(self,event):
         """An uncertain transcription asks the driver again instead of failing (#1101).
@@ -460,7 +464,7 @@ class Supervisor:
                             except access.RadioError:self._cancel_interview('Radio unavailable.');self._set('error','question_rejected')
                             return
                         if self._armed:self._cancel_interview('Voice unavailable.')
-                        self._stop_capture();self._retry_at=self.clock()+5
+                        self._lost_capture(event.get('code'));self._retry_at=self.clock()+5
                         self._set('error',event.get('code') if event.get('code') in (
                             'microphone_unavailable','model_unavailable','transcription_failed','transcription_uncertain',
                             'transcription_unconfigured','utterance_timeout') else 'worker_failed');return
@@ -468,7 +472,7 @@ class Supervisor:
                 if self._worker_proc.poll() is not None or self.clock()-self._heartbeat>budget:
                     code='transcription_timed_out' if self._phase=='transcribing' else 'worker_failed'
                     if self._armed:self._cancel_interview('Voice unavailable.')
-                    self._stop_capture();self._retry_at=self.clock()+5;self._set('error',code)
+                    self._lost_capture(code);self._retry_at=self.clock()+5;self._set('error',code)
                 return
             if self.clock()<max(self._retry_at,self._settle):return
             if not self.ready():self._set('error','models_unavailable');return

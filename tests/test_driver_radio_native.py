@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Native lifecycle uses fake devices and owned-process adapters, never a microphone."""
-import io,math,struct,sys,tempfile,types,wave
+import io,logging,math,os,struct,sys,tempfile,threading,time,types,wave
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src/scripts'))
 import driver_radio_native as native
@@ -194,6 +194,34 @@ def t_worker_failure_retries_are_bounded_and_controls_are_revisioned():
         except access.RadioError as e:assert e.code=='conflict'
         else:raise AssertionError('Stale native control accepted')
         h.n.close()
+
+
+def t_a_signal_starts_at_once_beside_a_busy_relay():
+    stop=threading.Event()
+    def busy():
+        while not stop.is_set():sum(range(1000))
+    thread=threading.Thread(target=busy,daemon=True);thread.start();proc=None
+    try:
+        began=time.monotonic();proc=native.Owned([sys.executable,'-c','pass'],b'',dict(os.environ))
+        took=time.monotonic()-began
+    finally:
+        stop.set();thread.join()
+        if proc is not None:proc.close()
+    assert took<5,f'starting an owned process took {took:.1f} s beside a busy thread'
+
+
+def t_a_lost_capture_is_logged_with_its_reason():
+    records=[];handler=logging.Handler();handler.emit=lambda record:records.append(record.getMessage())
+    native.LOG.addHandler(handler)
+    try:
+        for held in (False,True):
+            with tempfile.TemporaryDirectory() as d:
+                h=Harness(d);h.n.step();records.clear();h.workers[0].dead=True
+                if held:h.n._hold()
+                h.n.step()
+                assert h.workers[0].closed and any('worker_failed' in r for r in records),(held,records)
+                h.n.close()
+    finally:native.LOG.removeHandler(handler)
 
 
 def t_cleanup_failure_retains_the_native_slot_and_controls_do_not_block_on_process_io():

@@ -186,55 +186,11 @@ class WindowsTree:
     def resume(self, proc):
         import ctypes as ct
 
-        class Entry(ct.Structure):
-            _fields_ = [
-                ("size", ct.c_uint32),
-                ("usage", ct.c_uint32),
-                ("thread", ct.c_uint32),
-                ("owner", ct.c_uint32),
-                ("base", ct.c_int32),
-                ("delta", ct.c_int32),
-                ("flags", ct.c_uint32),
-            ]
-
-        self.kernel.CreateToolhelp32Snapshot.argtypes = [ct.c_uint32, ct.c_uint32]
-        self.kernel.CreateToolhelp32Snapshot.restype = ct.c_void_p
-        self.kernel.Thread32First.argtypes = [ct.c_void_p, ct.c_void_p]
-        self.kernel.Thread32Next.argtypes = [ct.c_void_p, ct.c_void_p]
-        self.kernel.OpenThread.argtypes = [ct.c_uint32, ct.c_int, ct.c_uint32]
-        self.kernel.OpenThread.restype = ct.c_void_p
-        self.kernel.GetProcessIdOfThread.argtypes = [ct.c_void_p]
-        self.kernel.GetProcessIdOfThread.restype = ct.c_uint32
-        self.kernel.ResumeThread.argtypes = [ct.c_void_p]
-        self.kernel.ResumeThread.restype = ct.c_uint32
-        snapshot = self.kernel.CreateToolhelp32Snapshot(4, 0)
-        if not snapshot or snapshot == ct.c_void_p(-1).value:
-            raise JobError(
-                "isolation_unavailable",
-                "Could not identify the suspended analysis thread",
-            )
-        resumed = False
-        try:
-            entry = Entry()
-            entry.size = ct.sizeof(entry)
-            available = self.kernel.Thread32First(snapshot, ct.byref(entry))
-            while available:
-                if entry.owner == proc.pid:
-                    thread = self.kernel.OpenThread(0x0802, False, entry.thread)
-                    if thread:
-                        try:
-                            if (
-                                self.kernel.GetProcessIdOfThread(thread) == proc.pid
-                                and self.kernel.ResumeThread(thread) == 1
-                            ):
-                                resumed = True
-                                break
-                        finally:
-                            self.kernel.CloseHandle(thread)
-                available = self.kernel.Thread32Next(snapshot, ct.byref(entry))
-        finally:
-            self.kernel.CloseHandle(snapshot)
-        if not resumed:
+        # One call: a walk over the system's threads re-takes the GIL for each of them.
+        nt_resume = ct.WinDLL("ntdll").NtResumeProcess
+        nt_resume.argtypes = [ct.c_void_p]
+        nt_resume.restype = ct.c_int32
+        if nt_resume(int(proc._handle)) < 0:
             raise JobError(
                 "isolation_unavailable", "Could not resume the owned analysis process"
             )
