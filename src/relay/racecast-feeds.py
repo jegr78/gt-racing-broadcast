@@ -19629,6 +19629,7 @@ def main():
         telemetry_store = gt7_telemetry.TelemetryStore(
             units=_tunits, thresholds=_tthr,
             view_path=os.path.join(runtime, "telemetry-view.json"),   # show/hide survives restarts
+            laps_path=os.path.join(runtime, "telemetry-laps.json"),
             cars=gt7_cars.CarDB(gt7_data.cars_dir(runtime_base, gt7_bundled)),
             tracks=gt7_tracks.TrackDB.load(runtime_base, gt7_bundled),
             recorder=recorder, packets=gt7_packet_stats.PacketStats(), dash=gt7_dash_engine)

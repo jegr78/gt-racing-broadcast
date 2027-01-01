@@ -580,9 +580,10 @@
           fuel.tf = [0, 1, 2].map(() => box.appendChild(document.createElement("span")));
           fuel.tf[1].className = fuel.tf[2].className = "tf-row";
         }
+        const about = f.projected ? "~" : "";   // no whole lap measured yet
         fuel.tf[0].textContent = (num(f.level) ? vol(f.level) : "--") + d.units.fuel;
-        fuel.tf[1].textContent = num(f.laps_left) ? f.laps_left.toFixed(1) + " laps" : "";
-        fuel.tf[2].textContent = [num(f.per_lap) ? vol(f.per_lap) + "/lap" : "",
+        fuel.tf[1].textContent = num(f.laps_left) ? about + f.laps_left.toFixed(1) + " laps" : "";
+        fuel.tf[2].textContent = [num(f.per_lap) ? about + vol(f.per_lap) + "/lap" : "",
           num(f.time_left_s) ? TW.clock(f.time_left_s) : ""].filter(Boolean).join(" · ");
         const avg = document.getElementById("tele-avg");
         if (num(s.avg_s)) {

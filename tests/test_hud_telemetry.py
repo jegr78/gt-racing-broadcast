@@ -11,6 +11,7 @@ import math
 import os
 import struct
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -255,6 +256,77 @@ def t_non_finite_floats_keep_the_payload_strict_json():
     json.dumps(st.data(), allow_nan=False)
     json.dumps(st.trace(), allow_nan=False)
     assert st.data()["dash"]["tyre_now"][2] == 80.0, "a finite reading still shows"
+
+
+class _Tracks(object):
+    """Recognises nothing; knows the length of the picked layout."""
+
+    def line_length(self, _track_id):
+        return TRACK_M
+
+    def match(self, *_a, **_k):
+        return None
+
+
+def _kept_store(path, wall, track="le-mans"):
+    st = tm.TelemetryStore(dash=de, laps_path=path, wall=lambda: wall[0])
+    st._eng.track_db = _Tracks()
+    st.set_track_pick({"id": track, "track": track, "layout": "", "reverse": False})
+    return st
+
+
+def _two_laps_then_restart(path, wall, **second):
+    st = _kept_store(path, wall)
+    drive = Drive(st, lap=4)
+    for _ in range(3):
+        drive.lap_of(90.0)
+    drive.run(5.0, 50.0)
+    wall[0] += second.pop("later", 60)
+    again = _kept_store(path, wall, second.pop("track", "le-mans"))
+    other = Drive(again, lap=second.pop("lap", drive.lap))
+    other.tick, other.best_ms, other.last_ms = drive.tick, drive.best_ms, drive.last_ms
+    other.car_id = second.pop("car_id", drive.car_id)
+    other.run(2.0, 50.0)
+    return st.fuel(), again.fuel()
+
+
+def t_a_relay_restart_keeps_the_measured_laps_of_this_session_only():
+    with tempfile.TemporaryDirectory() as d:
+        for what, change, kept in (("the same race", {}, True), ("two laps later", {"lap": 9}, True),
+                                   ("another track", {"track": "spa"}, False), ("another car", {"car_id": 7}, False),
+                                   ("a new race", {"lap": 1}, False), ("the day after next", {"later": 48 * 3600}, False)):
+            before, after = _two_laps_then_restart(os.path.join(d, "laps.json"), [1e9], **dict(change))
+            assert before["laps"] == 2 and not before["projected"], (what, before)
+            assert after["laps"] == (2 if kept else 0), (what, after)
+            assert len(after["resumed_s"]) == (2 if kept else 0), (what, after)
+
+
+def t_a_damaged_lap_file_starts_from_nothing():
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "laps.json")
+        for text in ("", "[]", "{}", '{"car_id": 1, "lap": 2, "best_ms": 3, "track_id": "x", "at": 1e9, "burns": ["a"], "laps_s": []}',
+                     '{"car_id": 1, "lap": 2, "best_ms": 3, "track_id": "x", "at": 1e9, "burns": [NaN], "laps_s": []}'):
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(text)
+            assert _kept_store(path, [1e9])._resume is None, text
+
+
+def t_a_replay_leaves_the_kept_laps_alone():
+    with tempfile.TemporaryDirectory() as d:
+        path, wall = os.path.join(d, "laps.json"), [1e9]
+        st = _kept_store(path, wall)
+        drive = Drive(st, lap=4)
+        for _ in range(3):
+            drive.lap_of(90.0)
+        drive.run(5.0, 50.0)
+        st.reset_analysis({"active": True})
+        other = Drive(st, lap=1)
+        other.lap_of(80.0)
+        other.lap_of(80.0)
+        other.run(5.0, 50.0)
+        st.reset_analysis({"active": False})
+        drive.run(2.0, 50.0)
+        assert st.fuel()["laps"] == 2, st.fuel()
 
 
 def t_without_the_shared_engine_the_hud_values_are_absent():

@@ -128,6 +128,48 @@ def _pace(rows, limits):
                 recent_s=round(latest, 3), delta_s=round(delta, 3), threshold_s=round(threshold, 3))
 
 
+def _previous_laps(snapshot, rows, setup, service, resumed_s):
+    """Lap times to weigh the first laps of a stint against, newest last, and what they are."""
+    first, first_lap = rows[0], number(rows[0].get('lap')) or 0
+    fitted = service.get('fitted') or [service.get('compound')]
+    worn = fitted[-2] if len(fitted) > 1 else setup.get('starting_compound')
+    if service.get('compound') and worn and worn != service['compound']:
+        return [], None
+    before = [r['time_s'] for r in (snapshot.get('laps') or [])
+              if r.get('session_id') == first.get('session_id') and number(r.get('lap')) is not None
+              and r['lap'] < first_lap and _counts_for_fastest(r) and not r.get('after_service')
+              and not _left_in(r) and _same_context(first, r)]
+    if before:
+        return before, 'your laps before the stop'
+    return [t for t in resumed_s or [] if number(t, True) is not None], 'your laps before'
+
+
+def _early_pace(snapshot, rows, setup, service, limits, resumed_s):
+    """The pace of a stint's first one or two laps, which `_pace` cannot judge yet, or None."""
+    rows = [r for r in rows if number(r.get('time_s'), True) is not None]
+    if not 1 <= len(rows) < MIN_PACE_LAPS:
+        return None
+    times, against = _previous_laps(snapshot, rows, setup, service, resumed_s)
+    latest = statistics.median(r['time_s'] for r in rows)
+    if times:
+        baseline = statistics.median(times[-limits['baseline_laps']:])
+    elif len(rows) == 2:
+        baseline, latest, against = rows[0]['time_s'], rows[1]['time_s'], 'the lap before'
+    else:
+        return None
+    delta = latest - baseline
+    close = abs(delta) < max(limits['pace_min_s'], baseline * limits['pace_fraction'])
+    return dict(laps=len(rows), delta_s=round(delta, 3), against=against,
+                state='stable' if close else 'slower' if delta > 0 else 'faster')
+
+
+def _early_text(early):
+    how = (f"about as fast as {early['against']}" if early['state'] == 'stable'
+           else f"{abs(early['delta_s']):.1f} seconds {early['state']} than {early['against']}")
+    return (f"That is {how}." if early['laps'] == 1 or early['against'] == 'the lap before'
+            else f"Your first {early['laps']} laps are {how}.")
+
+
 def _latest_lap(snapshot):
     """The newest confirmed timed lap of this session, comparable or not: a lap update
     also reports the out lap, which never enters the pace comparison."""
@@ -168,7 +210,7 @@ def _is_fastest(latest, snapshot):
 
 
 def _lap_answer(row, fastest, live):
-    subject='fastest recorded lap' if fastest else 'last eligible lap'
+    subject='fastest lap' if fastest else 'last clean lap'
     if not live or row is None:
         return f'Your {subject} time is unavailable for this session.'
     minutes,remainder=divmod(round(row['time_s']*1000),60000)
@@ -192,11 +234,16 @@ def _box_in(usable, fuel, limits):
     return 'box in 1 lap' if laps == 1 else f'box in {laps} laps' if laps else BOX_CALLS['this']
 
 
+def _fuel_for(usable, rough=False):
+    return f"fuel for {'about ' if rough else ''}{usable:.1f} laps"
+
+
 def _quick_answers(snapshot, live, position, total, completed, usable, consumption, compound, tyre_age, eligible, service,
                    kind=None, fuel=None, on_time=False, limits=DEFAULTS):
     """Fixed answers for frequent driver questions: no agent, so they come at once."""
     def sentence(text):
         return text[0].upper()+text[1:]+'.'
+    rough = bool((fuel or {}).get('projected'))
     answers = dict(position=f'{position}.' if position else 'Position is not available.')
     if kind in ('practice', 'qualifying'):
         answers['to_go'] = f'No race distance in {"practice" if kind == "practice" else "qualifying"}.'
@@ -213,11 +260,11 @@ def _quick_answers(snapshot, live, position, total, completed, usable, consumpti
             answers['to_go'] = sentence(flag if flag == 'final lap' else f'{flag}, no fuel stop needed')
         else:
             box = '' if (snapshot.get('pit') or {}).get('visiting') else ', '+_box_in(usable, fuel or {}, limits)
-            answers['to_go'] = sentence(f'fuel for {usable:.1f} laps{box}') + ' ' + sentence(flag)
+            answers['to_go'] = sentence(_fuel_for(usable, rough)+box) + ' ' + sentence(flag)
     if usable is None:
         answers['fuel_finish'] = 'Fuel range is not measured yet.'
     else:
-        parts = [f'fuel for {usable:.1f} laps']
+        parts = [_fuel_for(usable, rough)]
         recent = [r['time_s'] for r in eligible[-3:]]
         if recent:
             minutes = usable*statistics.median(recent)/60
@@ -227,7 +274,8 @@ def _quick_answers(snapshot, live, position, total, completed, usable, consumpti
             parts.append(_to_go(total, completed))
             parts.append('you are fine' if usable >= left else f'{left-usable:.1f} laps short')
         answers['fuel_finish'] = sentence(', '.join(parts))
-    answers['consumption'] = (f'{consumption:.1f} litres per lap.' if live and consumption
+    answers['consumption'] = (f'About {consumption:.1f} litres per lap, projected from the lap so far.' if live and consumption and rough
+                              else f'{consumption:.1f} litres per lap.' if live and consumption
                               else 'Fuel per lap is not measured yet.')
     name = COMPOUND_NAMES.get(compound)
     if tyre_age is None:
@@ -298,7 +346,7 @@ def _mandatory(snapshot, setup, service, dismissed=()):
 
 
 def _radio_call(row, usable, fastest, position, to_go=None, total=None, fuel=None, short=False, running=None,
-                mandatory=None, box=None):
+                mandatory=None, box=None, rough=False):
     """The one status line, for the lap update and the short status alike: the lap now
     running, the position, the lap just done, laps left and fuel."""
     parts = []
@@ -315,7 +363,7 @@ def _radio_call(row, usable, fastest, position, to_go=None, total=None, fuel=Non
     if to_go:
         parts.append(to_go)
     if usable is not None:
-        parts.append(f'fuel for {usable:.1f} laps')
+        parts.append(_fuel_for(usable, rough))
     elif fuel is not None:
         parts.append(f'fuel {fuel:.1f} litres')
     if short:
@@ -330,8 +378,8 @@ def _radio_call(row, usable, fastest, position, to_go=None, total=None, fuel=Non
     return text[0].upper()+text[1:]+'.'
 
 
-def _lap_text(row, usable, fastest, position, to_go=None, total=None, mandatory=None, box=None):
-    return _radio_call(row, usable, fastest, position, to_go, total, mandatory=mandatory, box=box)
+def _lap_text(row, usable, fastest, position, to_go=None, total=None, mandatory=None, box=None, rough=False):
+    return _radio_call(row, usable, fastest, position, to_go, total, mandatory=mandatory, box=box, rough=rough)
 
 
 def _pit(snapshot, skip):
@@ -342,11 +390,11 @@ def _pit(snapshot, skip):
     return dict(pit, stop=dict(pit['stop'], race=pit['stop']['lap'] > skip))
 
 
-def _pit_text(position, to_go, usable, fuel, box=None):
+def _pit_text(position, to_go, usable, fuel, box=None, rough=False):
     """The status after a pit stop: no lap time, the pit lap says nothing about the pace."""
     parts = [p for p in (position, to_go) if p]
     if usable is not None:
-        parts.append(f'fuel for {usable:.1f} laps')
+        parts.append(_fuel_for(usable, rough))
     elif fuel is not None:
         parts.append(f'fuel {fuel:.1f} litres')
     if box:
@@ -532,6 +580,7 @@ def assess(snapshot, session=None, limits=None, dismissed_stops=(), start_span_s
     shared = (snapshot.get('dash') or {}).get('fuel') or {}
     consumption = number(shared.get('per_lap'), True)
     fuel_laps = shared.get('laps') if consumption is not None and type(shared.get('laps')) is int else 0
+    rough = consumption is not None and shared.get('projected') is True
     instruments = snapshot.get('instruments') or {}
     fuel = number(instruments.get('fuel_l')) if live else None
     if fuel is not None and fuel < 0:
@@ -550,10 +599,11 @@ def assess(snapshot, session=None, limits=None, dismissed_stops=(), start_span_s
     fuel_result = dict(current_l=fuel, consumption_l=round(consumption, 3) if consumption else None,
                        range_laps=round(physical, 3) if physical is not None else None,
                        usable_laps=round(usable, 3) if usable is not None else None,
-                       reserve_l=reserve, samples=fuel_laps,
-                       state='available' if live and fuel is not None and fuel_laps >= 3 else 'provisional' if live and fuel is not None and fuel_laps else 'unavailable',
+                       reserve_l=reserve, samples=fuel_laps, projected=rough,
+                       state='available' if live and fuel is not None and fuel_laps >= 3 else 'provisional' if live and fuel is not None and (fuel_laps or rough) else 'unavailable',
                        severity=severity, box=box, lap_left=left, **finish)
     pace = _pace(rows, limits)
+    early = _early_pace(snapshot, rows, setup, service, limits, shared.get('resumed_s'))
     temps = instruments.get('tyres_c') or []
     temps = [number(v) if live else None for v in temps[:4]]
     temps += [None] * (4-len(temps))
@@ -575,7 +625,9 @@ def assess(snapshot, session=None, limits=None, dismissed_stops=(), start_span_s
     elif physical is None:
         fuel_text = f'Fuel {fuel:.1f} litres. Range is unavailable until the fuel use of a lap is measured.'
     else:
-        fuel_text = (f'Fuel {fuel:.1f} litres. Consumption {consumption:.2f} litres per lap from {fuel_laps} laps. '
+        per_lap = (f'about {consumption:.1f} litres per lap, projected from the lap so far' if rough
+                   else f'{consumption:.2f} litres per lap from {fuel_laps} laps')
+        fuel_text = (f'Fuel {fuel:.1f} litres. Consumption {per_lap}. '
                      f'Estimated range {physical:.1f} laps, {usable:.1f} after reserve.')
         if fuel_laps < 3:
             fuel_text += ' This is provisional.'
@@ -592,17 +644,19 @@ def assess(snapshot, session=None, limits=None, dismissed_stops=(), start_span_s
         fuel_text += ' The declared race distance is complete.'
     if not live:
         pace_text = 'Live pace assessment is unavailable. Historical lap evidence remains available.'
+    elif early:
+        pace_text = _early_text(early)
     elif pace['state']=='insufficient':
-        pace_text = 'Not enough comparable completed laps for a pace trend.'
+        pace_text = 'No pace trend yet.'
     else:
-        pace_text = f"Recent comparable pace is {abs(pace['delta_s']):.1f} seconds {pace['state']}."
+        pace_text = f"You are {abs(pace['delta_s']):.1f} seconds {pace['state']} than before."
         if pace['state']=='stable':
-            pace_text = 'Recent comparable pace is stable within the measured noise margin.'
+            pace_text = 'Your pace is steady.'
     if live:
-        prefix = []
-        if pace['last_s'] is not None:prefix.append(f"Last eligible comparable lap {_lap_clock(pace['last_s'])}")
-        if pace['best_s'] is not None:prefix.append(f"Best eligible comparable lap {_lap_clock(pace['best_s'])}")
-        pace_text = ' '.join([*prefix,pace_text])
+        last, best = pace['last_s'], pace['best_s']
+        if last is not None:
+            shown = _lap_clock(last) if last == best else f"{_clock(last)}, best {_lap_clock(best)}"
+            pace_text = f'Last clean lap {shown} {pace_text}'
     temperature_text = ', '.join(f'{label} {value:.0f} C' if value is not None else label+' unavailable'
                                  for label,value in zip(('front left','front right','rear left','rear right'),temps, strict=True))
     age = number(tyres['age_laps'])
@@ -624,7 +678,7 @@ def assess(snapshot, session=None, limits=None, dismissed_stops=(), start_span_s
     status_go = (_to_go(total, completed) if race_laps else timed_go) if live else None
     status_text = (_radio_call(lap, usable, fastest, position, status_go, total, fuel,
                                finish['finish'] in ('short', 'estimated_short'), (snapshot.get('current') or {}).get('lap'),
-                               mandatory['text'], box)
+                               mandatory['text'], box, rough)
                    if live else None) or 'Live telemetry is unavailable.'
     eligible = [r for r in (snapshot.get('laps') or [])
             if r.get('session_id') == snapshot.get('session_id') and _counts_for_fastest(r)]
@@ -648,6 +702,6 @@ def assess(snapshot, session=None, limits=None, dismissed_stops=(), start_span_s
                 position=position, rank=_rank(snapshot, live) if position else None, race_laps=total, race_minutes=number(race_setup.get('duration_min'), True), race_left_s=race_left_s if not skip else None, race_finished=race_laps and completed >= total or timed == 'finished', race_finish_open=timed == 'open', race_final_ask=timed == 'ask', completed_laps=completed, before_line=before_line, start_kind=(snapshot.get('before_line') or {}).get('kind') if before_line else None,
                 finish_text=_finish_text(position, best['time_s'] if best else None),
                 lap_text=_lap_text(lap, usable, fastest, position, _to_go(total, completed, True) if race_laps else timed_go, total,
-                                   mandatory['text'], box) if lap else None, session=kind, mandatory=mandatory,
-                pit=_pit(snapshot, skip) if live else None, pit_text=_pit_text(position, _to_go(total, completed or 0) if total is not None else None, usable, fuel, box) if live else None,
+                                   mandatory['text'], box, rough) if lap else None, session=kind, mandatory=mandatory,
+                pit=_pit(snapshot, skip) if live else None, pit_text=_pit_text(position, _to_go(total, completed or 0) if total is not None else None, usable, fuel, box, rough) if live else None,
                 answers=answers,lap_answers=lap_answers,quick_answers=quick_answers)

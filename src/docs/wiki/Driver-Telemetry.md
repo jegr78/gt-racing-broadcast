@@ -239,7 +239,7 @@ the dashboard again. On Linux without a desktop it opens none.
 ![The sender dashboard, Full view](images/sender-dashboard.png)
 
 - **What it shows.** Speed, gear, rpm, throttle and brake, your position, tyre
-  temperature, fuel with the laps left (the fuel per lap averages every lap driven from
+  temperature, fuel with the laps left (`~` marks a projection before the first whole lap; the fuel per lap averages every lap driven from
   the line, pit and slow laps too), the lap times (last, best, average and optimal),
   the delta to your best clean lap with that lap's time, the predicted lap and a trace
   of throttle and brake. In an event the sender keeps your best clean lap at the

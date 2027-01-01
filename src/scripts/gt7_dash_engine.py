@@ -50,6 +50,8 @@ STOPPED_MPS = 0.5
 STANDSTILL_S = 2.0
 FUEL_RISE_L = 0.05
 HANDED_LAP_TOLERANCE = 0.03   # a handed-over reference lap is this close to a lap driven here
+PROJECT_FROM = 0.3   # of a lap driven before its fuel use says something about a whole lap
+RESUMED_PACE_LAPS = 3
 TREND_S = 1.5
 TREND_DEADBAND = 0.02
 
@@ -236,6 +238,7 @@ class DashEngine(object):
         self._pits = pit_stops.Detector()
         self._tyres = collections.deque()
         self._trace = collections.deque()
+        self.lap_length_m = None   # the track's length, set by an owner that knows the track
         self._reset_session()
 
     def _reset_session(self):
@@ -243,6 +246,8 @@ class DashEngine(object):
         self._best = None
         self._clean = []
         self._burns = []
+        self._joined = None        # the lap this engine joined on the way, once it is over
+        self.resumed_s = []
         self._ref = None
         self._handed = False
         self._delta_hist = collections.deque()
@@ -259,6 +264,8 @@ class DashEngine(object):
             self._check_handed(closing)
             if pkt.lap > self._lap_num + 1:
                 closing.burn = 0.0   # the counter skipped a lap: this fuel spans laps not seen
+            elif not closing.at_line and self._lap_num >= 1:
+                self._joined = closing
             if self._pending is not None:
                 self._settle(self._pending[0].elapsed, False)
             gap = now - closing.last_t > MAX_GAP_S
@@ -348,6 +355,37 @@ class DashEngine(object):
         """The delta's reference lap as (lap_s, dists, times), None before a clean lap."""
         return self._ref
 
+    def lap_counts(self):
+        """How many laps have fuel use and how many are clean: changes with every measured lap."""
+        return len(self._burns), len(self._clean)
+
+    def measured(self):
+        """What `resume` needs to go on with this session's laps, JSON-safe."""
+        last = self._last
+        return {"car_id": last.car_id, "lap": last.lap, "best_ms": last.best_ms,
+                "burns": list(self._burns), "laps_s": [c[0] for c in self._clean]}
+
+    def resumes(self, doc):
+        """Whether `doc` (from `measured`) was the session that runs now: True, False, or
+        None while GT7 does not show it yet."""
+        last = self._last
+        if last is None or last.lap < 1 or not last.on_track or last.loading:
+            return None
+        if last.car_id != doc["car_id"] or last.lap < doc["lap"]:
+            return False
+        if doc["best_ms"] <= 0:
+            return True
+        # A session's best lap only gets faster; a pit stop can clear it for a while.
+        return last.best_ms <= doc["best_ms"] if last.best_ms > 0 else None
+
+    def resume(self, doc):
+        """Put the laps of `doc` in front of the ones measured since."""
+        self._burns[:0] = doc["burns"]
+        self._clean[:0] = [(s, [], s) for s in doc["laps_s"]]
+        if self._clean:
+            self._best = min(c[0] for c in self._clean + ([(self._best,)] if self._best else []))
+        self.resumed_s = [c[0] for c in self._clean_laps()][:len(doc["laps_s"])][-RESUMED_PACE_LAPS:]
+
     def adopt_reference(self, lap_s, dists, times):
         """Take a reference lap another device of this driver drove, while the engine has none;
         the first lap closed at the line keeps it only at the same length. True when taken."""
@@ -404,12 +442,25 @@ class DashEngine(object):
     def _clean_laps(self):
         return [c for c in self._clean if c[0] <= SLOW_LAP * self._best]
 
+    def _projected_burn(self):
+        """Fuel per lap projected from the part of a lap driven so far, None when that is too short."""
+        length = self.lap_length_m or (self._ref[1][-1] if self._ref is not None else None)
+        if not length:
+            return None
+        laps = [self._joined, self._pending[0] if self._pending is not None else None,
+                self._lap if self._lap_num is not None and self._lap_num >= 1 else None]
+        # A lap just closed can be both the joined and the pending one.
+        laps = list({id(lap): lap for lap in laps if lap is not None}.values())
+        burn, distance = sum(lap.burn for lap in laps), sum(lap.distance for lap in laps)
+        return burn / distance * length if burn > 0 and distance >= PROJECT_FROM * length else None
+
     def fuel(self):
         """Level, fuel per lap over every lap driven from the line, counted laps, laps and
-        time left; the part of the snapshot the driver radio reads."""
+        time left; the part of the snapshot the driver radio reads. `projected`: no lap is
+        measured yet, the fuel per lap comes from `_projected_burn`."""
         level = self._last.fuel_level if self._last is not None else 0.0
         capacity = self._last.fuel_capacity if self._last is not None else 0.0
-        per_lap = sum(self._burns) / len(self._burns) if self._burns else None
+        per_lap = sum(self._burns) / len(self._burns) if self._burns else self._projected_burn()
         laps_left = time_left = None
         if per_lap is not None and per_lap > 0:
             laps_left = level / per_lap
@@ -419,6 +470,7 @@ class DashEngine(object):
         else:
             per_lap = None
         return {"level": level, "capacity": capacity, "per_lap": per_lap, "laps": len(self._burns),
+                "projected": per_lap is not None and not self._burns,
                 "laps_left": laps_left, "time_left_s": time_left}
 
     def snapshot(self):

@@ -175,7 +175,7 @@ def t_optional_lap_interpretation_only_accepts_exact_lap_evidence():
         assert facts['laps.last_s']=={'value':86.5,'unit':'seconds'}
         result=dict(explanation='The recorded lap times can be compared.',evidence=['laps.fastest_s'],
                     claims=[dict(fact='laps.fastest_s',value=83.25,unit='seconds')])
-        assert 'Fastest recorded eligible lap time: 83.25 seconds.' in providers.render_explanation(result,message)
+        assert 'Fastest lap time: 83.25 seconds.' in providers.render_explanation(result,message)
         for change in ({'value':82},{'unit':'laps'},{'fact':'laps.fastest_lap'}):
             invalid=dict(result,claims=[dict(result['claims'][0],**change)])
             try:providers.render_explanation(invalid,message)

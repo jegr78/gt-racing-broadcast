@@ -250,9 +250,10 @@
       set(w.lvl, fixed(f.level, 1));
       w.fill.style.width = (num(f.level) && num(f.capacity) && f.capacity > 0
         ? clamp01(f.level / f.capacity) * 100 : 0).toFixed(1) + "%";
-      set(w.laps, fixed(f.laps_left, 1));
+      var about = f.projected ? "~" : "";
+      set(w.laps, (num(f.laps_left) ? about : "") + fixed(f.laps_left, 1));
       set(w.time, clock(f.time_left_s));
-      set(w.per, num(f.per_lap) ? f.per_lap.toFixed(2) + " L" : DASH);
+      set(w.per, num(f.per_lap) ? about + f.per_lap.toFixed(2) + " L" : DASH);
     },
     laps: function (w, s) {
       if (w.clean) {

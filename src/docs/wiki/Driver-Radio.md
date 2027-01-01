@@ -278,7 +278,12 @@ your answers, so a stop that was detected wrongly can be examined later.
 
 ## Pace comparison
 
-A pace trend is available after three comparable completed laps: two as the baseline and
+The first flying lap after a pit stop is compared with the last three clean laps before it,
+as long as the compound did not change. Without laps before it, the second lap is compared
+with the first. Such an early comparison only answers your question and never triggers a
+notice on its own.
+
+The full pace trend is available after three comparable completed laps: two as the baseline and
 one as the current lap. The out lap and pit laps do not count. With more laps the windows
 grow to three laps each. A single slow lap shows in the status answer, but the automatic
 pace notice waits for a second slow lap, so one spin or traffic does not trigger it. Once
@@ -422,7 +427,7 @@ Frequent questions get fixed answers at once, without the live agent:
 | `What's my fuel per lap?` / `Verbrauch` | `3.0 litres per lap.` |
 | `How old are my tyres?` / `Wie alt sind die Reifen?` | `Racing medium, 7 laps old.` |
 | `How long is my stint?` / `seit dem letzten Stopp` | `2 laps since your last stop.` |
-| `What's my fastest lap?` / `schnellste Runde` | `Your fastest recorded lap is 1:23.250, lap 1.` |
+| `What's my fastest lap?` / `schnellste Runde` | `Your fastest lap is 1:23.250, lap 1.` |
 
 The laps to the box follow the fuel range less the reserve, not the tyres, because GT7 sends no
 tyre wear. In a race in laps the laps to go are exact. In a race on time they are an estimate: the
@@ -432,7 +437,7 @@ clock. When racecast saw the race from lap 1, the minutes are the race's whole l
 joins later, enter the **time left**: it counts down from the moment you enter it, and
 `race 90 minutes` sets it again at any time. After a restart of the relay enter it once more.
 
-The fuel per lap is the one the HUD and the Race Engineer desk show: every lap driven from the line, pit laps too. The fuel time comes from the median of the last three comparable laps. Tyre age and stint
+The fuel per lap is the one the HUD and the Race Engineer desk show: every lap driven from the line, pit laps too. Until the first whole lap is measured, it is projected from about a third of a lap on, and Jeff says `about`. The projection was up to 17 percent off on a long track and needs a known track. After a relay restart the laps measured before count on, when car, track, lap counter and best lap still match. The fuel time comes from the median of the last three comparable laps. Tyre age and stint
 count from the confirmed tyre change; the stint also counts from a pit lap. Any other
 question goes to the live agent: `Copy, checking.` at once, the answer when it is ready.
 

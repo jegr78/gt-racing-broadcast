@@ -175,13 +175,13 @@ NUMBER_RE=re.compile(r'\d|\b(?:zero|one|two|three|four|five|six|seven|eight|nine
                      r'nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|'
                      r'hundred|thousand|million|billion|half|quarter|double|triple|dozen)\b',re.I)
 FACT_LABELS = {
-    'fuel.current_l':'Current fuel', 'fuel.consumption_l':'Measured fuel per lap',
+    'fuel.current_l':'Current fuel', 'fuel.consumption_l':'Fuel per lap',
     'fuel.reserve_l':'Fuel reserve', 'fuel.range_laps':'Physical fuel range',
     'fuel.usable_laps':'Fuel range after reserve', 'pace.delta_s':'Recent pace change',
     'pace.baseline_s':'Baseline lap time', 'pace.recent_s':'Recent lap time',
-    'pace.last_s':'Last eligible lap time', 'pace.best_s':'Best eligible lap time',
-    'laps.fastest_s':'Fastest recorded eligible lap time', 'laps.fastest_lap':'Fastest recorded eligible lap number',
-    'laps.last_s':'Last eligible lap time', 'laps.last_lap':'Last eligible lap number',
+    'pace.last_s':'Last clean lap time', 'pace.best_s':'Best clean lap time',
+    'laps.fastest_s':'Fastest lap time', 'laps.fastest_lap':'Fastest lap number',
+    'laps.last_s':'Last clean lap time', 'laps.last_lap':'Last clean lap number',
     'tyres.front_left':'Front left tyre temperature', 'tyres.front_right':'Front right tyre temperature',
     'tyres.rear_left':'Rear left tyre temperature', 'tyres.rear_right':'Rear right tyre temperature',
 }
