@@ -147,19 +147,7 @@ def t_explicit_tag_can_still_install_an_older_release_from_a_preview():
          patch.object(m, "_download_and_swap") as download, contextlib.redirect_stdout(io.StringIO()):
         m.main()
     fetch.assert_called_once_with("v1.14.1")
-    download.assert_called_once_with("https://example.test/racecast-macos.tar.gz", "v1.14.1", None)
-
-
-def t_swap_plan_posix_inplace():
-    assert m.swap_plan("darwin", "/app/racecast", "/tmp/new/racecast") == \
-        [("replace", "/tmp/new/racecast", "/app/racecast"), ("chmod", "/app/racecast")]
-
-
-def t_swap_plan_windows_rename_trick():
-    # impl must use ntpath so this is computable when the test runs on macOS/Linux
-    plan = m.swap_plan("win32", r"C:\racecast\racecast.exe", r"C:\tmp\racecast.exe")
-    assert plan == [("rename", r"C:\racecast\racecast.exe", r"C:\racecast\racecast-old.exe"),
-                    ("move", r"C:\tmp\racecast.exe", r"C:\racecast\racecast.exe")]
+    download.assert_called_once_with("https://example.test/racecast-macos.tar.gz", "v1.14.1", None, None)
 
 
 def t_safe_member():
@@ -185,98 +173,136 @@ def t_ui_asset_name_per_platform():
     assert m.ui_asset_name("linux") == "racecast-ui"
 
 
-# install_ui places the sibling racecast-ui next to the racecast binary.
 def _write(path, text):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as fh:
         fh.write(text)
 
 
-def t_install_ui_moves_file():
-    import tempfile
-    with tempfile.TemporaryDirectory() as src, tempfile.TemporaryDirectory() as tgt:
-        _write(os.path.join(src, "racecast-ui"), "new")
-        dst = m.install_ui(src, tgt, "linux")
-        assert dst == os.path.join(tgt, "racecast-ui")
-        assert os.path.isfile(dst)
-        assert not os.path.exists(os.path.join(src, "racecast-ui"))
+def _read(path):
+    with open(path, encoding="utf-8") as fh:
+        return fh.read()
 
 
-def t_install_ui_overwrites_existing_file():
-    import tempfile
-    with tempfile.TemporaryDirectory() as src, tempfile.TemporaryDirectory() as tgt:
-        _write(os.path.join(src, "racecast-ui"), "new")
-        _write(os.path.join(tgt, "racecast-ui"), "old")
-        m.install_ui(src, tgt, "linux")
-        with open(os.path.join(tgt, "racecast-ui"), encoding="utf-8") as fh:
-            assert fh.read() == "new"
+def _install_dir(root):
+    """(files, trash): an old and a new pair of binaries, ready for m._install."""
+    new, home, trash = (os.path.join(root, d) for d in ("new", "home", "trash"))
+    os.makedirs(trash)
+    for name in ("racecast-ui", "racecast"):
+        _write(os.path.join(new, name), "new")
+        _write(os.path.join(home, name), "old")
+    return [(os.path.join(new, n), os.path.join(home, n)) for n in ("racecast-ui", "racecast")], trash
 
 
-def t_install_ui_app_bundle_overwrites_dir():
-    import tempfile
-    with tempfile.TemporaryDirectory() as src, tempfile.TemporaryDirectory() as tgt:
-        _write(os.path.join(src, "racecast-ui.app", "Contents", "MacOS", "racecast-ui"), "new")
-        _write(os.path.join(tgt, "racecast-ui.app", "Contents", "MacOS", "racecast-ui"), "old")
-        dst = m.install_ui(src, tgt, "darwin")
-        assert dst == os.path.join(tgt, "racecast-ui.app")
-        assert os.path.isdir(dst)
-        inner = os.path.join(dst, "Contents", "MacOS", "racecast-ui")
-        with open(inner, encoding="utf-8") as fh:
-            assert fh.read() == "new"
-        assert not os.path.exists(os.path.join(src, "racecast-ui.app"))
+class _Services:
+    """Records the calls; `starts` are the answers of start()."""
+
+    def __init__(self, starts=(True,), stop_error=None):
+        self.calls, self.starts, self.stop_error = [], list(starts), stop_error
+
+    def stop(self):
+        self.calls.append("stop")
+        if self.stop_error:
+            raise self.stop_error
+
+    def start(self, exe):
+        self.calls.append("start " + _read(exe))
+        return self.starts.pop(0)
+
+    def stop_started(self, exe):
+        self.calls.append("stop_started " + _read(exe))
 
 
-def t_install_ui_missing_returns_none():
-    import tempfile
-    with tempfile.TemporaryDirectory() as src, tempfile.TemporaryDirectory() as tgt:
-        assert m.install_ui(src, tgt, "linux") is None
-        assert os.listdir(tgt) == []
-
-
-def t_ui_old_path_naming():
-    assert m.ui_old_path(r"C:\racecast\racecast-ui.exe") == r"C:\racecast\racecast-ui-old.exe"
-
-
-def t_install_ui_renames_locked_running_exe_aside_on_windows():
-    # The GUI launcher is RUNNING when it self-updates, so on Windows racecast-ui.exe
-    # is locked against deletion. install_ui must rename it aside to
-    # racecast-ui-old.exe instead of failing, the same trick swap_plan uses for
-    # racecast-old.exe; cleanup_old_binary removes it on the next launch.
-    import tempfile
-    with tempfile.TemporaryDirectory() as src, tempfile.TemporaryDirectory() as tgt:
-        _write(os.path.join(src, "racecast-ui.exe"), "new")
-        _write(os.path.join(tgt, "racecast-ui.exe"), "old")
-
-        def locked_remove(_path):
-            raise PermissionError("in use by a running process")
-
-        dst = m.install_ui(src, tgt, "win32", remove=locked_remove)
-        assert dst == os.path.join(tgt, "racecast-ui.exe")
-        with open(dst, encoding="utf-8") as fh:
-            assert fh.read() == "new"                       # new UI is in place
-        aside = os.path.join(tgt, "racecast-ui-old.exe")
-        assert os.path.exists(aside)                        # old one renamed, not deleted
-        with open(aside, encoding="utf-8") as fh:
-            assert fh.read() == "old"
-
-
-def t_install_ui_non_windows_remove_failure_propagates():
-    # POSIX can unlink a running binary, so a remove failure there is a real error
-    # and must not be papered over with the Windows-only rename.
-    import tempfile
-    with tempfile.TemporaryDirectory() as src, tempfile.TemporaryDirectory() as tgt:
-        _write(os.path.join(src, "racecast-ui"), "new")
-        _write(os.path.join(tgt, "racecast-ui"), "old")
-
-        def boom(_path):
-            raise OSError("real failure")
-
-        raised = False
+def _run_install(services, files, trash):
+    import contextlib, io
+    with contextlib.redirect_stdout(io.StringIO()):
         try:
-            m.install_ui(src, tgt, "linux", remove=boom)
-        except OSError:
-            raised = True
-        assert raised, "expected the OSError to propagate on non-Windows"
+            m._install(files, services, trash)
+        except SystemExit as exc:
+            return str(exc.code)
+    return ""
+
+
+def t_an_update_replaces_both_files_and_starts_the_services_from_the_new_one():
+    import tempfile
+    with tempfile.TemporaryDirectory() as root:
+        files, trash = _install_dir(root)
+        services = _Services()
+        assert _run_install(services, files, trash) == ""
+        assert services.calls == ["stop", "start new"]
+        assert sorted(os.listdir(os.path.join(root, "home"))) == ["racecast", "racecast-ui"], "no old file stays"
+        assert [_read(dst) for _new, dst in files] == ["new", "new"]
+
+
+def t_a_relay_that_fails_on_the_new_version_brings_the_old_one_back():
+    import tempfile
+    with tempfile.TemporaryDirectory() as root:
+        files, trash = _install_dir(root)
+        services = _Services(starts=(False, True))
+        text = _run_install(services, files, trash)
+        assert "old version is installed." in text, text
+        assert services.calls == ["stop", "start new", "stop_started new", "start old"]
+        assert [_read(dst) for _new, dst in files] == ["old", "old"]
+        assert sorted(os.listdir(os.path.join(root, "home"))) == ["racecast", "racecast-ui"]
+
+
+def t_a_service_that_does_not_stop_leaves_the_files_alone():
+    import tempfile
+    with tempfile.TemporaryDirectory() as root:
+        files, trash = _install_dir(root)
+        services = _Services(stop_error=RuntimeError("the relay did not stop"))
+        assert "the relay did not stop" in _run_install(services, files, trash)
+        assert services.calls == ["stop", "start old"], "what was stopped comes back"
+        assert [_read(dst) for _new, dst in files] == ["old", "old"]
+
+
+def t_a_failed_second_swap_undoes_the_first():
+    import tempfile
+    with tempfile.TemporaryDirectory() as root:
+        files, trash = _install_dir(root)
+        os.remove(files[1][0])                       # the new racecast is missing
+        services = _Services()
+        assert "old version is installed" in _run_install(services, files, trash)
+        assert services.calls == ["stop", "start old"]
+        assert [_read(dst) for _new, dst in files] == ["old", "old"]
+
+
+def t_a_held_old_file_gets_a_free_name():
+    import tempfile
+    with tempfile.TemporaryDirectory() as root:
+        dst = os.path.join(root, "racecast.exe")
+        _write(os.path.join(root, "racecast-old.exe"), "held")
+
+        def held(path):
+            raise PermissionError("in use by a running process")
+        assert m.aside_path(dst, held) == os.path.join(root, "racecast-old-2.exe")
+        assert m.aside_path(dst) == os.path.join(root, "racecast-old.exe"), "a free leftover is reused"
+        assert not os.path.exists(os.path.join(root, "racecast-old.exe"))
+
+
+def t_a_mac_app_bundle_is_swapped_as_a_directory():
+    import tempfile
+    with tempfile.TemporaryDirectory() as root:
+        inner = os.path.join("racecast-ui.app", "Contents", "MacOS", "racecast-ui")
+        _write(os.path.join(root, "new", inner), "new")
+        _write(os.path.join(root, "home", inner), "old")
+        swap = m.Swap()
+        swap.place(os.path.join(root, "new", "racecast-ui.app"), os.path.join(root, "home", "racecast-ui.app"))
+        swap.drop_old()
+        assert _read(os.path.join(root, "home", inner)) == "new"
+        assert os.listdir(os.path.join(root, "home")) == ["racecast-ui.app"]
+
+
+def t_a_live_program_refuses_before_the_download():
+    from unittest.mock import Mock, patch
+    services = Mock(refusal=lambda: "OBS is streaming or recording")
+    with patch.object(m, "download") as download:
+        try:
+            m._download_and_swap("https://example.com/a.zip", "v9.9.9", None, services)
+            raise AssertionError("an update during a live program must be refused")
+        except SystemExit as exc:
+            assert "OBS is streaming" in str(exc.code) and "Nothing was changed" in str(exc.code)
+    assert not download.called and not services.stop.called
 
 
 # classify_tag installs exactly one named release, with no semver compare.
@@ -518,7 +544,7 @@ def t_a_failed_download_ends_with_a_message_not_a_traceback():
     with tempfile.TemporaryDirectory() as td, \
          patch.object(m, "staging_dir", lambda parent, prefix: tempfile.mkdtemp(dir=td)), \
          patch.object(m, "download", side_effect=_http_error(504)), \
-         patch.object(m, "perform") as perform, contextlib.redirect_stdout(io.StringIO()):
+         patch.object(m, "_install") as install, contextlib.redirect_stdout(io.StringIO()):
         try:
             m._download_and_swap("https://example.com/a.zip", "preview-main")
         except SystemExit as exc:
@@ -528,7 +554,7 @@ def t_a_failed_download_ends_with_a_message_not_a_traceback():
         else:
             raise AssertionError("a failed download must stop the update")
         assert "504" in text and "unchanged" in text and "retry" in text, text
-        assert not perform.called, "nothing may be swapped"
+        assert not install.called, "nothing may be swapped"
     with tempfile.TemporaryDirectory() as td, \
          patch.object(m, "staging_dir", lambda parent, prefix: tempfile.mkdtemp(dir=td)), \
          patch.object(m, "download", side_effect=OSError(28, "No space left on device")), \
@@ -665,7 +691,7 @@ def t_a_download_with_the_wrong_checksum_leaves_the_binary_alone():
 
         def refused(*a, **kw):
             raise AssertionError("a tampered archive must not be unpacked or swapped in")
-        fakes = {"download": fake_download, "extract_binary": refused, "perform": refused}
+        fakes = {"download": fake_download, "extract_binary": refused, "_install": refused}
         saved = {k: getattr(m, k) for k in fakes}
         saved_exe = m.sys.executable
         for k, v in fakes.items():
@@ -708,7 +734,7 @@ def t_windows_swapped_binary_inherits_install_acl():
         staged = os.path.join(td, "racecast.exe")
         with open(staged, "w") as fh:
             fh.write("new")
-        m.perform(m.swap_plan("win32", placed, staged))
+        m.Swap().place(staged, placed)
         fresh = os.path.join(root, "fresh.txt")
         with open(fresh, "w") as fh:
             fh.write("x")

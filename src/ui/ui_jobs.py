@@ -15,10 +15,10 @@ _NO_WINDOW = {"creationflags": 0x08000000} if os.name == "nt" else {}
 MACHINE_OPS = frozenset({"gt7-data-update", "shift-reference-update", "obs-benchmark",
                          "console-setup-funnel", "console-apply-funnel", "smoketest",
                          "companion-enable-control", "obs-browser"})
-# These start or kill the one relay of this machine, so none begins while a relay action
+# These start, kill or replace the one relay of this machine, so none begins while a relay action
 # runs. A stop is never refused: it is how the operator aborts a start. The event actions
 # run on long after their relay step, so the CLI's own start lock guards those.
-RELAY_START_OPS = frozenset({"relay-start", "relay-restart", "kill-relay"})
+RELAY_START_OPS = frozenset({"relay-start", "relay-restart", "kill-relay", "update"})
 RELAY_OPS = RELAY_START_OPS | {"relay-stop"}
 
 

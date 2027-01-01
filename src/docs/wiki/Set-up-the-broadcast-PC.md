@@ -228,7 +228,10 @@ step 4).
 
 All commands in this wiki are written as `racecast …`: type them in a terminal in
 this folder (macOS/Linux: `./racecast …` unless you add the folder to your PATH).
-Updating later is one command: `racecast update`.
+Updating later is one command: `racecast update`. It replaces the program and restarts what
+was running, the relay at its current stint. While OBS streams or records, or static streams
+run, it refuses and changes nothing. If the new version does not start the relay, the old
+version comes back.
 
 <details>
 <summary>Alternative: run from source (needs Python 3)</summary>

@@ -18,6 +18,8 @@ most setup problems (tools, ports, cookies) before they bite you live.
 | The handover didn't switch feeds | Press **NEXT** (**Feeds Next**) once, when the next feed is `serving`. It cuts to the Stint scene with the new feed by itself; you do not cut first. While the feed is still *connecting* NEXT changes nothing. |
 | POV PiP is black after **POV Toggle** | Shown too early: the pull wasn't ready yet. Open `http://<producer-tailscale-ip>:8088/status`: the `pov` block must say `serving` (`connecting` = still resolving, or the driver isn't live yet, the relay retries every 15 s on its own). Hide the PiP, wait for `serving`, toggle again. Full timing: [Director guide](Director#showing-a-driver-pov-plan-ahead). |
 | `racecast update` says binaries are still building | The release was just cut and CI is still uploading: retry in a few minutes. |
+| `racecast update` says it *could not read whether OBS is streaming* | The update restarts the relay, so it must be sure nothing is on air. Close OBS, or enable its WebSocket server and check the password in the Control Center, then run the update again. |
+| The Control Center did not come back after an update | It waits up to 30 minutes for a running AI analysis. `runtime/logs/update.log` names the reason; quit the Control Center and open it again. |
 
 ## Keep the broadcast up when a feed fails mid-event
 

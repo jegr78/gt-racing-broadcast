@@ -175,6 +175,25 @@ environment before dispatching to:
   best-effort: any failure prints one notice and the stop continues.
   It also exposes a scene-collection check/switch (`GetSceneCollectionList` / `SetCurrentSceneCollection`): `racecast obs collection [set]`, a warning during `racecast event start`, a line in `racecast event status`, and the Control Center's OBS row. `racecast event start` auto-switches OBS to the active profile's collection by default (`RACECAST_OBS_COLLECTION_SWITCH=0` restores the old warn-only behaviour), safe because `set_scene_collection` reads the stream and record status first and never switches under a live output; `event takeover` inherits it. The switch runs before the page-refresh hook (it rebuilds every source). The manual `racecast obs collection set` and the Control Center OBS-row button remain the explicit fallback. `racecast event start` also parks OBS on the **Standby** scene after the collection check and the forced page-refresh (Director Guide: start on Standby, then Start Streaming), default-on (`RACECAST_OBS_STANDBY_ON_START=0` opts out); it is best-effort and **never cuts a live program**, the switch is skipped when OBS output is already active (`obs_ws.switch_to_scene_if_idle`), which also makes a mid-event `event takeover` onto a streaming OBS a no-op. The canonical product name is `EXPECTED_SCENE_COLLECTION` (`GT Racing Endurance`), which mirrors the `name` field of `src/obs/GT_Racing_Endurance.json`; a localized per-league collection defaults to `GT Racing Endurance — <league>` (`PRODUCT_COLLECTION_PREFIX` + the profile name, unless the profile sets `OBS_COLLECTION`), so several leagues keep separate collections in one OBS. `racecast obs collection set` switches to the active profile's expected name.
 
+## Self-update (`update.py`, `update_services.py`, #1725)
+
+`racecast update` replaces the files and every running part of this install. Order: refuse
+(`live_reason`: OBS streams or records, or cannot be read while it runs; static streams; a
+relay whose place cannot be restored), download, verify, test-run the new binary, stop the
+simulcast service and the relay, swap by renaming (`Swap`), start the relay from the **new**
+binary with its stint or qualifying mode. A failure undoes the swap and starts the old version.
+
+- After the swap the old process must import nothing new: a frozen build reads lazy imports
+  from the swapped exe. `update_services` therefore imports everything up front, and whatever
+  starts afterwards runs in the new binary.
+- The Control Center goes last, through the new binary's hidden `_update-finish`: the update
+  may be a job of that Control Center, and its output must reach the page first. The same step
+  deletes the `*-old` files once nobody runs from them. Its log is `runtime/logs/update.log`.
+- `RACECAST_UPDATE_SWAPPING` keeps `cleanup_old_binary` of the children away from the old files
+  while the way back is open.
+- A target version from before these verbs is installed too; the Control Center then has to be
+  reopened by hand.
+
 ## Solo simulcast (`simulcast.py`, #1636)
 A solo profile whose Channel tab names YouTube and Twitch (`stream_target.stream_mode`)
 streams through a separate daemon: OBS publishes to `ffmpeg -listen` on

@@ -136,8 +136,9 @@ the Control Center; the CLI alternative is in italics.
    serves several leagues, switch in the **Profile** view. Every following step acts
    on the active league. *CLI: `racecast profile use <name>`.*
 2. **Update the tool.** The Control Center flags an available update in the
-   sidebar. Apply it (skip if the team froze the version for the event).
-   *CLI: `racecast update`.*
+   sidebar. Apply it (skip if the team froze the version for the event). The relay, the
+   simulcast service and the Control Center restart on the new version, and the page
+   reloads by itself. *CLI: `racecast update`.*
 3. **Reboot** the PC (frees memory) and close heavy apps.
 4. **Tools up to date?** Outdated tools are the #1 cause of a feed not starting, so
    **Tools → Update all** belongs before every event. Do it with some lead time and pull a test

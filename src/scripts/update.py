@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """`racecast update` self-updates the standalone binary from GitHub Releases.
 Checks /releases/latest, compares semver tags, downloads the platform archive and
-swaps the running binary. Windows needs the rename trick, since a running exe can
-be renamed but not overwritten. Frozen-only: a repo checkout updates with
+swaps the running binary by renaming it aside, since a running Windows exe can be
+renamed but not overwritten. update_services restarts what ran. Frozen-only: a repo checkout updates with
 `git pull`. Design: docs/superpowers/specs/2026-06-05-self-update-design.md."""
 import argparse, hashlib, http.client, json, os, platform as _platform, secrets, shutil, sys, tarfile, tempfile, time
 import urllib.error, urllib.parse, urllib.request, zipfile
@@ -168,15 +168,68 @@ def fetch_releases(per_page=30, opener=None):
         f"https://api.github.com/repos/{REPO}/releases?per_page={int(per_page)}", opener)
 
 
-def swap_plan(platform, exe, new):
-    """Ordered steps that put `new` in place of the running `exe`.
-    The Windows branch uses ntpath so the function stays computable when tests run
-    on macOS or Linux, where os.path.dirname cannot split a C:\\ path."""
-    if platform.startswith("win"):
-        import ntpath
-        old = ntpath.join(ntpath.dirname(exe), "racecast-old.exe")
-        return [("rename", exe, old), ("move", new, exe)]
-    return [("replace", new, exe), ("chmod", exe)]
+def _delete(path):
+    if os.path.isdir(path) and not os.path.islink(path):
+        shutil.rmtree(path)
+    else:
+        os.remove(path)
+
+
+def aside_path(dst, delete=_delete):
+    """A free `<name>-old<ext>` next to `dst`. A leftover that a running process still holds
+    is skipped for `-old-2`, `-old-3` and so on."""
+    base, ext = os.path.splitext(dst)
+    for n in range(1, 100):
+        path = base + "-old" + (f"-{n}" if n > 1 else "") + ext
+        if not os.path.lexists(path):
+            return path
+        try:
+            delete(path)
+            return path
+        except OSError:
+            continue
+    raise OSError(f"no free name to move {os.path.basename(dst)} aside")
+
+
+class Swap:
+    """Exchanges files next to the binary. The old ones are renamed aside, which also works on
+    a running Windows .exe, so undo() can bring them back until drop_old()."""
+
+    def __init__(self, delete=_delete):
+        self.delete = delete
+        self.done = []
+
+    def place(self, new, dst, platform=None):
+        aside = None
+        if os.path.lexists(dst):
+            aside = aside_path(dst, self.delete)
+            os.replace(dst, aside)
+        self.done.append((dst, aside))
+        shutil.move(new, dst)
+        if not (platform or sys.platform).startswith("win") and os.path.isfile(dst):
+            os.chmod(dst, os.stat(dst).st_mode | 0o755)
+        return dst
+
+    def undo(self, trash):
+        """Put every old file back; the new ones move to the directory `trash`. A new file whose
+        old one is gone stays."""
+        while self.done:
+            dst, aside = self.done[-1]
+            if aside is None or os.path.lexists(aside):
+                if os.path.lexists(dst):
+                    os.replace(dst, os.path.join(trash, "undone-" + os.path.basename(dst)))
+                if aside:
+                    os.replace(aside, dst)
+            self.done.pop()
+
+    def drop_old(self):
+        """Delete the old files; one that still runs stays for the next cleanup."""
+        for _dst, aside in self.done:
+            if aside:
+                try:
+                    self.delete(aside)
+                except OSError:
+                    continue
 
 
 def safe_member(name):
@@ -366,52 +419,6 @@ def ui_asset_name(platform):
     return "racecast-ui"
 
 
-def ui_old_path(dst):
-    """Where a locked, running racecast-ui.exe is renamed aside during an update,
-    the same idea as the main binary's racecast-old.exe. cleanup_old_binary removes
-    it on the next launch."""
-    base, ext = os.path.splitext(dst)
-    return base + "-old" + ext
-
-
-def _vacate_ui(dst, platform, remove):
-    """Free `dst` for the incoming racecast-ui. On Windows the GUI launcher is
-    almost always RUNNING when it self-updates, because the Control Center fires the
-    update, and a running .exe is locked against deletion. It CAN still be renamed
-    aside, the same trick swap_plan uses for racecast-old.exe, so the new launcher
-    lands and cleanup_old_binary sweeps the leftover next launch. Elsewhere a plain
-    remove suffices, because POSIX unlinks a running binary and the live process
-    keeps its inode, so a failure there is a real error and must propagate."""
-    try:
-        remove(dst)
-    except OSError:
-        if not platform.startswith("win"):
-            raise
-        os.replace(dst, ui_old_path(dst))   # rename the locked running exe aside
-
-
-def install_ui(src_dir, target_dir, platform, remove=os.remove):
-    """Place the extracted racecast-ui artifact next to the racecast binary,
-    replacing any existing one. The archive ships racecast and racecast-ui
-    together, so the GUI launcher travels with every update. Returns the install
-    path, or None when the archive carried no racecast-ui, as pre-1.2 releases did.
-    The caller treats an OSError as non-fatal, since the racecast swap has already
-    succeeded by then. `remove` is an injectable seam for the unit test."""
-    name = ui_asset_name(platform)
-    src = os.path.join(src_dir, name)
-    if not os.path.exists(src):
-        return None
-    dst = os.path.join(target_dir, name)
-    if os.path.isdir(dst) and not os.path.islink(dst):
-        shutil.rmtree(dst)          # macOS .app is a directory bundle
-    elif os.path.lexists(dst):
-        _vacate_ui(dst, platform, remove)
-    shutil.move(src, dst)
-    if not platform.startswith("win") and os.path.isfile(dst):
-        os.chmod(dst, os.stat(dst).st_mode | 0o755)
-    return dst
-
-
 def staging_dir(parent, prefix, nt=None):
     """A fresh directory inside `parent` to stage content in before it is moved
     into place; the caller removes it. On Windows it is a plain directory, so
@@ -434,28 +441,52 @@ def staging_dir(parent, prefix, nt=None):
     raise FileExistsError(f"no free staging dir name in {parent}")
 
 
-def perform(plan):
-    """Execute a swap_plan. The steps are tiny on purpose: the logic lives in
-    swap_plan(), where it is unit-tested."""
-    for step in plan:
-        if step[0] == "rename":
-            os.replace(step[1], step[2])
-        elif step[0] in ("move", "replace"):
-            shutil.move(step[1], step[2]) if step[0] == "move" else os.replace(step[1], step[2])
-        elif step[0] == "chmod":
-            os.chmod(step[1], os.stat(step[1]).st_mode | 0o755)
-
-
 def confirmed(answer):
     return answer.strip().lower().startswith("y")
 
 
-def _download_and_swap(url, tag, digest=None):
-    """Download the archive at `url`, swap the running binary and reinstall
-    racecast-ui. Shared by the latest-release flow and the --tag flow. Prints
-    progress. When `digest`, GitHub's published SHA-256, is given, the download is
-    verified before anything is extracted or swapped, and a mismatch aborts with
-    nothing changed."""
+def _refuse_while_live(services):
+    why = services.refusal() if services else ""
+    if why:
+        sys.exit(f"update: {why}. Nothing was changed.")
+
+
+def _install(files, services, trash):
+    """Stop the services, swap `files` [(new, dst)], start the services from the new binary
+    (the last dst). Any failure brings the old files and services back and exits."""
+    swap = Swap()
+    exe = files[-1][1]
+    started = False
+    try:
+        if services:
+            services.stop()
+        for new, dst in files:
+            swap.place(new, dst)
+        started = True
+        if services and not services.start(exe):
+            raise RuntimeError("the relay did not start with the new version")
+    except (OSError, RuntimeError, KeyboardInterrupt) as exc:
+        why = str(exc) or "interrupted"
+        print(f"update: {why}. Going back to the old version.")
+        if services and started:
+            services.stop_started(exe)
+        try:
+            swap.undo(trash)
+        except OSError as undo_exc:
+            sys.exit(f"update: could not put the old files back ({undo_exc}). Rename the "
+                     f"*-old files in {os.path.dirname(exe)} back by hand.")
+        back = services.start(exe) if services else True
+        sys.exit(f"update: failed ({why}). The old version is installed"
+                 + ("." if back else ", but its relay did not start. Check: racecast relay logs"))
+    swap.drop_old()
+
+
+def _download_and_swap(url, tag, digest=None, services=None):
+    """Download the archive at `url` and replace racecast, racecast-ui and, with `services`
+    (update_services.Services), every running part of this install. Refuses while a program may
+    be live. The download is verified against `digest`, GitHub's published SHA-256, and test
+    run before anything stops."""
+    _refuse_while_live(services)
     exe = sys.executable
     # Tempdir NEXT TO the binary so the final swap is an atomic same-filesystem
     # rename: a system tempdir can be another filesystem (EXDEV) and a
@@ -489,30 +520,25 @@ def _download_and_swap(url, tag, digest=None):
         new = extract_binary(archive, td)
         if not new:
             sys.exit("update: archive did not contain the racecast binary. Aborted, nothing changed.")
-        try:
-            perform(swap_plan(sys.platform, exe, new))
-        except OSError as exc:
-            hint = (" Restore by renaming racecast-old.exe back to racecast.exe."
-                    if sys.platform.startswith("win") and not os.path.exists(exe) else "")
-            sys.exit(f"update: swap failed ({exc}).{hint}")
-        try:
-            ui_path = install_ui(td, os.path.dirname(exe), sys.platform)
-        except OSError as exc:
-            ui_path = None
-            print(f"update: note, racecast-ui not installed ({exc}). "
-                  "Use `racecast ui` from the CLI, or reinstall the archive.")
+        if services and not services.check(new):
+            sys.exit("update: the downloaded binary does not run on this machine. Aborted, "
+                     "the binary is unchanged.")
+        files = [(new, exe)]
+        ui_new = os.path.join(td, ui_asset_name(sys.platform))
+        if os.path.exists(ui_new):        # releases before 1.2 carried none
+            files.insert(0, (ui_new, os.path.join(os.path.dirname(exe), ui_asset_name(sys.platform))))
+        _refuse_while_live(services)      # the download took a while
+        _install(files, services, td)
     finally:
         shutil.rmtree(td, ignore_errors=True)
-    print(f"updated to {tag}. Restart racecast to use it.")
-    if ui_path:
-        print(f"installed {os.path.basename(ui_path)} next to racecast.")
-        print("If the Control Center is open, fully quit and relaunch it to load "
-              "the new version; the running one is still the old build.")
-    if sys.platform.startswith("win"):
-        print("(old binaries are kept as *-old.exe and removed on the next start)")
+    print(f"updated to {tag}.")
+    if services:
+        services.finish(exe)
+    else:
+        print("Restart racecast to use it.")
 
 
-def main():
+def main(services=None):
     ap = argparse.ArgumentParser(prog="update", add_help=True)
     ap.add_argument("--check", action="store_true", help="report only, change nothing")
     ap.add_argument("--yes", action="store_true", help="skip the confirmation prompt")
@@ -550,7 +576,7 @@ def main():
         if not a.yes and not confirmed(input("Download and replace this binary? [y/N] ")):
             print("aborted.")
             return
-        _download_and_swap(url, tag, expected_digest(release, sys.platform))
+        _download_and_swap(url, tag, expected_digest(release, sys.platform), services)
         return
 
     try:
@@ -576,7 +602,7 @@ def main():
     if not a.yes and not confirmed(input("Download and replace this binary? [y/N] ")):
         print("aborted.")
         return
-    _download_and_swap(url, tag, expected_digest(release, sys.platform))
+    _download_and_swap(url, tag, expected_digest(release, sys.platform), services)
 
 
 if __name__ == "__main__":
