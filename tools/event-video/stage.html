@@ -129,6 +129,8 @@ async function setup(cfg) {
 const FRAME_SLACK = 0.1;
 /* How often a seek is repeated while the video keeps presenting another frame. */
 const MAX_SEEKS = 3;
+/* How long a finished seek waits for a new picture before it is sought again, without using up a try. */
+const PICTURE_MS = 5000;
 
 /* Resolves true once the seek to t has finished and the video presents the frame at t, false on an
    error or when it keeps presenting another frame. 'seeked' alone is not enough: under load Chrome
@@ -140,10 +142,13 @@ function seek(video, t) {
     return Promise.resolve(true);
   }
   return new Promise(res => {
-    let seeks = 0;
+    let seeks = 1;
     let sought = false;
+    let leaving = false;
     let watch = null;
+    let nudge = null;
     const settle = ok => {
+      clearTimeout(nudge);
       video.cancelVideoFrameCallback(watch);
       video.removeEventListener('seeked', landed);
       video.removeEventListener('error', failed);
@@ -151,8 +156,19 @@ function seek(video, t) {
     };
     const go = () => {
       if (seeks++ === MAX_SEEKS) return settle(false);
+      again();
+    };
+    /* Chrome presents nothing for a seek to where the video already stands, so it leaves and comes back.
+       It returns only once it has left: both at once can leave Chrome seeking for good. */
+    const again = () => {
+      clearTimeout(nudge);
       sought = false;
-      video.currentTime = t;
+      leaving = true;
+      video.currentTime = t > FRAME_SLACK ? 0 : t + 1;
+    };
+    const late = () => {
+      console.warn(`stage: ${video.closest('.view').dataset.view} still waits for its picture at ${t} s`);
+      again();
     };
     const presented = (now, frame) => {
       watch = video.requestVideoFrameCallback(presented);
@@ -162,14 +178,21 @@ function seek(video, t) {
       else go();
     };
     const landed = () => {
+      if (leaving) {
+        leaving = false;
+        video.currentTime = t;
+        return;
+      }
       sought = true;
-      if (at(video.shownAt)) settle(true);
+      if (at(video.shownAt)) return settle(true);
+      clearTimeout(nudge);
+      nudge = setTimeout(late, PICTURE_MS);
     };
     const failed = () => settle(false);
     video.addEventListener('seeked', landed);
     video.addEventListener('error', failed);
     watch = video.requestVideoFrameCallback(presented);
-    go();
+    video.currentTime = t;
   });
 }
 

@@ -404,6 +404,14 @@ def render_segment(page, plan, a, b, path, ffmpeg, popen=subprocess.Popen, alive
     os.replace(part, path)
 
 
+def report_waits(page, worker=0):
+    """Print the stage page's own warnings, so a render that waits for a picture says so."""
+    def show(msg):
+        if msg.text.startswith("stage: "):
+            print(f"[worker {worker}] {msg.text}", flush=True)
+    page.on("console", show)
+
+
 def capture(job):
     """A worker: render its segments of the film into mp4 files."""
     from playwright.sync_api import sync_playwright
@@ -414,6 +422,7 @@ def capture(job):
         browser = pw.chromium.launch(args=["--force-color-profile=srgb", "--autoplay-policy=no-user-gesture-required"])
         try:
             page = browser.new_page(viewport={"width": w, "height": h}, device_scale_factor=1)
+            report_waits(page, job["worker"])
             page.goto(job["url"] + "/stage/" + STAGE)
             urls = {int(k): job["url"] + v for k, v in job["urls"].items()}
             page.evaluate("cfg => setup(cfg)", plan.stage_config(urls))
