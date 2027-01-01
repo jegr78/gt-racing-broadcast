@@ -1338,8 +1338,8 @@ def _stage(pw, url):
 
 def _settled(page, call, arg):
     """The result of an async stage function; names what each video waits for when it never settles."""
-    page.evaluate("([call, arg]) => { window.settled = null; window[call](arg).then(r => { window.settled = {r}; }); }",
-                  [call, arg])
+    page.evaluate("([call, arg]) => { window.settled = null; window[call](arg)"
+                  ".then(r => { window.settled = {r}; }, e => { window.settled = {error: String(e)}; }); }", [call, arg])
     try:
         page.wait_for_function("() => window.settled !== null")
     except Exception as exc:
@@ -1347,7 +1347,9 @@ def _settled(page, call, arg):
             view: v.closest('.view').dataset.view, shownAt: v.shownAt, currentTime: v.currentTime, seeking: v.seeking,
             readyState: v.readyState, networkState: v.networkState, error: v.error && v.error.message}))""")
         raise AssertionError(f"{call} never settled: {videos}") from exc
-    return page.evaluate("() => window.settled.r")
+    settled = page.evaluate("() => window.settled")
+    assert "error" not in settled, f"{call} failed: {settled['error']}"
+    return settled.get("r")
 
 
 def t_the_stage_page_lays_out_a_frame_without_overlap():
@@ -1597,18 +1599,12 @@ def t_a_video_that_never_presents_the_seeked_frame_is_reported():
             _settled(page, "setup", p.stage_config({0: url + "/media/0.webm"}))
             page.evaluate("""() => {
                 window.pending = [];
-                window.seekedCount = 0;
-                document.querySelector('.view video').addEventListener('seeked', () => window.seekedCount++);
+                document.querySelector('.view video').addEventListener('seeked', () => setTimeout(() => window.present(0)));
                 HTMLVideoElement.prototype.requestVideoFrameCallback = cb => window.pending.push(cb);
                 HTMLVideoElement.prototype.cancelVideoFrameCallback = () => {};
                 window.present = mediaTime => window.pending.splice(0).forEach(cb => cb(0, {mediaTime}));
             }""")
-            page.evaluate("s => { window.done = null; setFrame(s).then(d => { window.done = d; }); }", state)
-            for seen in range(1, 5):
-                page.wait_for_function(f"() => window.seekedCount >= {seen} || window.done !== null")
-                page.evaluate("() => window.present(0)")
-            page.wait_for_function("() => window.done !== null")
-            done = page.evaluate("() => window.done")
+            done = _settled(page, "setFrame", state)
             assert not done["ok"] and any("did not land" in x for x in done["problems"]), \
                 f"a video that keeps presenting another frame fails the frame instead of looping: {done}"
             assert not errors, errors
@@ -1616,31 +1612,91 @@ def t_a_video_that_never_presents_the_seeked_frame_is_reported():
             browser.close()
 
 
-def t_a_seek_whose_picture_was_lost_is_sought_again():
+LOSE_FIRST_PICTURE = """swallow => {
+    const request = HTMLVideoElement.prototype.requestVideoFrameCallback;
+    window.lost = 0;
+    let arrived = false;
+    document.querySelector('.view video').addEventListener('seeked', () => { arrived = true; });
+    HTMLVideoElement.prototype.requestVideoFrameCallback = function (cb) {
+        const video = this;
+        const older = () => setTimeout(() => arrived ? cb(0, {mediaTime: 0}) : older());
+        return request.call(video, function seen(now, frame) {
+            if (window.lost || Math.abs(frame.mediaTime - 1) >= 0.1) return cb(now, frame);
+            window.lost++;
+            if (swallow) request.call(video, seen);
+            else older();
+        });
+    };
+}"""
+
+
+def _lost_picture(swallow):
+    """(setFrame's answer, what the render printed) when the first picture at the sought time is lost."""
+    p = fp.Plan(_one_view_timeline(), available={0})
+    out = io.StringIO()
+    with _served_video() as url, _playwright()() as pw:
+        browser, page, errors = _stage(pw, url + "/stage/stage.html")
+        try:
+            with contextlib.redirect_stdout(out):
+                fr.report_waits(page, 3)
+                _settled(page, "setup", p.stage_config({0: url + "/media/0.webm"}))
+                page.evaluate(LOSE_FIRST_PICTURE, swallow)
+                done = _settled(page, "setFrame", _at(p, 1.0))
+            assert page.evaluate("() => window.lost") == 1, "the first picture at the sought time is lost"
+            assert not errors, errors
+        finally:
+            browser.close()
+    return done, out.getvalue()
+
+
+def t_a_seek_that_presents_an_older_picture_is_repeated_at_once():
+    if _playwright() is None or not _has_ffmpeg():
+        return
+    done, printed = _lost_picture(swallow=False)
+    assert done["ok"], f"the video presents its picture again: {done}"
+    assert printed == "", f"the repeated seek brings the picture without the wait for a missing one: {printed!r}"
+
+
+def t_a_seek_whose_picture_never_arrives_is_reported_and_sought_again():
+    if _playwright() is None or not _has_ffmpeg():
+        return
+    done, printed = _lost_picture(swallow=True)
+    assert done["ok"], f"the video presents its picture again: {done}"
+    assert "[worker 3] stage: director still waits for its picture at 1 s" in printed, \
+        f"a render that waits for a picture says so: {printed!r}"
+
+
+def t_a_video_that_already_stands_at_the_sought_time_still_presents_its_picture():
     sync_playwright = _playwright()
     if sync_playwright is None or not _has_ffmpeg():
         return
     p = fp.Plan(_one_view_timeline(), available={0})
-    state = _at(p, 1.0)
+    state = dict(_at(p, 1.0), sources={"director": [0, 0.0]})
     with _served_video() as url, sync_playwright() as pw:
         browser, page, errors = _stage(pw, url + "/stage/stage.html")
         try:
             _settled(page, "setup", p.stage_config({0: url + "/media/0.webm"}))
-            page.evaluate("""() => {
-                const request = HTMLVideoElement.prototype.requestVideoFrameCallback;
-                window.lost = 0;
-                HTMLVideoElement.prototype.requestVideoFrameCallback = function (cb) {
-                    return request.call(this, (now, frame) => {
-                        const stale = !window.lost && Math.abs(frame.mediaTime - 1) < 0.1;
-                        if (stale) window.lost++;
-                        cb(now, stale ? {mediaTime: 0} : frame);
-                    });
-                };
-            }""")
+            page.wait_for_function("() => document.querySelector('.view video').readyState >= 2")
+            page.evaluate("async () => { for (let i = 0; i < 10; i++) await new Promise(requestAnimationFrame); }")
             done = _settled(page, "setFrame", state)
-            assert page.evaluate("() => window.lost") == 1, "the first picture at the sought time is lost"
-            assert done["ok"], f"the video presents its picture again: {done}"
+            assert done["ok"], f"a picture presented before the seek began is presented again: {done}"
             assert not errors, errors
+        finally:
+            browser.close()
+
+
+def t_a_stage_function_that_throws_fails_with_its_own_error():
+    sync_playwright = _playwright()
+    if sync_playwright is None:
+        return
+    with sync_playwright() as pw:
+        browser, page, _errors = _stage(pw, "file://" + os.path.join(VIDEO, "stage.html").replace(os.sep, "/"))
+        try:
+            _settled(page, "setup", None)
+        except AssertionError as exc:
+            assert "setup failed: TypeError" in str(exc), f"the page's own error is named: {exc}"
+        else:
+            raise AssertionError("a stage function that throws fails the test")
         finally:
             browser.close()
 

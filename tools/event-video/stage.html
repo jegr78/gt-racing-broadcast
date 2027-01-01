@@ -142,8 +142,9 @@ function seek(video, t) {
     return Promise.resolve(true);
   }
   return new Promise(res => {
-    let seeks = 0;
+    let seeks = 1;
     let sought = false;
+    let leaving = false;
     let watch = null;
     let nudge = null;
     const settle = ok => {
@@ -155,14 +156,19 @@ function seek(video, t) {
     };
     const go = () => {
       if (seeks++ === MAX_SEEKS) return settle(false);
-      sought = false;
-      video.currentTime = t;
+      again();
     };
-    /* Chrome presents nothing for a seek to where the video already stands, so it leaves and comes back. */
+    /* Chrome presents nothing for a seek to where the video already stands, so it leaves and comes back.
+       It returns only once it has left: both at once can leave Chrome seeking for good. */
     const again = () => {
+      clearTimeout(nudge);
       sought = false;
+      leaving = true;
       video.currentTime = t > FRAME_SLACK ? 0 : t + 1;
-      video.currentTime = t;
+    };
+    const late = () => {
+      console.warn(`stage: ${video.closest('.view').dataset.view} still waits for its picture at ${t} s`);
+      again();
     };
     const presented = (now, frame) => {
       watch = video.requestVideoFrameCallback(presented);
@@ -172,16 +178,21 @@ function seek(video, t) {
       else go();
     };
     const landed = () => {
+      if (leaving) {
+        leaving = false;
+        video.currentTime = t;
+        return;
+      }
       sought = true;
       if (at(video.shownAt)) return settle(true);
       clearTimeout(nudge);
-      nudge = setTimeout(again, PICTURE_MS);
+      nudge = setTimeout(late, PICTURE_MS);
     };
     const failed = () => settle(false);
     video.addEventListener('seeked', landed);
     video.addEventListener('error', failed);
     watch = video.requestVideoFrameCallback(presented);
-    go();
+    video.currentTime = t;
   });
 }
 
