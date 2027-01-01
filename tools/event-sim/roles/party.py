@@ -41,7 +41,7 @@ DURATION = re.compile(r"\d{1,2}:[0-5]\d:[0-5]\d")   # H:MM:SS as the panel's tim
 RADIO_SETTINGS, RADIO_SETUPS = "/api/driver-radio", "/api/driver-radio/setups"
 # The Driver radio setup's switches by their label.
 RADIO_SWITCHES = {"engineer": "Enable AI Race Engineer", "lap_updates": "Short status after every lap",
-                  "race_reports": "Start and finish report", "pit_interview": "Interview after a pit stop",
+                  "race_reports": "Start and finish report", "pit_interview": "Ask for the compound after a tyre change",
                   "voice": "Enable native voice", "speech": "Speak answers"}
 ANSWER_S = 60.0          # how long the driver desk may take to ask its next question
 FLAG_SIGNALS, FLAG_ROUTE = ("chip", "graphic", "both", "off"), "/api/flag-signals"
@@ -1960,7 +1960,7 @@ class CommentatorRole(LiveColumn, CrewChat, Surface):
 @register
 class RadioRole(Surface):
     """The Driver Radio desk of `radio:<crew name>`: `answer` (value: the button of the
-    question the desk asks after a pit stop, such as yes, changed or RH; timeout: seconds
+    question the desk asks, such as RH after a tyre change or yes for the final lap; timeout: seconds
     the question may take to show) and `read` (count, timeout: the radio's messages, oldest
     first, once it holds that many)."""
     kind = "radio"

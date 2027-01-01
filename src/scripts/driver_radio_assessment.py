@@ -322,15 +322,13 @@ def _finish_text(position, best_s):
     return text+(f', best lap: {_lap_clock(best_s)}' if best_s is not None else '.')
 
 
-def _mandatory(snapshot, setup, service, dismissed=()):
+def _mandatory(snapshot, setup, service):
     """What the declared mandatory rules still require: each pit stop counts
-    once, also across the line, compounds count once declared as fitted.
-    `dismissed` are the entry laps of stops the driver answered with no."""
+    once, also across the line, compounds count once declared as fitted."""
     rows = [r for r in (snapshot.get('laps') or []) if r.get('session_id') == snapshot.get('session_id')]
     current = snapshot.get('current') or {}
     pits = {r.get('id') if r.get('pit_entry_lap') is None else r['pit_entry_lap'] for r in [*rows, current]
-            if 'pit' in (r.get('lap_role'), r.get('analysis_role')) and not r.get('non_race')
-            and (r.get('pit_entry_lap') is None or r['pit_entry_lap'] not in dismissed)}
+            if 'pit' in (r.get('lap_role'), r.get('analysis_role')) and not r.get('non_race')}
     required = setup.get('mandatory_stops')
     left = max(0, required-len(pits)) if required is not None else None
     fitted = {setup.get('starting_compound'), current.get('compound'),
@@ -551,7 +549,7 @@ def _counted_in_race_laps(snapshot, skip):
     return dict(snapshot, laps=[shift(r) for r in snapshot.get('laps') or []], current=shift(snapshot.get('current')))
 
 
-def assess(snapshot, session=None, limits=None, dismissed_stops=(), start_span_s=None, final_lap=None,
+def assess(snapshot, session=None, limits=None, start_span_s=None, final_lap=None,
            race_left_s=None):
     """Return allowlisted facts/English text for one immutable shared snapshot. `start_span_s`:
     the seconds from the session's first position at lap counter 0 to its first line crossing.
@@ -670,7 +668,7 @@ def assess(snapshot, session=None, limits=None, dismissed_stops=(), start_span_s
     asked_position = _position(snapshot, live)
     position = asked_position if kind != 'practice' else None
     total = number(race_setup.get('laps'), True)
-    mandatory = _mandatory(snapshot, setup, service, [lap-skip for lap in dismissed_stops]) if raced else dict(stops_done=None, stops_left=None,
+    mandatory = _mandatory(snapshot, setup, service) if raced else dict(stops_done=None, stops_left=None,
                                                                          compounds_missing=[], text=None)
     completed = 0 if lap and lap.get('non_race') else number(lap.get('lap'), True) if lap else None
     race_laps = total is not None and completed is not None

@@ -48,10 +48,8 @@ PIT_VOICE_ANSWER_S = 40.0
 TIME_MARKS_MIN = (30, 15, 10, 5)   # besides every full hour
 TIME_JUMP_S = 30
 
-PIT_OPTIONS = dict(stop=[('yes', 'Yes, pit stop'), ('no', 'No pit stop')],
-                   tyres=[('changed', 'New tyres'), ('unchanged', 'No tyre change')],
-                   compound=[*((code, name[0].upper()+name[1:]) for code, name in assessment.COMPOUND_NAMES.items()),
-                             ('unknown', "Don't know")])
+PIT_QUESTION = 'Which compound?'
+PIT_OPTIONS = [*((code, name[0].upper()+name[1:]) for code, name in assessment.COMPOUND_NAMES.items()), ('unknown', "Don't know")]
 # A message leaves the HUD in these states even before it expires.
 FINAL_OPTIONS = [('yes', 'Yes, final lap'), ('no', 'No, not yet')]
 HUD_GONE = ('superseded','cancelled','expired')
@@ -134,7 +132,6 @@ class Service:
         self._noted = None  # the session and setup last written to the recording context
         self._pit_interview = False
         self._pit_reset(None)
-        self._stops = {}  # (session, entry lap) of answered stops -> whether one of them counts
         self._recording_session = None  # the recording's session number, for the journal
 
     def start(self):
@@ -399,7 +396,6 @@ class Service:
             self._pit_interview = config['announcements']['pit_interview'] is True
             if snapshot.get('session_id') != self._pit_session:
                 self._pit_reset(snapshot.get('session_id'))
-                self._stops = {k: v for k, v in self._stops.items() if k[0] == self._pit_session}
             now = self.clock()
             self._expire(now)
             signature = (key, snapshot.get('revision'), snapshot.get('receipt', {}).get('state'),
@@ -407,7 +403,6 @@ class Service:
             if enabled and signature != self._signature:
                 span = self._start_span
                 result = assessment.assess(snapshot, declared, config.get('limits'),
-                                           [lap for (_session, lap), counts in self._stops.items() if not counts],
                                            span[2] if span and span[0] == snapshot.get('session_id') else None,
                                            self._final, self._race_left(snapshot, declared['setup']))
                 self._assessment = result
@@ -674,7 +669,7 @@ class Service:
         self._signature = None  # The lap status and the finish depend on the answer.
         return self._say('Copy, final lap.' if kind == 'yes' else 'Copy, not the final lap.', heard, 'interview')
 
-    # --- the status and the interview after a pit stop (#1660) ---------------------------------
+    # --- the status and the compound question after a pit stop (#1660) ---------------------------------
 
     def _pit_asking(self):
         return self._interview is not None and self._interview.get('kind') == 'pit'
@@ -706,27 +701,25 @@ class Service:
                 self._pit_retry()
         elif self._interview is not None:
             return True  # The setup questions end first.
-        elif self._pit_interview and not opened['asked'] and opened['stop']['race']:
+        elif self._pit_interview and not opened['asked'] and opened['stop']['race'] and opened['stop']['tyres']:
             opened['asked'] = True
-            self._interview = dict(kind='pit', step='stop', repeated=False, readbacks=[], asked=0, voice=True, answers={})
+            self._interview = dict(kind='pit', repeated=False, readbacks=[], asked=0, voice=True)
             self._pit_ask()
         else:
             self._pit_finish()
         return self._stop_open is not None
 
     def _pit_ask(self, question=None, again=False):
-        interview, stop = self._interview, self._stop_open['stop']
-        text = dict(stop='Confirm pit stop?', compound='Which compound?',
-                    tyres='I see new tyres, confirm?' if stop['tyres'] else 'No tyre change seen, confirm?')[interview['step']]
+        interview = self._interview
         spoken = interview['voice'] and self._voice_enabled and self._speech_enabled and self._audio_output
         interview['asked'] += 1
         interview['deadline'] = self.clock() + (PIT_VOICE_ANSWER_S if spoken else PIT_ANSWER_S)
-        message = self._say(('Say again. ' if again else '') + text, question, 'interview')
-        interview.update(message=message['id'], text=text)
+        message = self._say(('Say again. ' if again else '') + PIT_QUESTION, question, 'interview')
+        interview.update(message=message['id'], text=PIT_QUESTION)
         return message
 
     def _pit_retry(self, question=None):
-        """Ask once more, then the measured values stand."""
+        """Ask once more, then the compound stays unknown."""
         if self._interview['repeated']:
             return self._pit_finish(question)
         self._interview['repeated'] = True
@@ -737,29 +730,12 @@ class Service:
         listened for the previous answer, so what was heard does not belong to it."""
         return self._messages.get(self._interview['message'], {}).get('state') in ('queued', 'playing')
 
-    def _pit_reply(self, kind, code, heard, by):
-        interview, stop = self._interview, self._stop_open['stop']
-        answers = interview['answers']
-        if kind == 'unclear':
-            return self._pit_retry()  # Wake-free speech that answers nothing is not kept.
-        interview['by'] = by
-        if interview['step'] == 'stop':
-            answers['stop'] = kind == 'yes'
-            if not answers['stop']:
-                return self._pit_finish(heard)
-            step = 'tyres'
-        elif interview['step'] == 'tyres':
-            answers['tyres'] = dict(yes=stop['tyres'], no=not stop['tyres'], unchanged=False).get(kind, True)
-            if not answers['tyres'] or code:
-                return self._pit_finish(heard, code)
-            step = 'compound'
-        else:
-            return self._pit_finish(heard, code)
-        interview.update(step=step, repeated=False)
-        return self._pit_ask(heard)
+    def _pit_reply(self, code, heard, by):
+        self._interview['by'] = by
+        return self._pit_finish(heard, code)
 
     def _pit_finish(self, heard=None, code=None):
-        """Close the stop with one status; without a clear answer the measured values stand."""
+        """Close the stop with one status; without a clear answer the compound stays unknown."""
         self._stop_closing = True  # the status of this stop comes before any new question
         try:
             return self._pit_close(heard, code)
@@ -768,27 +744,16 @@ class Service:
 
     def _pit_close(self, heard, code):
         interview, stop = self._interview if self._pit_asking() else {}, self._stop_open['stop']
-        answers, held = interview.get('answers', {}), self._lap_held
         if interview:
             self._interview = None
         self._stop_open = self._lap_held = self._lap_due = None
-        self._pit_journal(stop, answers, code, interview.get('by'))
-        prefix, text = '', None
-        key = (self._pit_session, stop['lap'])
-        self._stops[key] = self._stops.get(key, False) or answers.get('stop') is not False
-        self._signature = None  # The mandatory count depends on the answer.
-        if answers.get('stop') is False:
-            self.refresh(force=True)
-            prefix = 'Copy, no stop.'
-            if held is not None and held == self._assessment.get('latest_lap_id'):
-                text = self._assessment['lap_text']
-        elif interview and answers.get('tyres', stop['tyres']):
-            prefix = self._fitted(stop, code)
+        self._pit_journal(stop, code, interview.get('by'))
+        prefix = self._fitted(stop, code) if interview else ''
         result = self._assessment
-        if not interview and not self._lap_updates:
+        if not self._lap_updates and not (self._pit_interview and stop['race']):
             self._fuel_call(result, self.clock())
             return None
-        text = ' '.join(t for t in (prefix, text or result.get('pit_text')) if t)
+        text = ' '.join(t for t in (prefix, result.get('pit_text')) if t)
         if not text:
             return None
         message = self._publish_lap(text, result, self.clock(), 'pit_status')
@@ -811,26 +776,26 @@ class Service:
             pass  # The session just ended: there is nothing to book.
         return ''
 
-    def _pit_journal(self, stop, answers, code, by):
-        """The measured stop next to the driver's answers, so a false detection stays visible."""
+    def _pit_journal(self, stop, code, by):
+        """The measured stop with the compound the driver named."""
         if self.recording is None:
             return
         try:
             self.recording.journal(dict(event='pit_stop', at=self.wall(), session=self._recording_session, lap=stop['lap'],
                                         measured={k: stop[k] for k in ('entry', 'exit', 'stand_s', 'tyres', 'fuel_l', 'line')},
-                                        answers=dict(answers, **({'compound': code} if code else {})), by=by))
+                                        answers={'compound': code} if code else {}, by=by))
         except (OSError, ValueError, TypeError):
             pass  # A full disk or a vanished capture leaves the journal incomplete.
 
     def _question(self):
-        """The open yes/no question with its answers, for the buttons in the panel."""
+        """The open question with its answers, for the buttons in the panel."""
         if self._final_asking():
             return dict(id=self._interview['message'], text=self._interview['text'],
                         options=[dict(value=v, label=t) for v, t in FINAL_OPTIONS])
         if not self._pit_asking() or self._stop_open is None:
             return None
         return dict(id=self._interview['message'], text=self._interview['text'],
-                    options=[dict(value=v, label=t) for v, t in PIT_OPTIONS[self._interview['step']]])
+                    options=[dict(value=v, label=t) for v, t in PIT_OPTIONS])
 
     def answer_question(self, ident, value):
         """A tap on one of the offered answers; the same as saying it."""
@@ -849,9 +814,7 @@ class Service:
                 self._ticket.cancelled.set()
             if self._final_asking():
                 return self._final_reply(value, label)
-            if self._interview['step'] == 'compound':
-                return self._pit_reply('compound', None if value == 'unknown' else value, label, 'button')
-            return self._pit_reply(value, None, label, 'button')
+            return self._pit_reply(None if value == 'unknown' else value, label, 'button')
 
     def _position_change(self, result, now):
         """Names a settled position change within a lap, counted from the last called position."""
@@ -1203,8 +1166,8 @@ class Service:
             if self._pit_asking():
                 if self._pit_unspoken():
                     return None
-                kind, code = setup_voice.pit_reply(self._interview['step'], text)
-                return self._pit_reply(kind, code, text, 'voice')
+                code = setup_voice.pit_reply(text)
+                return self._pit_reply(code, text, 'voice') if code else self._pit_retry()  # Speech that answers nothing is not kept.
             step = setup_voice.INTERVIEW[self._interview['step']]
             kind, command = setup_voice.interview_reply(step, text)
             if kind == 'stop':

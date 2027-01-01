@@ -209,30 +209,14 @@ shot = "solo-pov-hud"
 caption = "The HUD shows the telemetry block while the recording runs"
 
 [[step]]
-id = "answer_stop"
+id = "answer_compound"
 at = "after:hud_block"
 role = "radio:Sim Driver"
 do = "answer"
-args = { value = "yes", timeout = 240 }
-expect = ["result('answer_stop').question == 'Confirm pit stop?'"]
-chapter = "The pit stop"
-caption = "After the stop in lap 3 the radio asks, the driver answers with the buttons"
-
-[[step]]
-id = "answer_tyres"
-at = "after:answer_stop"
-role = "radio:Sim Driver"
-do = "answer"
-args = { value = "changed", timeout = 20 }
-expect = ["result('answer_tyres').question == 'No tyre change seen, confirm?'"]
-
-[[step]]
-id = "answer_compound"
-at = "after:answer_tyres"
-role = "radio:Sim Driver"
-do = "answer"
-args = { value = "RH", timeout = 20 }
+args = { value = "RH", timeout = 240 }
 expect = ["result('answer_compound').question == 'Which compound?'"]
+chapter = "The pit stop"
+caption = "After the tyre change in lap 3 the radio asks for the compound, the driver answers with a button"
 
 [[step]]
 id = "race_laps"
@@ -250,19 +234,17 @@ at = "after:race_laps"
 role = "radio:Sim Driver"
 do = "read"
 usual = "5s"
-args = { count = 10, timeout = 30 }
-expect = ["result('radio').presets == ['lap', 'lap', 'lap', 'interview', 'interview', 'interview', 'pit_status', 'lap', 'lap', 'lap']",
-          "result('radio').kinds == ['lap', 'lap', 'lap', 'question', 'question', 'question', 'lap', 'lap', 'lap', 'lap']",
+args = { count = 8, timeout = 30 }
+expect = ["result('radio').presets == ['lap', 'lap', 'lap', 'interview', 'pit_status', 'lap', 'lap', 'lap']",
+          "result('radio').kinds == ['lap', 'lap', 'lap', 'question', 'lap', 'lap', 'lap', 'lap']",
           "result('radio').texts[0] == \"Starting P1, 6 laps. Let's go!\"",
           "having([result('radio').texts[1]], 'Lap 2, P1, last lap was a ', '5 to go', '1 mandatory stop left') != []",
           "having([result('radio').texts[2]], 'Lap 3, P1, last lap was a ', '4 to go', '1 mandatory stop left') != []",
-          "result('radio').texts[3] == 'Confirm pit stop?'",
-          "result('radio').texts[4] == 'No tyre change seen, confirm?'",
-          "result('radio').texts[5] == 'Which compound?'",
-          "having([result('radio').texts[6]], 'Copy, now on racing hard. P1, 3 to go') != []",
-          "having([result('radio').texts[7]], 'Lap 5, P1, last lap was a ', '2 to go') != []",
-          "having([result('radio').texts[8]], 'Lap 6, P1, last lap was a ', 'final lap') != []",
-          "having([result('radio').texts[9]], 'Started P1, finished P1, best lap: ') != []",
+          "result('radio').texts[3] == 'Which compound?'",
+          "having([result('radio').texts[4]], 'Copy, now on racing hard. P1, 3 to go') != []",
+          "having([result('radio').texts[5]], 'Lap 5, P1, last lap was a ', '2 to go') != []",
+          "having([result('radio').texts[6]], 'Lap 6, P1, last lap was a ', 'final lap') != []",
+          "having([result('radio').texts[7]], 'Started P1, finished P1, best lap: ') != []",
           "having(result('radio').texts, 'mandatory stop left') == [result('radio').texts[1], result('radio').texts[2]]",
           "result('radio').stops == 1"]
 caption = "Six laps, one stop counted, and the finish report"

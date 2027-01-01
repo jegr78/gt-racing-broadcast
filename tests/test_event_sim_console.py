@@ -28,7 +28,7 @@ drive.PACKETS_PER_TICK = 1   # the cipher is pure Python: one packet a tick keep
 REG = roles.default_registry()
 console = roles.console
 PORT = 33740
-ANSWERS = {"Confirm pit stop?": "yes", "No tyre change seen, confirm?": "changed", "Which compound?": "RH"}
+ANSWERS = {"Which compound?": "RH"}
 
 
 class Clock:
@@ -172,6 +172,7 @@ def _refusals(role, relay, tick):
     fails(lambda: role.do("laps", {"n": 0}), "whole number")
     fails(lambda: role.do("pit", {"lap": 0}), "GT7 lap of the stop")
     fails(lambda: role.do("pit", {"lap": 2, "seconds": 500}), "1-120")
+    fails(lambda: role.do("pit", {"lap": 2, "tyres": "RH"}), "true or false")
     role.do("start", {"start": "flying"})
     fails(lambda: role.do("laps", {"n": 5, "timeout": 20}), "closed 0 of 5 laps within 20s")
     stopped = role.do("stop", {})
@@ -215,15 +216,14 @@ def _race(role, relay, tick):
     role.do("laps", {"n": 6})
     tick(4.0)
     messages = relay.radio.history()["messages"]
-    assert [m["preset"] for m in messages] == ["lap", "lap", "lap", "interview", "interview", "interview",
-                                               "pit_status", "lap", "lap", "lap"], \
+    assert [m["preset"] for m in messages] == ["lap", "lap", "lap", "interview", "pit_status", "lap", "lap", "lap"], \
         f"solo-pov.toml expects this order: {[(m['preset'], m['text']) for m in messages]}"
-    assert [m["kind"] for m in messages] == ["lap"] * 3 + ["question"] * 3 + ["lap"] * 4
+    assert [m["kind"] for m in messages] == ["lap"] * 3 + ["question"] + ["lap"] * 4
     texts = [m["text"] for m in messages]
     for at, parts in enumerate((("Starting P1, 6 laps. Let's go!",),
                                 ("Lap 2, P1, last lap was a ", "5 to go", "1 mandatory stop left"),
                                 ("Lap 3, P1, last lap was a ", "4 to go", "1 mandatory stop left"),
-                                ("Confirm pit stop?",), ("No tyre change seen, confirm?",), ("Which compound?",),
+                                ("Which compound?",),
                                 ("Copy, now on racing hard. P1, 3 to go",),
                                 ("Lap 5, P1, last lap was a ", "2 to go"), ("Lap 6, P1, last lap was a ", "final lap"),
                                 ("Started P1, finished P1, best lap: ",))):

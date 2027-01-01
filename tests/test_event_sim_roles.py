@@ -1011,8 +1011,8 @@ def t_the_radio_desk_answers_the_open_question_and_reads_the_messages():
         assert "HTTP 503" in role.page()["error"], "a check on a desk that answers nothing reads the reason"
         docs["/console/driver-radio/messages"] = {"messages": [
             {"id": 1, "preset": "lap", "kind": "lap", "text": "Starting P1, 6 laps. Let's go!", "state": "queued"},
-            {"id": 2, "preset": "interview", "kind": "question", "text": "Confirm pit stop?", "state": "expired"}],
-            "question": {"id": 2, "text": "Confirm pit stop?"}}
+            {"id": 2, "preset": "interview", "kind": "question", "text": "Which compound?", "state": "expired"}],
+            "question": {"id": 2, "text": "Which compound?"}}
         docs["/console/driver-radio/snapshot"] = {"assessment": {"mandatory": {"stops_done": 1}}}
         fails(lambda: role.do("read", {"count": 3, "timeout": 4}), "3 radio messages")
         page.after(3.0, lambda: docs["/console/driver-radio/messages"]["messages"].append(
@@ -1030,14 +1030,14 @@ def t_the_radio_desk_answers_the_open_question_and_reads_the_messages():
     assert all(shown[k] == v for k, v in facts.items()) and facts["presets"] == ["lap", "interview"] and facts["kinds"] == ["lap", "question"], facts
     assert facts["messages"][0] == {"preset": "lap", "kind": "lap", "text": "Starting P1, 6 laps. Let's go!"}, \
         "a message is its preset, kind and text, never its delivery state"
-    assert facts["stops"] == 1 and facts["question"] == "Confirm pit stop?" and facts["texts"][1] == "Confirm pit stop?"
-    yes = '#driver-radio #ask button[data-answer="yes"]'
-    page.add("#driver-radio #ask p", text="Confirm pit stop?")
-    page.after(8.0, lambda: page.add(yes, on_click=lambda: page.respond("/console/driver-radio/answer", method="POST")))
+    assert facts["stops"] == 1 and facts["question"] == "Which compound?" and facts["texts"][1] == "Which compound?"
+    hard = '#driver-radio #ask button[data-answer="RH"]'
+    page.add("#driver-radio #ask p", text="Which compound?")
+    page.after(8.0, lambda: page.add(hard, on_click=lambda: page.respond("/console/driver-radio/answer", method="POST")))
     begin = page.clock.t
-    assert role.do("answer", {"value": "yes"}) == {"question": "Confirm pit stop?", "value": "yes"}
-    assert page.clock.t - begin >= 8.0 and page.clicks == [yes], "the button is pressed once the desk asks"
-    fails(lambda: role.do("answer", {"value": "RH", "timeout": 3}), "the question with the answer RH")
+    assert role.do("answer", {"value": "RH"}) == {"question": "Which compound?", "value": "RH"}
+    assert page.clock.t - begin >= 8.0 and page.clicks == [hard], "the button is pressed once the desk asks"
+    fails(lambda: role.do("answer", {"value": "RM", "timeout": 3}), "the question with the answer RM")
     fails(lambda: role.do("answer", {}), "value is the button's answer")
     fails(lambda: role.do("answer", {"value": "yes", "timeout": 0}), "timeout is a number above 0")
     fails(lambda: make(party.RadioRole), "radio:<crew name>")

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The status and the interview after a pit stop (#1660)."""
+"""The status and the compound question after a pit stop (#1660)."""
 import json,sys,tempfile
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src/scripts'))
@@ -83,67 +83,45 @@ def t_from_the_next_lap_on_the_lap_status_comes_as_usual():
     assert len(r.texts)==2 and r.texts[1].startswith('Lap 6, P5, last lap was a 1:31.000'),r.texts
 
 
-def t_the_interview_confirms_the_stop_the_tyres_and_the_compound():
+def t_after_a_tyre_change_only_the_compound_is_asked():
     r=race();r.stop();r.step(6)
-    assert r.texts==['Confirm pit stop?'] and [o['value'] for o in r.question['options']]==['yes','no'],r.texts
-    r.tap('yes');assert r.texts[-1]=='I see new tyres, confirm?'
-    r.tap('changed');assert r.texts[-1]=='Which compound?'
+    assert r.texts==['Which compound?'],r.texts
+    values=[o['value'] for o in r.question['options']]
+    assert 'RH' in values and values[-1]=='unknown' and not {'yes','no','changed','unchanged'}&set(values),values
     message=r.tap('RH')
     assert message['text']==r.texts[-1]=='Copy, now on racing hard. '+STATUS,r.texts
     assert r.question is None and r.f.session.read(r.f.service._binding)['service']['compound']=='RH'
     event=r.events()[0]
-    assert event['answers']=={'stop':True,'tyres':True,'compound':'RH'} and event['by']=='button' and event['lap']==4,event
-    r.step(30);assert len(r.texts)==4,r.texts
+    assert event['answers']=={'compound':'RH'} and event['by']=='button' and event['lap']==4,event
+    r.step(30);assert len(r.texts)==2,r.texts
+
+
+def t_a_stop_without_new_tyres_asks_nothing():
+    for lap_updates in (True,False):
+        r=race(lap_updates=lap_updates);r.stop(tyres=False);r.step(20)
+        assert r.texts==[STATUS] and r.question is None,(lap_updates,r.texts)
+        assert r.f.session.read(r.f.service._binding)['service'] is None
+        assert r.f.service.refresh()['assessment']['mandatory']['stops_left']==0,'the measured stop counts'
 
 
 def t_the_new_tyres_count_from_the_lap_they_were_fitted_in():
     for line in ('before','after',None):
-        r=race();r.stop(line);r.step(6);r.tap('yes');r.tap('changed');r.tap('RH')
+        r=race();r.stop(line);r.step(6);r.tap('RH')
         want={'before':5,'after':4,None:4}[line]
         row=next(x for x in [*r.f.snap['laps'],r.f.snap['current']] if x['lap']==want)
         assert r.f.session.read(r.f.service._binding)['service']['lap_id']==row['id'],line
 
 
-def t_the_driver_corrects_the_measured_tyres():
-    r=race();r.stop(tyres=False);r.step(6);r.tap('yes')
-    assert r.texts[-1]=='No tyre change seen, confirm?'
-    r.tap('unchanged');assert r.texts[-1]==STATUS and r.f.session.read(r.f.service._binding)['service'] is None
-    r=race();r.stop(tyres=False);r.step(6);r.tap('yes');r.tap('changed');assert r.texts[-1]=='Which compound?'
-    r=race();r.stop(tyres=True);r.step(6);r.tap('yes');r.tap('unchanged')
-    assert r.texts[-1]==STATUS and r.events()[0]['answers']['tyres'] is False and r.events()[0]['measured']['tyres'] is True
-
-
-def t_no_stop_gives_the_withheld_lap_status_and_does_not_count():
-    r=race();r.stop();r.step(6)
-    assert r.f.service.refresh()['assessment']['mandatory']['stops_left']==0
-    text=r.tap('no')['text']
-    assert text.startswith('Copy, no stop. Lap 5, P5, last lap was a 1:39.500') and '1 mandatory stop left' in text,text
-    r.step(20);assert len(r.texts)==2 and r.f.service.refresh()['assessment']['mandatory']['stops_done']==0,r.texts
-    assert r.events()[0]['answers']=={'stop':False}
-    r=race();r.stop(None);r.step(6)
-    assert r.tap('no')['text']=='Copy, no stop. P5, 5 to go, fuel for 5.0 laps.','no lap was completed in the pits'
-
-
-def t_a_real_stop_counts_next_to_a_false_one_in_the_same_lap():
-    for answers in (('no','yes'),('yes','no')):
-        r=race()
-        for answer in answers:
-            r.stop(None);r.step(6);r.tap(answer)
-            if answer=='yes':r.tap('unchanged')
-            r.step(1)
-        left=r.f.service.refresh()['assessment']['mandatory']['stops_left']
-        assert left==0,(answers,'the confirmed stop counts',left)
-
-
-def t_a_dismissed_stop_stays_dismissed_with_an_opening_lap():
-    r=race(setup={'laps':8,'mandatory_stops':1,'opening_lap':'formation'});r.stop();r.step(6);r.tap('no')
-    assert r.f.service.refresh()['assessment']['mandatory']['stops_left']==1
+def t_an_unknown_compound_still_starts_a_new_tyre_stint():
+    r=race();r.stop();r.step(6);r.tap('unknown')
+    service=r.f.session.read(r.f.service._binding)['service']
+    assert r.texts[-1]==STATUS and service['compound'] is None and r.events()[0]['answers']=={},(r.texts,service)
 
 
 def t_the_lap_to_the_box_is_no_stop_to_ask_about():
     with tempfile.TemporaryDirectory() as d:
         r=Race(d,setup={'laps':8,'opening_lap':'to_box'});snap=r.f.snap
-        snap['laps'].clear();snap['current'].update(id='c1',lap=1);r.stop('before',tyres=False);r.step(8)
+        snap['laps'].clear();snap['current'].update(id='c1',lap=1);r.stop('before');r.step(8)
         assert r.question is None and r.texts==['P5, 8 to go, fuel for 5.0 laps.'],r.texts
 
 
@@ -152,9 +130,9 @@ def t_a_stop_in_the_first_lap_names_the_whole_race():
     assert r.texts==['P5, 8 to go, fuel for 5.0 laps.'],r.texts
 
 
-def t_no_answer_asks_once_more_and_then_the_measured_values_stand():
+def t_no_answer_asks_once_more_and_then_the_compound_stays_unknown():
     r=race();r.stop();r.step(6);r.step(16)
-    assert r.texts==['Confirm pit stop?','Say again. Confirm pit stop?'],r.texts
+    assert r.texts==['Which compound?','Say again. Which compound?'],r.texts
     r.step(16);assert r.texts[-1]==STATUS and len(r.texts)==3 and r.question is None,r.texts
     service=r.f.session.read(r.f.service._binding)['service']
     assert service['compound'] is None,'new tyres were measured, their compound stays unknown'
@@ -163,68 +141,59 @@ def t_no_answer_asks_once_more_and_then_the_measured_values_stand():
 
 
 def t_spoken_answers_in_english_and_german():
-    for answers in (('yes','yes','racing medium'),('ja','passt','Rennreifen mittel'),('confirmed','new tyres','racing medium'),
-                    ('stimmt','racing medium')):
+    for answer in ('racing medium','Rennreifen mittel','medium','now on medium'):
         r=race(voice_on=True);r.stop();r.step(6);assert r.f.service.interview_waiting()
-        for text in answers:message=r.say(text)
-        assert message['text']=='Copy, now on racing medium. '+STATUS and not r.f.service.interview_waiting(),(answers,message['text'])
+        message=r.say(answer)
+        assert message['text']=='Copy, now on racing medium. '+STATUS and not r.f.service.interview_waiting(),(answer,message['text'])
         assert r.events()[0]['by']=='voice'
     r=race(voice_on=True);r.stop();r.step(6)
-    assert r.say('banana')['text']=='Say again. Confirm pit stop?'
-    assert r.say('banana')['text']==STATUS,'unclear twice: the measured values stand'
+    assert r.say('banana')['text']=='Say again. Which compound?'
+    assert r.say('yes')['text']==STATUS,'unclear twice: the compound stays unknown'
 
 
 def t_the_answer_vocabulary():
-    for step,text,want in (('stop','No.',('no',None)),('stop','kein Boxenstopp',('no',None)),('stop','racing hard',('unclear',None)),
-                           ('tyres','no change',('unchanged',None)),('tyres','keine neuen Reifen',('unchanged',None)),
-                           ('tyres','Reifenwechsel',('changed',None)),('tyres','racing hard',('compound','RH')),
-                           ('compound','intermediate',('compound','IM')),('compound','yes',('unclear',None)),('stop',None,('unclear',None)),
-                           ('stop','yes confirm',('yes',None)),('stop','Yes, confirm pit stop',('yes',None)),('tyres','yes correct',('yes',None)),
-                           ('stop','yes no',('unclear',None)),('stop','pit stop',('unclear',None)),('stop','no pit stop',('no',None)),
-                           ('compound','hard',('compound','RH')),('compound','now on medium',('compound','RM')),('compound','sports hard',('compound','SH')),
-                           ('compound','banana',('unclear',None))):
-        assert voice.pit_reply(step,text)==want,(step,text,voice.pit_reply(step,text))
-    words=set(voice.interview_words())
-    assert {'boxenstopp','kein','reifenwechsel','neue','same','change','tyres'}<=words
+    for text,want in (('racing hard','RH'),('intermediate','IM'),('hard','RH'),('now on medium','RM'),('jetzt auf medium','RM'),
+                      ('sports hard','SH'),('yes',None),('banana',None),('',None),(None,None)):
+        assert voice.pit_reply(text)==want,(text,voice.pit_reply(text))
     pit=set(voice.pit_words())
-    assert {'yes','no','confirm','racing','hard','intermediate','boxenstopp','jetzt'}<=pit and not {'pass','this','eight'}&pit,\
+    assert {'yes','no','racing','hard','intermediate','jetzt'}<=pit and not {'pass','this','eight','boxenstopp'}&pit,\
         'words of the setup interview must not compete with a short answer'
 
 
 def t_silence_and_a_failing_microphone_leave_the_buttons():
     r=race(voice_on=True);r.stop();r.step(6);binding=r.f.service._binding
-    ticket=r.f.service.take_playback();assert ticket.message['text']=='Confirm pit stop?'
+    ticket=r.f.service.take_playback();assert ticket.message['text']=='Which compound?'
     assert r.f.service.interview_timeout(binding) is None and len(r.texts)==1,'the question is still being spoken'
     r.f.service.finish_playback(ticket.id)
-    assert r.f.service.interview_timeout(binding)['text']=='Say again. Confirm pit stop?'
+    assert r.f.service.interview_timeout(binding)['text']=='Say again. Which compound?'
     assert r.f.service.interview_cancel('Voice unavailable.') is None and not r.f.service.interview_waiting()
-    assert r.question is not None;r.tap('no');assert r.texts[-1].startswith('Copy, no stop.')
+    assert r.question is not None;r.tap('RH');assert r.texts[-1].startswith('Copy, now on racing hard.')
 
 
 def t_a_tap_ends_the_spoken_question():
     r=race(voice_on=True);r.stop();r.step(6);ticket=r.f.service.take_playback()
-    r.tap('yes');assert ticket.cancelled.is_set() and r.texts[-1]=='I see new tyres, confirm?'
+    r.tap('RH');assert ticket.cancelled.is_set() and r.question is None
 
 
 def t_speech_from_before_the_question_was_spoken_answers_nothing():
-    r=race(voice_on=True);r.stop();r.step(6);r.hear();r.tap('yes');binding=r.f.service._binding
-    assert r.f.service.interview_answer('yes',binding) is None and r.f.service.interview_unclear(binding) is None
-    assert r.texts==['Confirm pit stop?','I see new tyres, confirm?'],r.texts
-    assert r.say('yes')['text']=='Which compound?','after the question the same word is an answer'
+    r=race(voice_on=True);r.stop();r.step(6);binding=r.f.service._binding
+    assert r.f.service.interview_answer('racing hard',binding) is None and r.f.service.interview_unclear(binding) is None
+    assert r.texts==['Which compound?'],r.texts
+    assert r.say('racing hard')['text'].startswith('Copy, now on racing hard.'),'after the question the same words are an answer'
 
 
 def t_lost_telemetry_closes_the_question_and_asks_again_when_it_returns():
     r=race();r.stop();r.step(6);old=r.question['id'];receipt=r.f.snap['receipt'];state=receipt['state']
     receipt['state']='stale';r.step(1);assert r.question is None
-    error(lambda:r.f.service.answer_question(old,'no'),'conflict')
+    error(lambda:r.f.service.answer_question(old,'RH'),'conflict')
     r.step(60);assert len(r.texts)==1,r.texts
-    receipt['state']=state;r.step(2);assert r.question['text']=='Confirm pit stop?' and len(r.texts)==2,r.texts
+    receipt['state']=state;r.step(2);assert r.question['text']=='Which compound?' and len(r.texts)==2,r.texts
 
 
 def t_an_old_question_or_a_foreign_answer_is_refused():
     r=race();r.stop();r.step(6);old=r.question['id']
-    error(lambda:r.f.service.answer_question(old,'RH'),'invalid_body');error(lambda:r.f.service.answer_question(old,['yes']),'invalid_body')
-    r.tap('yes');error(lambda:r.f.service.answer_question(old,'yes'),'conflict')
+    error(lambda:r.f.service.answer_question(old,'yes'),'invalid_body');error(lambda:r.f.service.answer_question(old,['RH']),'invalid_body')
+    r.tap('RH');error(lambda:r.f.service.answer_question(old,'RH'),'conflict')
 
 
 def t_no_fuel_call_in_the_pit_lane():
@@ -245,22 +214,19 @@ def t_a_pit_lane_visit_without_a_stop_only_delays_the_lap_status():
 
 
 def t_a_second_stop_replaces_the_open_interview():
-    r=race();r.stop();r.step(6);r.tap('yes');r.stop();r.step(6)
-    assert r.texts[-1]=='Confirm pit stop?' and r.question['options'][0]['value']=='yes',r.texts
+    r=race();r.stop();r.step(6);old=r.question['id'];r.stop();r.step(6)
+    assert r.texts==['Which compound?']*2 and r.question['id']!=old,r.texts
 
 
 def t_the_final_lap_question_of_a_race_on_time_waits_for_the_pit_interview():
     r=race(setup={'duration_min':8,'mandatory_stops':1});r.f.service._start_span=('s',0.0,20.0)
     r.f.service._signature=None;r.stop();r.step(6)
-    assert r.texts==['Confirm pit stop?'],r.texts
-    r.tap('no')
-    assert r.texts[1].startswith('Copy, no stop.') and r.texts[2:]==[],r.texts
-    r.step(1);assert r.texts[2:]==['Final lap?'] and r.question['options'][0]['label']=='Yes, final lap',r.texts
-    r.tap('yes');assert r.texts[-1]=='Copy, final lap.' and r.question is None
+    assert r.texts==['Which compound?'],r.texts
     r=race(setup={'duration_min':8,'mandatory_stops':1});r.f.service._start_span=('s',0.0,20.0)
-    r.f.service._signature=None;r.stop();r.step(6);r.tap('yes');r.tap('changed');r.tap('RH')
+    r.f.service._signature=None;r.stop();r.step(6);r.tap('RH')
     assert r.texts[-1].startswith('Copy, now on racing hard.') and 'Final lap?' not in r.texts,r.texts
     r.step(1);assert r.texts[-1]=='Final lap?',r.texts
+    r.tap('yes');assert r.texts[-1]=='Copy, final lap.' and r.question is None
 
 
 def t_an_open_final_lap_question_makes_the_pit_interview_wait():
@@ -268,9 +234,9 @@ def t_an_open_final_lap_question_makes_the_pit_interview_wait():
     r.f.service._signature=None;r.cross();r.step(6)
     assert r.texts[-1]=='Final lap?',r.texts
     r.stop(line=None,stands=3);r.step(2)
-    assert r.question['text']=='Final lap?' and 'Confirm pit stop?' not in r.texts,r.texts
+    assert r.question['text']=='Final lap?' and 'Which compound?' not in r.texts,r.texts
     r.tap('no');assert r.texts[-1]=='Copy, not the final lap.' and r.question is None,r.texts
-    r.step(8);assert r.texts[-1]=='Confirm pit stop?' and r.question['text']=='Confirm pit stop?',r.texts
+    r.step(8);assert r.texts[-1]=='Which compound?' and r.question['text']=='Which compound?',r.texts
 
 
 def t_a_stop_from_before_the_start_and_a_new_session_ask_nothing():

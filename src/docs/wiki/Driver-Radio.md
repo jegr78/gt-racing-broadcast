@@ -253,28 +253,25 @@ speaks at once, for a car that left without enough fuel. About 5 seconds after t
 follows, with the position, the laps to go and the fuel, for example
 `P5, 4 to go, fuel for 9.5 laps.` It has no lap time, because the pit lap says nothing about the
 pace, and it leaves out the laps to go while no race length in laps is set. Without the
-interview below it needs **Short status after every lap**. From the next lap on the lap update comes as usual.
+question below it needs **Short status after every lap**. From the next lap on the lap update comes as usual.
 
-**Interview after a pit stop** in the **AI Race Engineer** card is off by default. With it on, Jeff
-asks before that status:
+**Ask for the compound after a tyre change** in the **AI Race Engineer** card is off by default.
+With it on, Jeff asks `Which compound?` before that status when the stop brought new tyres.
+GT7 does not send the compound, while the stop and the tyre change are measured and need no
+answer. Say `racing hard`, `Rennreifen weich`, ... A plain `hard` means the racing tyre. The answer
+does the same as **Confirm a tyre change**. After a stop without new tyres only the status follows.
 
-| Question | Answers | What happens |
-|---|---|---|
-| `Confirm pit stop?` | `yes`, `yes, confirm`, `no` | `no`: the stop does not count for the mandatory stops, and the lap status held back during the stop follows at once |
-| `I see new tyres, confirm?` or `No tyre change seen, confirm?` | `yes`, `no`, `new tyres`, `no change`, or the compound right away | `no` turns the measured value around |
-| `Which compound?` (only with new tyres) | `racing hard`, `Rennreifen weich`, ... A plain `hard` means the racing tyre | the same as **Confirm a tyre change** |
+![The question after a tyre change in the Driver Radio panel](images/console-driver-radio-pit-interview.png)
 
-![The question after a pit stop in the Driver Radio panel](images/console-driver-radio-pit-interview.png)
-
-German answers work too (`ja`, `nein`, `neue Reifen`, `keine neuen Reifen`). No wake phrase is
+No wake phrase is
 needed: answer after the radio signal behind the question. Noise does not end the 5 seconds.
-The same answers are buttons in the **Driver Radio** panel, so the interview also works
-without voice or with a closed microphone. Without a clear answer Jeff asks once more. Then the
-measured values stand, the compound stays unknown, and the status follows. The fuel is never
+The compounds are buttons in the **Driver Radio** panel, so the question also works
+without voice or with a closed microphone. Without a clear answer Jeff asks once more. Then
+the compound stays unknown, and the status follows. The fuel is never
 asked, only reported. The stop at the end of a **Lap to the box** gets the status only.
 
 While a telemetry recording runs, its radio journal keeps every stop with the measured values and
-your answers, so a stop that was detected wrongly can be examined later.
+the compound you named, so a stop that was detected wrongly can be examined later.
 
 ## Pace comparison
 
@@ -301,7 +298,7 @@ Missing setup limits finish estimates and
 strategy conclusions; it does not prevent measured status answers.
 
 Confirm a tyre change only after it has happened. An inferred stop does not
-confirm a new tyre stint, the [interview after a pit stop](#after-a-pit-stop) does. Pace comparisons use completed eligible laps and show their sample basis.
+confirm a new tyre stint, the [compound question after a tyre change](#after-a-pit-stop) does. Pace comparisons use completed eligible laps and show their sample basis.
 
 ![Driver desk with the AI Race Engineer and AI Coach sections](images/console-driver-radio-desktop.png)
 

@@ -40,7 +40,7 @@ class ConsoleRole(Role):
     """`session` (the car stands on the grid of a new session; slot: its grid slot, loading:
     seconds GT7's counter reads -1 first), `start` (start: standing, the default, or flying;
     it waits until GT7 loaded the race), `laps` (n: returns once the car closed n laps of the session;
-    timeout), `pit` (lap, seconds: a stop in that lap), `leave` (back to GT7's menus) and
+    timeout), `pit` (lap, seconds: a stop in that lap; tyres: new ones go on, default true), `leave` (back to GT7's menus) and
     `stop` (the console is switched off)."""
     kind = "console"
     runner_factory = drive.Runner
@@ -139,8 +139,11 @@ class ConsoleRole(Role):
             raise StepError(f"pit: lap is the GT7 lap of the stop, 1 or more, not {lap!r}")
         if type(seconds) not in (int, float) or not 1 <= seconds <= 120:
             raise StepError(f"pit: seconds is the standing time, 1-120, not {seconds!r}")
-        self._do(lambda: self.field.pit(ENTRY, seconds, lap=lap))
-        return {"lap": lap, "seconds": seconds}
+        tyres = args.get("tyres", True)
+        if type(tyres) is not bool:
+            raise StepError(f"pit: tyres is true or false, not {tyres!r}")
+        self._do(lambda: self.field.pit(ENTRY, seconds, lap=lap, tyres=tyres))
+        return {"lap": lap, "seconds": seconds, "tyres": tyres}
 
     def act_leave(self, args):
         """The driver leaves the session: the next one's grid waits behind GT7's menus."""
