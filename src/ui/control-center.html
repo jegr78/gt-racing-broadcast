@@ -1944,9 +1944,23 @@ function servicesRunning() {
   const s = lastStatus || {};
   const out = [];
   if (s.relay && s.relay.alive) out.push('relay');
-  if (s.companion && s.companion.running) out.push('companion');
   if (Array.isArray(s.streams) && s.streams.some(f => f.alive)) out.push('static streams');
   return out;
+}
+
+// The update restarts this server itself. Wait for the new one, then load its page.
+const UPDATE_WAIT_MS = 30 * 60 * 1000;      // it waits for a running AI analysis first
+async function awaitUpdatedServer() {
+  const before = $('ver').textContent, end = Date.now() + UPDATE_WAIT_MS;
+  let gone = false;
+  while (Date.now() < end) {
+    await new Promise(r => setTimeout(r, 1000));
+    try {
+      const ping = await (await fetch('/api/ping', {cache: 'no-store'})).json();
+      if (gone || ping.version !== before) { location.reload(); return; }
+    } catch (e) { gone = true; }
+  }
+  alertModal('The Control Center did not restart. Quit and reopen it to use the new version.');
 }
 
 function openUpdModal(opts) {
@@ -1965,7 +1979,8 @@ function openUpdModal(opts) {
   if (running.length) {
     warn.hidden = false;
     warn.textContent = 'Running now: ' + running.join(', ') +
-      '. Updating swaps the binary and needs a restart — avoid this during a live show.';
+      '. The update restarts what runs, the Control Center included. It is refused while OBS ' +
+      'streams or records.';
   } else warn.hidden = true;
   $('updgo').onclick = () => {
     closeUpdModal();
@@ -2487,11 +2502,12 @@ function watchJob(name, id, onDone) {
     // moment the job ends (real-done steps flip to "done"; preflight/failed
     // steps show their run result instead of a stuck "pending").
     if (wizardLoaded) { wizardJobResults[name] = e.data; fetchWizard(); }
-    // Only prompt a restart when a swap actually happened: exit 0 alone is not
+    // Only act when a swap actually happened: exit 0 alone is not
     // enough (an "already up to date" run also exits 0). The updater prints
     // "updated to <tag>" only after it replaces the binary.
     if (name === 'update' && ok && $('joblog').textContent.indexOf('updated to ') >= 0) {
-      alertModal('Update installed. Quit and reopen the Control Center to use the new version.');
+      if ($('joblog').textContent.indexOf('The Control Center restarts now') >= 0) awaitUpdatedServer();
+      else alertModal('Update installed. Quit and reopen the Control Center to use the new version.');
     }
     if (onDone) onDone(e.data);
   });

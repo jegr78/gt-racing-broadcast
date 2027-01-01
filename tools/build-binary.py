@@ -115,6 +115,7 @@ def build_target(launcher, workdir, version_file, sep, entry, name, windowed):
            "--hidden-import", "native_dialog",
            "--hidden-import", "backup_admin", "--hidden-import", "profile_io",
            "--hidden-import", "install_tools", "--hidden-import", "update",
+           "--hidden-import", "update_services",
            "--hidden-import", "discord_web",
            "--hidden-import", "funnel_setup",
            "--hidden-import", "producer",

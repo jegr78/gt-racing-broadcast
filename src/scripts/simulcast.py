@@ -590,7 +590,7 @@ def daemon_env(runtime_dir, frozen=None, environ=None):
     return services.daemon_bundle_env(env, bundle)
 
 
-def _wait_gone(runtime_dir, wait_s, sleep):
+def wait_gone(runtime_dir, wait_s, sleep=time.sleep):
     end = time.monotonic() + wait_s
     while time.monotonic() < end:
         if client_status(runtime_dir, timeout=0.5) is None:
@@ -613,7 +613,7 @@ def ensure_running(runtime_dir, argv=None, wait_s=10.0, start=services.start_det
             return None, (f"a {st.get('mode', 'live')} simulcast is still streaming. "
                           "Stop it before this one starts")
         stop(runtime_dir)
-        if not _wait_gone(runtime_dir, wait_s, sleep):
+        if not wait_gone(runtime_dir, wait_s, sleep):
             return None, f"the {st.get('mode', 'live')} simulcast did not stop"
     try:
         start(argv or daemon_argv(runtime_dir), os.path.join(runtime_dir, LOG_FILE),
