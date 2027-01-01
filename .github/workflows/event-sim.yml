@@ -2,7 +2,7 @@ name: Event simulation
 
 # Plays a bundled event-simulation scenario (tools/event-sim) end to end against the
 # simulated OBS, Sheet, Discord and streams, with every crew role in Chromium.
-# For one scenario by hand; ci.yml plays all of them on every PR and on main.
+# For one scenario by hand; ci.yml plays all of them on every PR and on main, `full` as its two parts.
 # The report and its screenshots are uploaded even when the scenario fails.
 on:
   workflow_dispatch:
@@ -14,6 +14,8 @@ on:
         options:
           - quick
           - full
+          - full-qualifying
+          - full-race
           - smoke
           - desk-fit
           - multiclass
@@ -40,7 +42,7 @@ on:
           - simulcast
           - deck-moments
       profile:
-        description: "Time budget: quick = 30 min, full = 120 min (the full scenario always gets 120)"
+        description: "Time budget: quick = 30 min, full = 120 min (the full scenario and its parts always get 120)"
         type: choice
         default: quick
         options:
@@ -53,7 +55,7 @@ permissions:
 jobs:
   event-sim:
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ (inputs.profile == 'full' || inputs.scenario == 'full') && 120 || 30 }}
+    timeout-minutes: ${{ (inputs.profile == 'full' || startsWith(inputs.scenario, 'full')) && 120 || 30 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0

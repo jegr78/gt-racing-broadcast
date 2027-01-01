@@ -1,0 +1,219 @@
+# The second part of `full` for CI, which plays it beside `full-qualifying`: the race day.
+# The steps written here are a test fixture, no crew flow: the qualifying event of the day
+# before with hand-entered lap times in place of a quarter of an hour of laps, so the relay itself
+# writes the result and the finished timer that the race day starts from.
+# tests/test_event_sim_roles.py holds the two parts to cover every step of `full`.
+description = "Second part of full: the race day, after a qualifying whose lap times are entered by hand."
+max_minutes = 60
+
+[part]
+of = "full"
+from = "start_event"
+
+[[step]]
+copy = "relay_up"
+
+[[step]]
+copy = "producer_open"
+
+[[step]]
+copy = "track"
+
+[[step]]
+copy = "quali_event"
+
+[[step]]
+copy = "submit_first"
+
+[[step]]
+copy = "approve_first"
+
+[[step]]
+copy = "cockpit1_timing"
+
+[[step]]
+copy = "warm_a"
+
+[[step]]
+id = "fixture_timer"
+role = "director"
+do = "timer"
+args = { duration = "0:00:30" }
+expect = ["relay.get('/timer/data').duration_s == 30"]
+timeout = "10s"
+
+[[step]]
+copy = "quali_live"
+
+[[step]]
+copy = "quali_on_air"
+
+[[step]]
+copy = "quali_clock"
+
+[[step]]
+copy = "dashboard"
+
+[[step]]
+copy = "quali_tower_tyres"
+
+[[step]]
+id = "fixture_q1_16"
+role = "race_control"
+do = "add_lap"
+args = { entry = "Meridian Team #16", time = "1:44.100" }
+
+[[step]]
+id = "fixture_q1_11"
+role = "race_control"
+do = "add_lap"
+args = { entry = "Apex Works #11", time = "1:44.200" }
+
+[[step]]
+id = "fixture_q1_33"
+role = "race_control"
+do = "add_lap"
+args = { entry = "Cedar Motorsport #33", time = "1:44.300" }
+
+[[step]]
+id = "fixture_q1_55"
+role = "race_control"
+do = "add_lap"
+args = { entry = "Echo Racing #55", time = "1:44.400" }
+
+[[step]]
+id = "fixture_q1_77"
+role = "race_control"
+do = "add_lap"
+args = { entry = "Granite GP #77", time = "1:44.500" }
+
+[[step]]
+id = "fixture_q1_9"
+role = "race_control"
+do = "add_lap"
+args = { entry = "Ion Racing #9", time = "1:44.600" }
+
+[[step]]
+id = "fixture_q1_14"
+role = "race_control"
+do = "add_lap"
+args = { entry = "Lakeside Racing #14", time = "1:44.700" }
+
+[[step]]
+id = "fixture_q1_22"
+role = "race_control"
+do = "add_lap"
+args = { entry = "Blue Harbor Racing #22", time = "1:44.800" }
+
+[[step]]
+id = "fixture_q1_44"
+role = "race_control"
+do = "add_lap"
+args = { entry = "Delta Sim Team #44", time = "1:44.900" }
+
+[[step]]
+id = "fixture_q1_66"
+role = "race_control"
+do = "add_lap"
+args = { entry = "Falcon Engineering #66", time = "1:45.190" }
+
+[[step]]
+id = "fixture_q1_88"
+role = "race_control"
+do = "add_lap"
+args = { entry = "Harbor Lights #88", time = "1:45.200" }
+
+[[step]]
+id = "fixture_q1_10"
+role = "race_control"
+do = "add_lap"
+args = { entry = "Juniper Motorsport #10", time = "1:45.210" }
+
+[[step]]
+id = "fixture_q1_12"
+role = "race_control"
+do = "add_lap"
+args = { entry = "Kestrel Sim Racing #12", time = "1:45.220" }
+
+[[step]]
+id = "fixture_q1_18"
+role = "race_control"
+do = "add_lap"
+args = { entry = "Northwind Racing #18", time = "1:45.230" }
+
+[[step]]
+copy = "sp_submit"
+
+[[step]]
+copy = "sp_approve_link"
+
+[[step]]
+copy = "sp_cockpit_timing"
+
+[[step]]
+copy = "warm_b"
+
+[[step]]
+copy = "quali_advance"
+
+[[step]]
+copy = "sp_next"
+
+[[step]]
+id = "fixture_sp_16"
+role = "race_control"
+do = "add_lap"
+args = { entry = "Meridian Team #16", time = "1:43.100" }
+
+[[step]]
+id = "fixture_sp_11"
+role = "race_control"
+do = "add_lap"
+args = { entry = "Apex Works #11", time = "1:43.200" }
+
+[[step]]
+id = "fixture_sp_33"
+role = "race_control"
+do = "add_lap"
+args = { entry = "Cedar Motorsport #33", time = "1:43.300" }
+
+[[step]]
+id = "fixture_sp_55"
+role = "race_control"
+do = "add_lap"
+args = { entry = "Echo Racing #55", time = "1:43.400" }
+
+[[step]]
+id = "fixture_sp_77"
+role = "race_control"
+do = "add_lap"
+args = { entry = "Granite GP #77", time = "1:43.500" }
+
+[[step]]
+id = "fixture_sp_9"
+role = "race_control"
+do = "add_lap"
+args = { entry = "Ion Racing #9", time = "1:43.600" }
+
+[[step]]
+id = "fixture_sp_14"
+role = "race_control"
+do = "add_lap"
+args = { entry = "Lakeside Racing #14", time = "1:43.700" }
+
+[[step]]
+id = "fixture_timer_over"
+role = "api"
+do = "get"
+args = { path = "/status" }
+expect = ["relay.status.timer.remaining_s == 0"]
+timeout = "40s"
+
+[[step]]
+copy = "quali_result_on_air"
+
+[[step]]
+copy = "quali_result_off"
+
+[[step]]
+copy = "quali_stop"

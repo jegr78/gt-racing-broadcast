@@ -39,6 +39,7 @@ FOCUS_SIZES = (1, 2, 4)            # four views are the quarters of a driver swa
 CARD_KEYS = {"title", "subtitle"}
 TOP_KEYS = {"name", "description", "max_minutes", "wait", "event", "sheet", "tolerances", "step", "intro", "outro",
             "ctc", "cut_waits"}
+PART_KEYS = {"description", "max_minutes", "part", "step"}   # what a part file sets itself
 CTC_KEYS = {"catalog", "teams"}
 CTC_TEAM_KEYS = {"name", "short", "drivers", "color", "brand"}
 COLOR_RE = re.compile(r"#[0-9a-fA-F]{6}")
@@ -716,9 +717,50 @@ def from_dict(data, registry, name="scenario", path="", roots=expect.ROOTS):
                     steps, path, _card(data, "intro", ""), _card(data, "outro", ""), ctc, cut_waits)
 
 
+def _part(data, path):
+    """The scenario of a part file: the steps `from`-`to` of the scenario `of` beside it, after
+    the part's own [[step]] tables. Everything but PART_KEYS comes from the whole. An own step
+    with `copy = "<id>"` is that step of the whole, and one without `at` follows the one before it."""
+    part = data["part"]
+    if not isinstance(part, dict) or set(part) - {"of", "from", "to"} or not name_ok(part.get("of")):
+        raise ScenarioError("part is a table with `of`, a scenario beside this one, and `from` or `to`, step ids")
+    if set(data) - PART_KEYS:
+        raise ScenarioError(f"a part takes {', '.join(sorted(set(data) - PART_KEYS))} from {part['of']!r}")
+    with open(os.path.join(os.path.dirname(os.path.abspath(path)), part["of"] + ".toml"), "rb") as fh:
+        whole = tomllib.load(fh)
+    if "part" in whole:
+        raise ScenarioError(f"part.of names {part['of']!r}, which is a part itself")
+    whole.pop("name", None)      # a part is named after its own file
+    steps = whole.get("step") or []
+    index = {s.get("id", s.get("do")): i for i, s in enumerate(steps)}
+
+    def at(sid, where):
+        if not isinstance(sid, str) or sid not in index:
+            raise ScenarioError(f"{where} names {sid!r}, no step of {part['of']!r}")
+        return index[sid]
+    cut = steps[at(part["from"], "part.from") if "from" in part else 0:
+                at(part["to"], "part.to") + 1 if "to" in part else len(steps)]
+    if not cut or len(cut) == len(steps):
+        raise ScenarioError(f"the part holds {len(cut)} of the {len(steps)} steps of {part['of']!r}")
+    own = []
+    for raw in data.get("step") or []:
+        raw = dict(raw)
+        if "copy" in raw:
+            if set(raw) - {"copy", "at"}:
+                raise ScenarioError(f"the copied step {raw['copy']!r} takes only its own `at`")
+            source = steps[at(raw.pop("copy"), "copy")]
+            raw = {**{k: v for k, v in source.items() if k != "at"}, **raw}
+        if own and "at" not in raw:
+            raw["at"] = f"after:{own[-1].get('id', own[-1].get('do'))}"
+        own.append(raw)
+    return {**whole, **{k: v for k, v in data.items() if k not in ("part", "step")}, "step": own + cut}
+
+
 def load(path, registry):
     with open(path, "rb") as fh:
         data = tomllib.load(fh)
+    if "part" in data:
+        data = _part(data, path)
     stem = os.path.splitext(os.path.basename(path))[0]
     return from_dict(data, registry, name=stem, path=os.path.abspath(path))
 

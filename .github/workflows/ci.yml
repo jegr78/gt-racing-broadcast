@@ -11,8 +11,8 @@ name: CI
 # until CI, both included, passed on main. The preview and release builds run no test
 # suite. The ruleset requires ci-ok, not the matrix job names, so changing a combo
 # needs no ruleset change.
-# The event-sim job plays every bundled event simulation scenario, so a broken race-day
-# flow blocks the merge like a broken unit test.
+# The event-sim job plays every bundled event simulation scenario (`full` as its parts),
+# so a broken race-day flow blocks the merge like a broken unit test.
 # A PR whose diff touches only CHANGELOG.md, version.txt and the manifest (the
 # release-please PR) skips every job but lint: no code changed. main-tested then holds it
 # until CI passed on the main commit it releases. ci-ok is the one fixed-name result: a skipped matrix job
@@ -353,22 +353,23 @@ jobs:
   event-sim:
     needs: scope
     if: needs.scope.outputs.release_only != 'true'
-    # Grouped so the whole CI stays under the 20 concurrent jobs of the account.
+    # Grouped so the whole CI stays under the 20 concurrent jobs of the account, by run time.
+    # `full` is played as its two parts, full-qualifying and full-race.
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         include:
-          - shard: full
-            scenarios: full
+          - shard: race
+            scenarios: full-race
           - shard: red-flag
-            scenarios: red-flag red-flag-next red-flag-end takeover gt7-cases
+            scenarios: red-flag red-flag-next red-flag-end takeover gt7-cases sprint quick
           - shard: disconnect
-            scenarios: hand-dc change-hiccup relay-crash outages arm-pov league simulcast
-          - shard: formats
-            scenarios: multiclass late-link sprint probe-stage2 no-telemetry feed-loss flag-signals solo-pov
+            scenarios: hand-dc change-hiccup relay-crash outages arm-pov league simulcast multiclass late-link probe-stage2
+          - shard: qualifying
+            scenarios: full-qualifying solo-pov smoke no-telemetry feed-loss flag-signals obs-check
           - shard: desks
-            scenarios: smoke quick desk-fit deck-moments sender obs-check
+            scenarios: desk-fit deck-moments sender
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1

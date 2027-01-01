@@ -726,6 +726,49 @@ def t_bundled_scenarios_load():
         assert scn.steps, name
 
 
+def _part_files(part):
+    d = tempfile.mkdtemp(prefix="event-sim-part-")
+    atexit.register(shutil.rmtree, d, True)
+    step = '[[step]]\nid = "%s"\nat = "after:%s"\nrole = "rec"\ndo = "go"\n'
+    body = 'name = "whole"\nmax_minutes = 7\n[tolerances]\nstate_s = 3\n[[step]]\nid = "a"\nrole = "rec"\ndo = "go"\n' \
+        + step % ("b", "a") + step % ("c", "b+2s") + step % ("d", "c")
+    for name, text in (("whole", body), ("half", part)):
+        with open(os.path.join(d, name + ".toml"), "w", encoding="utf-8") as fh:
+            fh.write(text)
+    return os.path.join(d, "half.toml")
+
+
+def t_a_part_plays_a_cut_of_its_whole_after_its_own_steps():
+    scn = scenario.load(_part_files('max_minutes = 3\n[part]\nof = "whole"\nto = "b"\n'), _reg())
+    assert [s.id for s in scn.steps] == ["a", "b"] and scn.name == "half", scn
+    assert scn.max_minutes == 3 and scn.tolerances["state_s"] == 3, "the part's own limit, the rest from the whole"
+    scn = scenario.load(_part_files('[part]\nof = "whole"\nfrom = "c"\n[[step]]\ncopy = "a"\n'
+                                    '[[step]]\nid = "x"\nrole = "rec"\ndo = "go"\n[[step]]\ncopy = "b"\n'), _reg())
+    assert [(s.id, s.at.ref) for s in scn.steps[1:]] == [("x", "a"), ("b", "x"), ("c", "b"), ("d", "c")], \
+        f"own steps follow each other, the cut keeps its triggers: {scn.steps}"
+
+
+def t_a_part_that_cannot_be_built_is_refused_at_load():
+    cut = '[part]\nof = "whole"\nfrom = "c"\n'
+    for text, why in ((cut, "not an earlier step"),
+                      ('[part]\nof = "whole"\nfrom = "nope"\n', "no step of"),
+                      ('[part]\nof = "whole"\n', "4 of the 4"),
+                      ('[part]\nof = "whole"\nfrom = "c"\nto = "a"\n', "0 of the 4"),
+                      ('[part]\nof = "../whole"\nto = "b"\n', "a scenario beside"),
+                      ('[part]\nof = "whole"\nto = "b"\nx = 1\n', "a scenario beside"),
+                      ('wait = "5s"\n[part]\nof = "whole"\nto = "b"\n', "takes wait from"),
+                      (cut + '[[step]]\ncopy = "a"\nrole = "rec"\n', "only its own"),
+                      ('[part]\nof = "whole"\nto = ["b"]\n', "no step of"),
+                      (cut + '[[step]]\nrole = "rec"\n[[step]]\ncopy = "b"\n', "do is required"),
+                      ('[part]\nof = "half"\nto = "b"\n', "a part itself")):
+        try:
+            scenario.load(_part_files(text), _reg())
+        except scenario.ScenarioError as exc:
+            assert why in str(exc), (text, str(exc))
+        else:
+            raise AssertionError(f"loaded: {text}")
+
+
 def t_a_relative_replay_path_names_the_file_from_where_the_run_was_started():
     env = {"RACECAST_SIM_GT7_REPLAY": os.path.join("runtime", "replays", "x.gt7rec")}
     event_sim.absolute_replay(env)

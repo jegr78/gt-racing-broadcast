@@ -1,0 +1,9 @@
+# The first part of `full` for CI, which plays it beside `full-race`: the knockout qualifying
+# up to the race day's starting grid, so the grid is checked against laps the cars drove.
+# tests/test_event_sim_roles.py holds the two parts to cover every step of `full`.
+description = "First part of full: the knockout qualifying, the event's restart and the starting grid from it."
+max_minutes = 30
+
+[part]
+of = "full"
+to = "grid_off_air"
