@@ -31,6 +31,7 @@ ENTRY_BYTES_MAX = 1024 * 1024
 RECOVERY_MAX = 8
 ARCHIVE_BYTES_MAX = 256 * 1024 * 1024    # compressed older laps; 24 h need about 40 MB
 STALE_S = 5.0
+LOADING_MIN_S = 0.25  # GT7 flags `loading` for single packets while the car drives on
 AUTOPILOT_ONSET_S = 2.0  # GT7's auto drive takes the car over at most this long after the finish line
 AUTOPILOT_HOLD_S = 1.0  # a gear change also cuts the throttle under a held pedal, far shorter
 PEDAL_HELD = 200  # throttle input (0-255) that counts as a held pedal
@@ -600,6 +601,7 @@ class Store:
         self._sizes = {}
         self._closed_previous = collections.OrderedDict()
         self._receipt = None
+        self._loading_since = None
         self._last_packet = None
         self._values = {}
         self._shifts = self._new_shifts()
@@ -720,6 +722,7 @@ class Store:
         self._context = {"notes": [], "sessions": {}}
         self._context_revision = 0
         self._receipt = None
+        self._loading_since = None
         self._last_packet = None
         self._values = {}
         self._shifts = self._new_shifts()
@@ -842,10 +845,22 @@ class Store:
         if self._clock_at is not None and not pkt.paused and not self._clock_at[1]:
             self._race_clock += max(0.0, wall - self._clock_at[0])
         self._clock_at = (wall, pkt.paused)
+        if not pkt.loading:
+            self._loading_since = None
+        elif self._loading_since is None:
+            self._loading_since = wall
+        flash = (
+            pkt.loading
+            and wall - self._loading_since < LOADING_MIN_S
+            and self._receipt is not None
+            and self._receipt[2] == "live"
+        )
         self._receipt = (
             mono,
             wall,
-            "loading"
+            "live"
+            if flash
+            else "loading"
             if pkt.loading
             else "paused"
             if pkt.paused

@@ -153,6 +153,20 @@ def t_one_capture_serves_window_after_window():
     assert len(loaded)==2,'the models load once'
 
 
+def t_the_wake_spotter_chooses_between_the_phrase_and_what_only_sounds_like_it():
+    grammars=[]
+    class Lib:
+        def vosk_model_find_word(self,_model,word):return -1 if word==b'gets' else 0
+        def vosk_recognizer_new_grm(self,_model,_rate,grammar):grammars.append(json.loads(grammar));return 1
+        def vosk_recognizer_set_words(self,*_args):pass
+    spotter=object.__new__(r.Vosk);spotter.lib,spotter.model,spotter.rec,spotter.phrase=Lib(),1,None,'hey jeff'
+    spotter.renew()
+    grammar=grammars[0]
+    assert grammar[0]=='hey jeff' and grammar[-1]=='[unk]' and {'he just','they just'}<=set(grammar),grammar
+    assert not any('gets' in d.split() for d in grammar),'a word the model lacks would void the grammar'
+    assert not {'jeff','chef','engineer'}&{w for d in r.WAKE_DECOYS for w in d.split()},'the call itself is no decoy'
+
+
 def t_cloud_transcriber_only_receives_the_bounded_utterance_and_selected_language():
     calls=[]
     class Reply:

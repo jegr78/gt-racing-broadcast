@@ -20,6 +20,11 @@ from driver_radio_voice_config import PHRASES
 PCM_MAX=16*32000
 PRE_ROLL=2*32000
 CONFIDENCE_MIN=.65
+# With only the wake phrase to choose from, Vosk takes "he just" for "hey jeff". The name
+# alone and "chef" are left out: the driver's own call is often heard as those.
+WAKE_DECOYS=(*'''he she they we you i it just gets get has had have is was the a to say see hey his him her'''.split(),
+    'he just','they just','hey just','she just','he gets','they get','he has','he had','i have to say','hey there',
+    'he said','they said','and he','he is')
 # An answer begun inside the window may end this much later.
 ANSWER_GRACE_S=2
 # The end of a held capture that still counts: an answer given on the closing signal.
@@ -156,7 +161,8 @@ class Vosk:
         else:
             if phrase not in PHRASES.values() or any(self.lib.vosk_model_find_word(self.model,w.encode())<0 for w in phrase.split()):
                 raise ValueError('model_unavailable')
-            self.rec=self.lib.vosk_recognizer_new_grm(self.model,16000,json.dumps([phrase,'[unk]']).encode())
+            decoys=[d for d in WAKE_DECOYS if all(self.lib.vosk_model_find_word(self.model,w.encode())>=0 for w in d.split())]
+            self.rec=self.lib.vosk_recognizer_new_grm(self.model,16000,json.dumps([phrase,*decoys,'[unk]']).encode())
         if not self.rec:raise ValueError('model_unavailable')
         self.lib.vosk_recognizer_set_words(self.rec,1)
 

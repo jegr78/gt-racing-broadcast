@@ -400,6 +400,9 @@ you can speak now, a click alone announces a message:
 | Click, before a message | An AI Race Engineer message follows |
 | Click with a beep, after a question | Jeff listens now: answer without the wake phrase, for up to 5 seconds. Wait for this signal |
 
+Stray speech in the room, such as a video, can still sound like the wake phrase. Jeff then clicks with
+a beep and nothing follows; the relay log notes `radio voice woke, but no question followed`.
+
 It uses the same output device and volume as the voice. AI Coach messages have no such signal.
 You can pause between the wake phrase and the question. When nothing clear follows, Jeff says
 `Say again.` While Jeff speaks he does not listen.

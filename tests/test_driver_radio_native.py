@@ -334,6 +334,14 @@ def t_a_lost_capture_is_logged_with_its_reason():
             h.n.close()
 
 
+def t_a_wake_without_a_question_is_logged():
+    with _logged() as records,tempfile.TemporaryDirectory() as d:
+        h=Harness(d);h.n.step();n=h.workers[-1].window['n']
+        h.workers[-1].events=[{'event':'woke','n':n},{'event':'error','code':'utterance_timeout','n':n}];h.n.step()
+        assert any('woke, but no question' in r for r in records),records
+        h.n.close()
+
+
 def t_a_lasting_capture_failure_is_logged_once_until_the_driver_is_heard_again():
     with _logged() as records,tempfile.TemporaryDirectory() as d:
         h=Harness(d);h.n.step()
