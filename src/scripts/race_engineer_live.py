@@ -4,6 +4,7 @@ import collections
 import copy
 import hashlib
 import json
+import logging
 import math
 import os
 import queue
@@ -20,6 +21,7 @@ import gt7_recording
 import gt7_shifts
 import gt7_telemetry
 
+LOG = logging.getLogger("racecast.relay.engineer")
 PACKETS_MAX = 2048
 SAMPLES_MAX = 20001
 PENDING_MAX = 4
@@ -32,6 +34,8 @@ RECOVERY_MAX = 8
 ARCHIVE_BYTES_MAX = 256 * 1024 * 1024    # compressed older laps; 24 h need about 40 MB
 STALE_S = 5.0
 LOADING_MIN_S = 0.25  # GT7 flags `loading` for single packets while the car drives on
+CHECK_S, CHECK_SHARE = 0.2, 0.1   # the file checks run this often, and take at most this share of the time
+BEHIND_S, CAUGHT_UP_S = 5.0, 1.0   # when a backlog of the analysis is logged, and when it is over
 AUTOPILOT_ONSET_S = 2.0  # GT7's auto drive takes the car over at most this long after the finish line
 AUTOPILOT_HOLD_S = 1.0  # a gear change also cuts the throttle under a held pedal, far shorter
 PEDAL_HELD = 200  # throttle input (0-255) that counts as a held pedal
@@ -452,6 +456,11 @@ def _decorate(row, context, definitions, tracks):
     return result
 
 
+def _next_check(began, ended):
+    """When the file checks run again: slow ones, on a busy disk, make room for the packets."""
+    return ended + max(CHECK_S, (ended - began) / CHECK_SHARE)
+
+
 class AfterLine:
     """Whether GT7's auto drive took the car over right after a line crossing, as it does at the
     finish: the throttle closes under a held pedal. None while undecided, or when the driver was
@@ -578,6 +587,7 @@ class Store:
             else None
         )
         self._definition_stamp = ()
+        self._definition_files = (None, ())
         self._history_revision = 0
         self._history_hash = None
         self._queue = queue.Queue(maxsize=queue_max)
@@ -608,6 +618,7 @@ class Store:
         self._after_line = AfterLine()
         self._before_line = BeforeLine()
         self._last_publish = None
+        self._behind = None     # the largest backlog in s since it was logged
         self._recording = None
         self._recording_current = recording_source is None
         self._recording_source, self._context_source = recording_source, context_source
@@ -796,15 +807,16 @@ class Store:
             return False
 
     def _run(self):
-        checked = time.monotonic()
+        due = time.monotonic() + CHECK_S
         while not self._stop.is_set():
-            if time.monotonic() - checked >= 0.2:
+            began = time.monotonic()
+            if began >= due:
                 self._apply_data()
                 self.refresh_enabled()
                 self._sync_recording()
                 self._refresh_definitions()
                 self._read_context()
-                checked = time.monotonic()
+                due = _next_check(began, time.monotonic())
             try:
                 item = self._queue.get(timeout=0.1)
             except queue.Empty:
@@ -831,8 +843,19 @@ class Store:
             finally:
                 self._queue.task_done()
 
+    def _log_backlog(self, behind):
+        if self._behind is None and behind >= BEHIND_S:
+            self._behind = behind
+            LOG.warning("live analysis is %.0f s behind the game: radio calls come late", behind)
+        elif self._behind is not None:
+            self._behind = max(self._behind, behind)
+            if behind <= CAUGHT_UP_S:
+                LOG.info("live analysis caught up, it was up to %.0f s behind", self._behind)
+                self._behind = None
+
     def _consume(self, item):
         _epoch, pkt, wall, mono = item
+        self._log_backlog(self._clock() - mono)
         replay = self._replay
         if (
             replay.first is None
@@ -1243,14 +1266,16 @@ class Store:
                 self._published, pin=None, pin_revision=self._pin_revision
             )
 
-    def snapshot(self, compact=False):
+    def snapshot(self, compact=False, shared=False):
+        """*shared* skips the copy, whose cost grows with the running lap: the caller must not
+        change what it gets."""
         with self._lock:
             doc = self._published
         if compact:
             doc = {k: v for k, v in doc.items() if k not in ("laps", "sessions")}
             if doc["current"]:
                 doc = dict(doc, current=_summary(doc["current"]))
-        result = copy.deepcopy(doc)
+        result = dict(doc) if shared else copy.deepcopy(doc)
         receipt = doc["receipt"]
         packet = self._last_packet
         packet_age = max(0.0, self._clock() - packet[1]) if packet else None
@@ -1318,15 +1343,17 @@ class Store:
             return doc["receipt"][1] - row["elapsed_s"] if doc["receipt"] and row.get("elapsed_s") is not None else 0
         return {r["id"]: r["session_id"] for r in rows if not known or began(r) < wall}
 
-    def kept_detail(self, lid):
-        """A lap with its trace while it is in memory, else None; never reads a recording."""
+    def kept_detail(self, lid, shared=False):
+        """A lap with its trace while it is in memory, else None; never reads a recording.
+        *shared* as in snapshot()."""
+        taken = dict if shared else copy.deepcopy
         with self._lock:
             doc = self._published
             details = getattr(self, "_detail_publication", {})
         if doc["current"] and doc["current"]["id"] == lid:
-            return copy.deepcopy(doc["current"])
+            return taken(doc["current"])
         if lid in details:
-            return copy.deepcopy(details[lid])
+            return taken(details[lid])
         packed = self._archive.get(lid)
         brief = next((r for r in doc["laps"] if r["id"] == lid), None)
         if packed is None or brief is None:
@@ -1336,8 +1363,8 @@ class Store:
         row["notes"] = _notes(row, self._context if self._mapping_known or self._recording is None else {})
         return row
 
-    def detail(self, lid):
-        row = self.kept_detail(lid)
+    def detail(self, lid, shared=False):
+        row = self.kept_detail(lid, shared)
         if row is not None:
             return {"state": "ready", "lap": row}
         with self._lock:
@@ -1399,29 +1426,38 @@ class Store:
         if not self._definitions or not self._tracks:
             return
         layouts = self._tracks.layouts() if hasattr(self._tracks, "layouts") else []
-        stamps = []
-        for identity in layouts[:4096]:
-            for filename in (
-                self._definitions.path(identity["id"], identity["reverse"]),
-                os.path.join(
-                    self._definitions.bundled,
-                    os.path.basename(
-                        self._definitions.path(identity["id"], identity["reverse"])
-                    ),
-                ),
-            ):
+        key = tuple((row["id"], row["reverse"]) for row in layouts[:4096])
+        if self._definition_files[0] != key:
+            own = [self._definitions.path(*layout) for layout in key]
+            self._definition_files = (key, [
+                (filename, os.path.split(os.path.normcase(filename)))
+                for path in own
+                for filename in (path, os.path.join(self._definitions.bundled, os.path.basename(path)))
+            ])
+        # Almost no layout has a file. One stat per layout gives the interpreter lock away each
+        # time, and beside busy threads that held up the packets this thread has to process.
+        present, stamps = {}, []
+        for filename, (folder, name) in self._definition_files[1]:
+            if folder not in present:
+                try:
+                    present[folder] = {os.path.normcase(n) for n in os.listdir(folder)}
+                except OSError:
+                    present[folder] = ()
+            row = (filename, None, None, None, None, None)
+            if name in present[folder]:
                 try:
                     stat = os.stat(filename)
-                    stamps.append((
+                    row = (
                         filename,
                         stat.st_dev,
                         stat.st_ino,
                         stat.st_size,
                         stat.st_mtime_ns,
                         stat.st_ctime_ns,
-                    ))
+                    )
                 except OSError:
-                    stamps.append((filename, None, None, None, None, None))
+                    pass  # removed since the listing
+            stamps.append(row)
         self._definition_stamp = tuple(stamps)
 
     def _record_stamp(self, source, path):

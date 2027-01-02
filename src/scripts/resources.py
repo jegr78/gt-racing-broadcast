@@ -27,6 +27,21 @@ except ImportError:                                  # pragma: no cover - path f
 IS_WIN = sys.platform.startswith("win")
 IS_MAC = sys.platform == "darwin"
 IS_LINUX = sys.platform.startswith("linux")
+ABOVE_NORMAL_PRIORITY_CLASS = 0x8000
+
+
+def raise_priority(windows=IS_WIN, kernel=None):
+    """Put this process ahead of ordinary background work such as a build. Windows only:
+    elsewhere it needs root. True when it worked; child processes stay at normal."""
+    if not windows:
+        return False
+    try:
+        kernel = kernel or ctypes.WinDLL("kernel32")
+        kernel.GetCurrentProcess.restype = ctypes.c_void_p
+        return bool(kernel.SetPriorityClass(ctypes.c_void_p(kernel.GetCurrentProcess()),
+                                            ABOVE_NORMAL_PRIORITY_CLASS))
+    except (OSError, AttributeError):
+        return False
 
 
 def parse_proc_stat_cpu(text):
