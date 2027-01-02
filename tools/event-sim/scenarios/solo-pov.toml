@@ -2,7 +2,7 @@
 # driver's own PlayStation over UDP. Every panel and Control Center action happens while the
 # console sits in GT7's menus or the car stands on a grid, never while it drives.
 # Practice, qualifying mode with two flying laps, back to race mode, then the Driver Radio
-# for a six-lap race with one mandatory stop: start report, lap status, the interview after
+# for a six-lap race with one mandatory stop: start report, lap status, the compound question after
 # the stop answered on the driver desk, the status after it and the finish report. GT7 loads
 # the race with its counter on -1, then 0 on grid slot 8: the way to the line is no lap of the
 # fuel per lap. The Race Engineer desk is open to the public on the simulated timing host.
@@ -135,7 +135,7 @@ args = { engineer = true, lap_updates = true, race_reports = true, pit_interview
 expect = ["result('radio_settings').engineer", "result('radio_settings').pit_interview",
           "not result('radio_settings').voice", "not result('radio_settings').speech",
           "result('radio_settings').agent == ''"]
-caption = "The AI Race Engineer with lap status, start and finish report and the interview after a stop"
+caption = "The AI Race Engineer with lap status, start and finish report and the compound question after a stop"
 
 [[step]]
 id = "telemetry_on"

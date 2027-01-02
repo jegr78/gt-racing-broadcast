@@ -287,6 +287,23 @@ def t_macos_runs_after_the_merge_not_on_a_pull_request():
         assert "macos-latest" in otherwise, f"{name}: main still runs on macOS, main-tested holds the release for it: {os_line}"
 
 
+def t_windows_runs_the_suite_in_two_halves_and_every_other_system_runs_it_whole():
+    job = _job("ci.yml", "test")
+    assert re.search(r"^        half: \[1, 2\]$", job, re.M), "both halves are in the matrix"
+    for name in ("ubuntu-latest", "macos-latest", "ubuntu-24.04-arm"):
+        assert re.search(rf"- os: {re.escape(name)}\n\s+half: 2\n", job), f"{name} has no second half"
+    assert not re.search(r"- os: windows-latest\n\s+half:", job), "Windows runs both halves"
+    assert "run: python tools/run-tests.py ${{ runner.os == 'Windows' && format('--part {0}/2', matrix.half) || '' }}" in job, \
+        "only Windows runs a part"
+
+
+def t_the_guests_desk_page_is_checked_where_a_browser_and_deno_are_installed():
+    job = _job("ci.yml", "visual")
+    step = re.search(r'PUBLIC_DESK_REQUIRE_BROWSER: "1"\n\s+run: python tests/test_public_desk_page\.py', job)
+    assert step, "the visual job runs the page and fails instead of skipping"
+    assert 0 < job.find("denoland/setup-deno@") < step.start(), "deno runs the Worker"
+
+
 def t_linux_arm64_is_tested_on_main_not_on_a_pull_request():
     job = _job("ci.yml", "test")
     os_line = next(ln for ln in job.splitlines() if ln.strip().startswith("os:"))

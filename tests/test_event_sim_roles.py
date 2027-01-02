@@ -167,13 +167,20 @@ class Locator:
 
     def all_inner_texts(self):
         el = self.page.els.get(self.selector)
-        return list(el.texts if el and el.texts is not None else [])
+        if el is not None and el.texts is not None:
+            return list(el.texts)
+        return [el.text] * el.count if el is not None else []
 
     def input_value(self):
         return self._el().value
 
     def get_attribute(self, name):
         return self._el().attrs.get(name)
+
+    def evaluate_all(self, script, arg=None):
+        assert script == roles.party.ATTR_SCRIPT, "the only script run over every match reads one attribute"
+        el = self.page.els.get(self.selector)
+        return el.attrs.get(arg) if el is not None and el.count else None
 
     def evaluate(self, script, arg=None):
         assert script == roles.builtin.CLIPPED_SCRIPT, "an element measures only how much its column hides"
@@ -436,6 +443,25 @@ def selector_tokens(selector):
         if fixed.strip():
             out.append(fixed.strip())
     return out
+
+
+def t_reading_an_element_that_goes_away_never_waits_for_it():
+    role, page, _ = make(party.RaceControlRole)
+    role.pg = page
+    chip = page.add("#hint", text="a  hint", attrs={"data-key": "hint"})
+    assert (role.text("#hint"), role.attr("#hint", "data-key")) == ("a hint", "hint")
+    assert (role.text("#gone"), role.attr("#gone", "data-key"), role.attr("#hint", "title")) == ("", "", "")
+
+    def waits(self, *_a):
+        raise AssertionError("this read waits 30 s once the element is gone")
+    kept = Locator.inner_text, Locator.get_attribute
+    Locator.inner_text = Locator.get_attribute = waits
+    try:
+        assert role.text("#hint") == "a hint" and role.attr("#hint", "data-key") == "hint"
+        chip.count = 0
+        assert role.text("#hint") == "" and role.attr("#hint", "data-key") == ""
+    finally:
+        Locator.inner_text, Locator.get_attribute = kept
 
 
 def t_selector_tokens_are_read_from_a_selector():

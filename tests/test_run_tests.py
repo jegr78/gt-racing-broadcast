@@ -19,6 +19,19 @@ def t_default_timeout_is_ten_minutes():
     assert rt.FILE_TIMEOUT_SECONDS == 600, rt.FILE_TIMEOUT_SECONDS
 
 
+def t_the_parts_cover_every_file_once():
+    files = [f"test_{n}.py" for n in range(7)]
+    parts = [rt.part(files, f"{n}/3") for n in (1, 2, 3)]
+    assert sorted(sum(parts, [])) == files, parts
+    assert max(map(len, parts)) - min(map(len, parts)) <= 1, parts
+    for bad in ("0/2", "3/2", "1", "a/b", "1/0"):
+        try:
+            rt.part(files, bad)
+        except SystemExit:
+            continue
+        raise AssertionError(f"{bad} names no part")
+
+
 def t_hanging_file_fails_and_is_named():
     with tempfile.TemporaryDirectory() as d:
         ok = _write(d, "test_ok.py", "pass\n")
