@@ -362,6 +362,7 @@ class Enricher:
         if not settings['speech'] or settings['engine']!='kokoro':return
         try:
             for part in spoken_parts(text):
+                if self.service.enrichment_work('audio') is not None:return  # a real message goes first
                 self.kokoro.synthesize(part,self._stop,LOCAL_SPEECH_BUDGET,voice=settings['voice'])
         except ProviderError:pass  # The message itself reports a speech failure.
 

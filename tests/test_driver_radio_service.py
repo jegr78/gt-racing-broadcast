@@ -679,6 +679,11 @@ def t_the_lap_status_is_known_ahead_while_it_waits_for_the_position():
         s._speech_enabled=s._voice_enabled=s._audio_output=True
         ahead=s.lap_ahead()
         assert ahead and ', P4,' in ahead and _lap_rows(f)==[],ahead
+        pit=s._assessment.get('pit');s._assessment['pit']={'visiting':True}
+        assert s.lap_ahead() is None,'a pit visit has no lap status'
+        s._assessment['pit'],s._stop_open=pit,{}
+        assert s.lap_ahead() is None,'nor has an open stop'
+        s._stop_open=None
         _settle(f)
         assert _lap_rows(f)[0]['text']==ahead and s.lap_ahead() is None,'the message says what was prepared'
 

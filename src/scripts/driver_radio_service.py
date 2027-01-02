@@ -629,12 +629,14 @@ class Service:
                 self._publish('time', 'lap', 'normal', spoken, now)
 
     def lap_ahead(self):
-        """The lap status as it reads now while it waits for the position, else None."""
+        """The lap status as it reads now while it waits for the position, else None. A pit
+        visit has none: the status after the stop replaces it."""
         self.refresh()
         with self._lock:
             result = self._assessment or {}
             if (self._closed or not self._live or self._lap_due is None or not self._lap_updates
                     or not self._speech_enabled or not self._voice_enabled or not self._audio_output
+                    or self._stop_open is not None or (result.get('pit') or {}).get('visiting') is True
                     or result.get('race_finished') or result.get('latest_lap_id') != self._lap_due[0]):
                 return None
             return result.get('lap_text')

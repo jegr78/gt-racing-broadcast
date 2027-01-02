@@ -531,8 +531,8 @@ fails, the text appears without audio. Speech output is English.
 voices are Michael (default), Fenrir, Heart and George. Choose **Install Kokoro voices**
 (`racecast radio provision --kokoro`) once. It downloads about 400 MB: a private Python
 runtime, hash-pinned packages and the model. **Test Kokoro** (`racecast radio smoke
---kokoro`) measures the model load and the speed. Each synthesis uses up to six CPU
-cores at normal priority; check OBS and your game under real load before relying
+--kokoro`) measures the model load and the speed. Each synthesis uses four CPU
+cores, six on a CPU with 12 or more logical cores, at normal priority; check OBS and your game under real load before relying
 on it during a broadcast. An answer starts as soon as its first sentence is ready; the
 next ones are synthesized while it plays. On a busy PC a pause between two sentences can
 follow. An answer that is being spoken ends normally when the game is paused; nothing new

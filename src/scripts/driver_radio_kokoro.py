@@ -24,7 +24,14 @@ from driver_radio_process import ProviderError,temporary_directory
 from driver_radio_providers import CACHE_ENTRIES,CACHE_MAX,JSON_MAX,validate_wav
 from driver_radio_voice_config import execution_env
 
-THREADS = min(6,os.cpu_count() or 4)
+
+
+def threads(cores):
+    """Six only where the game and OBS keep at least as many logical cores for themselves."""
+    return 6 if (cores or 0)>=12 else 4
+
+
+THREADS = threads(os.cpu_count())
 RETRY_S = 5
 CHECK_TIMEOUT_S = 180
 INSTALL_TIMEOUT_S = 1200

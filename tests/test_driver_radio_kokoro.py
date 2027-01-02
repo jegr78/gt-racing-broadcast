@@ -261,7 +261,8 @@ def t_the_lap_status_is_synthesised_while_the_position_settles():
             spoken.append(part)
             return wav()
     config = dict(speech=True, engine='kokoro', voice='am_michael')
-    service = SimpleNamespace(lap_ahead=lambda: text[0], settings=SimpleNamespace(read=lambda: {'providers': config}))
+    waiting = [None]
+    service = SimpleNamespace(lap_ahead=lambda: text[0], enrichment_work=lambda kind: waiting[0], settings=SimpleNamespace(read=lambda: {'providers': config}))
     worker = providers.Enricher(service, kokoro=Local())
     worker.speak_ahead()
     worker.speak_ahead()
@@ -271,6 +272,13 @@ def t_the_lap_status_is_synthesised_while_the_position_settles():
     text[0], config['engine'] = 'Lap 5, P2, last lap was a 1:31.000.', 'google'
     worker.speak_ahead()
     assert len(spoken) == 2, 'never ahead through a cloud service'
+    text[0], config['engine'], waiting[0] = 'Lap 6, P2, last lap was a 1:32.000.', 'kokoro', {'id': 'question'}
+    worker.speak_ahead()
+    assert len(spoken) == 2, 'a message that waits for speech goes first'
+
+
+def t_speech_takes_six_threads_only_on_a_large_cpu():
+    assert [kokoro.threads(n) for n in (None, 4, 8, 11, 12, 16)] == [4, 4, 4, 4, 6, 6]
 
 
 def t_a_ready_clip_does_not_wait_for_a_running_synthesis():
