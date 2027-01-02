@@ -121,6 +121,7 @@ class Service:
         self._final_due = None  # the lap id whose "Final lap?" is still to ask
         self._stop_closing = False
         self._lap_due = None
+        self._lap_at = None  # when the lap of the next lap status was first seen
         self._lap_seen, self._lap_key = False, None
         self._rank_said, self._rank_seen, self._rank_at = None, None, float('-inf')
         self._speech_enabled = False
@@ -571,6 +572,7 @@ class Service:
         if lap_id != self._lap_key:
             if self._lap_seen and lap_id is not None:
                 self._lap_due = (lap_id, now + LAP_POSITION_SETTLE_S)
+                self._lap_at = now
             self._lap_seen, self._lap_key, self._finish_open = True, lap_id, None
         self._lap_seen = True  # An empty first read still means later laps are new.
         due = self._lap_due
@@ -626,9 +628,22 @@ class Service:
                 spoken = dict(result, answers={**result['answers'], 'time': _time_text(left)})
                 self._publish('time', 'lap', 'normal', spoken, now)
 
+    def lap_ahead(self):
+        """The lap status as it reads now while it waits for the position, else None."""
+        self.refresh()
+        with self._lock:
+            result = self._assessment or {}
+            if (self._closed or not self._live or self._lap_due is None or not self._lap_updates
+                    or not self._speech_enabled or not self._voice_enabled or not self._audio_output
+                    or result.get('race_finished') or result.get('latest_lap_id') != self._lap_due[0]):
+                return None
+            return result.get('lap_text')
+
     def _lap_status(self, result, now):
         if self._lap_updates:
-            self._publish_lap(result['lap_text'], result, now)
+            message = self._publish_lap(result['lap_text'], result, now)
+            if message is not None and message['id'] in self._messages:
+                self._messages[message['id']]['_lap_at'] = self._lap_at
             self._fuel_said(result)
         else:
             self._fuel_call(result, now)
@@ -909,6 +924,10 @@ class Service:
                 return False
             message = self._messages.get(self._ticket.message['id'])
             if message is not None:
+                if message.get('_lap_at') is not None and not message.get('_audio_started'):
+                    now = self.clock()
+                    LOG.info('lap status spoken %.1f s after the lap was seen (%.1f s of it for speech)',
+                             now-message['_lap_at'], now-message['_created'])
                 message['_audio_started'] = True
                 message['_deadline'] = max(message['_deadline'], self.clock()+PLAYBACK_MAX_S)
             self._revision += 1
