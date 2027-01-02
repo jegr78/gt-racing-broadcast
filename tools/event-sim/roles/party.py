@@ -68,6 +68,8 @@ def stint_label(value):
     text = str(value).strip()
     return f"Stint {text}" if text.isdigit() else text
 
+ATTR_SCRIPT = "(els, name) => els.length ? els[0].getAttribute(name) : null"
+
 
 class Surface(builtin.PageRole):
     """A party's page. Subclasses set `service`, `path`, `ready` (a selector visible once
@@ -183,12 +185,11 @@ class Surface(builtin.PageRole):
 
     def text(self, selector):
         """The first match's text on one line, "" when there is none."""
-        loc = self.pg.locator(selector)
-        return " ".join(loc.first.inner_text().split()) if loc.count() else ""
+        found = self.texts(selector)       # one read: an element that goes away is never waited for
+        return found[0] if found else ""
 
     def attr(self, selector, name):
-        loc = self.pg.locator(selector)
-        return (loc.first.get_attribute(name) or "") if loc.count() else ""
+        return self.pg.locator(selector).evaluate_all(ATTR_SCRIPT, name) or ""
 
     def texts(self, selector):
         return [" ".join(t.split()) for t in self.pg.locator(selector).all_inner_texts()]

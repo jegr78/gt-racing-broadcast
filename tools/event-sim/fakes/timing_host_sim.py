@@ -48,6 +48,10 @@ FRAMES = {"state": {"t", "seq", "age_s", "fallback", "data"}, "brand": {"t", "ke
           "moved": {"t", "to"}, "end": {"t"}}
 DESK_FRAMES = {"live": {"t", "seq", "data"}, "fast": {"t", "dash", "instruments", "trace"},
                "put": {"t", "key", "v", "z", "push"}, "drop": {"t", "keys"}, "end": {"t"}}
+ITEM_KEY = re.compile(r"[a-z0-9.]{1,64}")          # these four: worker.js drops what exceeds them
+ITEM_VERSION_MAX = 64
+ITEM_MAX_CHARS = 1 << 20
+FAST_MAX_CHARS = 16 * 1024
 INTERNAL = {"by", "notes", "references", "messages", "recording_session", "rec"}   # never on the public desk
 
 
@@ -74,6 +78,26 @@ def frame_problem(msg, frames=FRAMES):
             png = b""
         if not png.startswith(PNG_MAGIC):
             return f"brand {msg['key']!r} is no PNG"
+    if kind == "put":
+        return put_problem(msg)
+    if kind == "fast" and len(json.dumps(msg, separators=(",", ":"))) > FAST_MAX_CHARS:
+        return "fast frame over 16 KiB"
+    return ""
+
+
+def put_problem(msg):
+    """Why the Worker drops the item `msg`, or ""."""
+    key, version, value = msg["key"], msg["v"], msg["z"]
+    if not (isinstance(key, str) and ITEM_KEY.fullmatch(key)):
+        return f"put with the key {str(key)[:80]!r}"
+    if not (isinstance(version, str) and len(version) <= ITEM_VERSION_MAX):
+        return f"put {key} with a bad version"
+    if not (isinstance(value, str) and len(value) <= ITEM_MAX_CHARS):
+        return f"put {key} over 1 MiB"
+    try:
+        gzip.decompress(base64.b64decode(value, validate=True))
+    except (ValueError, OSError, EOFError):
+        return f"put {key} is no gzip in base64"
     return ""
 
 

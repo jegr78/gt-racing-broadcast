@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The simulated public timing host and its probe. Run: python3 tests/test_timing_host_sim.py"""
-import os, sys, time
+import base64, gzip, os, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -75,6 +75,24 @@ def t_a_frame_off_the_protocol_is_a_problem():
         _wait(lambda: len(sim.snapshot()["problems"]) == 5, "every bad frame counted")
         assert sim.snapshot()["states"] == 0 and sim.snapshot()["brands"] == []
         conn.close()
+
+
+def t_a_desk_frame_the_worker_would_drop_is_a_problem():
+    z = base64.b64encode(gzip.compress(b"{}")).decode()
+    put = {"t": "put", "key": "run.t0", "v": "a" * 16, "z": z, "push": True}
+    fast = {"t": "fast", "dash": None, "instruments": None, "trace": {"samples": []}}
+    bad = [dict(put, key="Bad Key!"), dict(put, key="k" * 65), dict(put, v="v" * 65), dict(put, v=1),
+           dict(put, z="no base64!"), dict(put, z="A" * ((1 << 20) + 4)),
+           dict(fast, trace={"samples": ["x" * 17000]})]
+    for msg in (put, fast):
+        assert not timing_host_sim.frame_problem(msg, timing_host_sim.DESK_FRAMES), msg["t"]
+    for msg in bad:
+        assert timing_host_sim.frame_problem(msg, timing_host_sim.DESK_FRAMES), f"the Worker drops it: {str(msg)[:90]}"
+    with open(os.path.join(ROOT, "src", "timing-host", "worker.js"), encoding="utf-8") as fh:
+        worker = fh.read()
+    for line in ("const ITEM_KEY = /^[a-z0-9.]{1,64}$/;", "msg.v.length > 64", "const ITEM_MAX_CHARS = 1024 * 1024;",
+                 "const FAST_MAX_CHARS = 16 * 1024;", "const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;"):
+        assert line in worker, f"the Worker's limit changed, so must the fake's: {line}"
 
 
 def t_the_products_publisher_comes_back_after_a_drop():

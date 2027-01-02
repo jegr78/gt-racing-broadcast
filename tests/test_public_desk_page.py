@@ -155,6 +155,7 @@ def t_a_guest_sees_the_running_and_the_completed_laps():
     except ImportError:
         deno = None
     if not deno:
+        assert not os.environ.get("PUBLIC_DESK_REQUIRE_BROWSER"), "the guests' page needs Playwright and deno here"
         print("  (Playwright or deno unavailable; the guests' page is not checked)")
         return
     with _Rig() as rig:
