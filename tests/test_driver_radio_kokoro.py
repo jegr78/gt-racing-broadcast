@@ -249,6 +249,52 @@ def t_an_answer_is_cut_at_its_sentences_only():
         'Fuel 49.6 litres.', 'Consumption 5.17 litres per lap.', 'Range 9.6 laps, 9.5 after reserve.'], 'no cut at a decimal point'
     assert parts('Copy. Fuel for five laps. P3.') == ['Copy. Fuel for five laps. P3.'], 'a word or two is no part of its own'
     assert parts('Say again.') == ['Say again.']
+    assert parts('Lap 4, P1, last lap was a 3:04.980, fuel for 8 laps.') == [
+        'Lap 4, P1,', 'last lap was a 3:04.980, fuel for 8 laps.'], 'the position apart from what the line already tells'
+
+
+def t_the_lap_status_is_synthesised_while_the_position_settles():
+    spoken, text = [], ['Lap 4, P2, last lap was a 1:30.000.']
+
+    class Local(Speech):
+        def synthesize(self, part, stopped, budget, **kwargs):
+            spoken.append(part)
+            return wav()
+    config = dict(speech=True, engine='kokoro', voice='am_michael')
+    waiting = [None]
+    service = SimpleNamespace(lap_ahead=lambda: text[0], enrichment_work=lambda kind: waiting[0], settings=SimpleNamespace(read=lambda: {'providers': config}))
+    worker = providers.Enricher(service, kokoro=Local())
+    worker.speak_ahead()
+    worker.speak_ahead()
+    assert spoken == providers.spoken_parts(text[0]), 'once per text'
+    text[0] = None
+    worker.speak_ahead()
+    text[0], config['engine'] = 'Lap 5, P2, last lap was a 1:31.000.', 'google'
+    worker.speak_ahead()
+    assert len(spoken) == 2, 'never ahead through a cloud service'
+    text[0], config['engine'], waiting[0] = 'Lap 6, P2, last lap was a 1:32.000.', 'kokoro', {'id': 'question'}
+    worker.speak_ahead()
+    assert len(spoken) == 2, 'a message that waits for speech goes first'
+
+
+def t_speech_takes_six_threads_only_on_a_large_cpu():
+    assert [kokoro.threads(n) for n in (None, 4, 8, 11, 12, 16)] == [4, 4, 4, 4, 6, 6]
+
+
+def t_a_ready_clip_does_not_wait_for_a_running_synthesis():
+    with tempfile.TemporaryDirectory() as d:
+        s = speech(d)
+        try:
+            stopped = threading.Event()
+            s.synthesize('ready', stopped, 10)
+            thread = threading.Thread(target=s.synthesize, args=('slow', stopped, 10))
+            thread.start()
+            while not s._lock.locked():
+                time.sleep(.005)
+            assert s.synthesize('ready', stopped, 10) == wav() and s._lock.locked(), 'the slow one still runs'
+            thread.join()
+        finally:
+            s.close()
 
 
 def t_each_sentence_is_ready_before_the_next_is_synthesised():

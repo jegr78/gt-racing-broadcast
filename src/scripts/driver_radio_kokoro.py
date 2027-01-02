@@ -24,7 +24,14 @@ from driver_radio_process import ProviderError,temporary_directory
 from driver_radio_providers import CACHE_ENTRIES,CACHE_MAX,JSON_MAX,validate_wav
 from driver_radio_voice_config import execution_env
 
-THREADS = 4
+
+
+def threads(cores):
+    """Six only where the game and OBS keep at least as many logical cores for themselves."""
+    return 6 if (cores or 0)>=12 else 4
+
+
+THREADS = threads(os.cpu_count())
 RETRY_S = 5
 CHECK_TIMEOUT_S = 180
 INSTALL_TIMEOUT_S = 1200
@@ -143,7 +150,7 @@ class KokoroSpeech:
         self._state=threading.Condition()
         self._proc=None;self._tree=None;self._loaded=False;self._reply=None;self._next=0;self._retry_at=float('-inf')
         self._closed=False;self._deaf=None  # the worker whose reader has ended
-        self._cache=collections.OrderedDict();self._bytes=0
+        self._cache=collections.OrderedDict();self._bytes=0;self._cache_lock=threading.Lock()
 
     def _command(self):
         if self.argv:return list(self.argv)
@@ -159,7 +166,7 @@ class KokoroSpeech:
             if self.clock()<self._retry_at or not self.ready_check():return
             self._retry_at=self.clock()+RETRY_S
             tree=ai_jobs.WindowsTree()
-            flags={'creationflags':0x08004204} if os.name=='nt' else {'start_new_session':True}
+            flags={'creationflags':0x08000224} if os.name=='nt' else {'start_new_session':True}
             try:
                 proc=subprocess.Popen(self._command(),stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
                                       env=execution_env(),**flags)
@@ -200,15 +207,23 @@ class KokoroSpeech:
                     raise ProviderError('speech_failed')
                 self._state.wait(min(left,.05))
 
+    def _cached(self,ident):
+        with self._cache_lock:
+            if ident in self._cache:self._cache.move_to_end(ident)
+            return self._cache.get(ident)
+
     def synthesize(self,text,stopped,budget,voice='am_michael'):
         deadline=self.clock()+budget
+        # A ready clip does not wait for another synthesis that is running.
+        if isinstance(text,str) and not stopped.is_set():
+            audio=self._cached(hashlib.sha256((voice+'\0'+text).encode()).hexdigest())
+            if audio is not None:return audio
         with self._lock:
             if stopped.is_set():raise ProviderError('cancelled')
             if not isinstance(text,str) or not text.strip() or len(text)>1200:raise ProviderError('invalid_text')
             ident=hashlib.sha256((voice+'\0'+text).encode()).hexdigest()
-            if ident in self._cache:
-                self._cache.move_to_end(ident)
-                return self._cache[ident]
+            audio=self._cached(ident)
+            if audio is not None:return audio
             if not self.ready_check():raise ProviderError('unconfigured')
             try:self._start()
             except (OSError,ValueError) as exc:raise ProviderError('speech_failed') from exc
@@ -226,9 +241,10 @@ class KokoroSpeech:
             try:audio=base64.b64decode(reply['audio'],validate=True)
             except ValueError as exc:raise ProviderError('invalid_audio') from exc
             validate_wav(audio)
-            self._cache[ident]=audio;self._bytes+=len(audio)
-            while len(self._cache)>CACHE_ENTRIES or self._bytes>CACHE_MAX:
-                _,old=self._cache.popitem(last=False);self._bytes-=len(old)
+            with self._cache_lock:
+                self._cache[ident]=audio;self._bytes+=len(audio)
+                while len(self._cache)>CACHE_ENTRIES or self._bytes>CACHE_MAX:
+                    _,old=self._cache.popitem(last=False);self._bytes-=len(old)
             return audio
 
     def _stop_locked(self):

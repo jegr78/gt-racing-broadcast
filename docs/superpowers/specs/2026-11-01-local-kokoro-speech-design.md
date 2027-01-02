@@ -30,8 +30,9 @@ is unmeasured.
   call, not settled by this document.
 - **One long-lived worker.** `driver_radio_kokoro_worker.py` runs under the private
   interpreter with `-I`, so it sees neither the relay's modules nor its environment
-  packages. It loads the model once and answers JSON lines. It runs at below-normal
-  priority with four threads so OBS and the game come first.
+  packages. It loads the model once and answers JSON lines. It runs at normal
+  priority with four threads, six on a CPU with 12 or more logical cores, so a busy PC
+  does not hold up a radio call.
 - **`KokoroSpeech`** has the same `synthesize` contract as `GoogleSpeech`: bounded,
   cancellable, validated WAV, bounded cache. A late reply is discarded by request id.
   A crashed worker restarts after a 5 s backoff.

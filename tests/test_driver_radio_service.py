@@ -669,6 +669,25 @@ def t_lap_update_names_the_position_after_the_line_not_at_it():
         assert len(rows)==1 and ', P3,' in rows[0]['text'] and 'P4' not in rows[0]['text'],rows
 
 
+def t_the_lap_status_is_known_ahead_while_it_waits_for_the_position():
+    with tempfile.TemporaryDirectory() as d:
+        f=_race(d,{'lap_updates':True});s=f.service
+        s._speech_enabled=s._voice_enabled=s._audio_output=True
+        assert s.lap_ahead() is None,'no lap is waiting'
+        f.snap['laps'].append(dict(lap_row(1,90)));f.snap['instruments']['race_position']=4
+        f.snap['current']['lap']=2;f.snap['revision']+=1;f.poll()
+        s._speech_enabled=s._voice_enabled=s._audio_output=True
+        ahead=s.lap_ahead()
+        assert ahead and ', P4,' in ahead and _lap_rows(f)==[],ahead
+        pit=s._assessment.get('pit');s._assessment['pit']={'visiting':True}
+        assert s.lap_ahead() is None,'a pit visit has no lap status'
+        s._assessment['pit'],s._stop_open=pit,{}
+        assert s.lap_ahead() is None,'nor has an open stop'
+        s._stop_open=None
+        _settle(f)
+        assert _lap_rows(f)[0]['text']==ahead and s.lap_ahead() is None,'the message says what was prepared'
+
+
 def t_race_end_reports_start_finish_and_best_lap():
     with tempfile.TemporaryDirectory() as d:
         f=_race(d)

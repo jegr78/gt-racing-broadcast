@@ -41,7 +41,10 @@ SPOKEN_PART_MIN = 12
 
 
 def spoken_parts(text):
-    """*text* cut at its sentence ends, for speech that starts with the first one."""
+    """*text* cut at its sentence ends, for speech that starts with the first one. The lap
+    status is one sentence, cut before the lap time: what follows it is known at the line."""
+    head,lap_time,tail=text.strip().partition(', last lap was a ')
+    if lap_time:return [head+',','last lap was a '+tail]
     parts=[]
     for sentence in re.split(r'(?<=[.!?])\s+',text.strip()):
         if parts and min(len(parts[-1]),len(sentence))<SPOKEN_PART_MIN:parts[-1]+=' '+sentence
@@ -321,6 +324,7 @@ class Enricher:
         self.speech=speech or GoogleSpeech()
         self.kokoro=kokoro
         self._prepared_at=float('-inf')
+        self._ahead=None  # the lap status last synthesized before its message existed
         self.ai=ai
         self.clock=clock
         self._stop=threading.Event()
@@ -330,13 +334,13 @@ class Enricher:
 
     def start(self):
         if self._threads or self._stop.is_set():return
-        for kind in ('audio','ai'):
+        for kind in ('audio','ai','ahead'):
             thread=threading.Thread(target=self._run,args=(kind,),name='radio-'+kind,daemon=True)
             self._threads.append(thread);thread.start()
 
     def _run(self,kind):
         while not self._stop.is_set():
-            try:self.step(kind)
+            try:self.speak_ahead() if kind=='ahead' else self.step(kind)
             except (OSError,ValueError,TypeError):
                 self._stop.wait(.1)
                 continue  # Temporary unreadable profile settings do not kill the worker.
@@ -348,6 +352,19 @@ class Enricher:
         self._prepared_at=self.clock()
         settings=self.service.settings.read()['providers']
         if settings['speech'] and settings['engine']=='kokoro':self.kokoro.prepare()
+
+    def speak_ahead(self):
+        """Synthesize the coming lap status into the engine's cache while the position settles."""
+        text=self.service.lap_ahead()
+        if text is None or self.kokoro is None or text==self._ahead:return
+        self._ahead=text
+        settings=self.service.settings.read()['providers']
+        if not settings['speech'] or settings['engine']!='kokoro':return
+        try:
+            for part in spoken_parts(text):
+                if self.service.enrichment_work('audio') is not None:return  # a real message goes first
+                self.kokoro.synthesize(part,self._stop,LOCAL_SPEECH_BUDGET,voice=settings['voice'])
+        except ProviderError:pass  # The message itself reports a speech failure.
 
     def _by_sentence(self,message,stopped,budget,voice):
         """Attach each sentence as soon as it is ready and return the last one,

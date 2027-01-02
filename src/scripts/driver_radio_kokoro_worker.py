@@ -67,6 +67,4 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    if hasattr(os, "nice"):
-        os.nice(10)
     raise SystemExit(main(sys.argv[1:]))
