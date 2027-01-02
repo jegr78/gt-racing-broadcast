@@ -161,6 +161,8 @@ shared notes and limitations update without resetting that selection.
 
 Pause, menu, loading, preparation delay, stale telemetry and browser disconnection
 have distinct labels. Five seconds without packets dims retained values.
+A single failed request does not: the desk dims after three seconds without an answer, and the
+receipt line names the last failed request with its time and reason.
 
 GT7 numbers its packets and sends about 60 per second, so the relay counts the ones that
 never arrive. The connection line shows `packets lost: x % (10 s)`, the share of packets
