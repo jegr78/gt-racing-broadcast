@@ -1,5 +1,30 @@
 # Changelog
 
+## [2.1.0](https://github.com/jegr78/gt-racing-broadcast/compare/v2.0.0...v2.1.0) (2027-01-02)
+
+
+### Features
+
+* **engineer:** open the Race Engineer desk to the public, read-only ([#1717](https://github.com/jegr78/gt-racing-broadcast/issues/1717)) ([0f0c1df](https://github.com/jegr78/gt-racing-broadcast/commit/0f0c1df8e70a8812e3ef8858630686ee77c2a8e3))
+* **hud:** show the in-game time as a clock icon and hours and minutes, without a box ([#1719](https://github.com/jegr78/gt-racing-broadcast/issues/1719)) ([09640a3](https://github.com/jegr78/gt-racing-broadcast/commit/09640a3f4b545fc730413205fc2d539203573e0a))
+* **radio:** after a pit stop Jeff only asks for the compound, and only after a tyre change ([#1722](https://github.com/jegr78/gt-racing-broadcast/issues/1722)) ([10010e5](https://github.com/jegr78/gt-racing-broadcast/commit/10010e595513110d682a74a3e5f198497ce4369b))
+* **radio:** speak an answer as soon as its first sentence is ready ([#1720](https://github.com/jegr78/gt-racing-broadcast/issues/1720)) ([6903e7c](https://github.com/jegr78/gt-racing-broadcast/commit/6903e7c4241d5740faa5efcc0e72538dcb7490a8))
+* **radio:** the status after a lap is spoken sooner ([#1735](https://github.com/jegr78/gt-racing-broadcast/issues/1735)) ([0d20328](https://github.com/jegr78/gt-racing-broadcast/commit/0d203284e68b718ca07743af106c7f89c3074a9d))
+* **telemetry:** usable fuel and pace from the first lap, kept over a relay restart ([#1721](https://github.com/jegr78/gt-racing-broadcast/issues/1721)) ([36990f0](https://github.com/jegr78/gt-racing-broadcast/commit/36990f08fc6a05d5adf0347e8b3819ce6b3865d0))
+* **update:** replace every running part, and go back when the new version fails ([#1727](https://github.com/jegr78/gt-racing-broadcast/issues/1727)) ([7fba455](https://github.com/jegr78/gt-racing-broadcast/commit/7fba4552cc570eee13ded350a5274f465cb79477))
+
+
+### Bug Fixes
+
+* **discord:** post to Discord only while an event runs ([#1713](https://github.com/jegr78/gt-racing-broadcast/issues/1713)) ([3a91d09](https://github.com/jegr78/gt-racing-broadcast/commit/3a91d090e5ce0d03dff452aba4dbe39b03629d1c)), refs [#1712](https://github.com/jegr78/gt-racing-broadcast/issues/1712)
+* **engineer:** one failed request no longer dims the whole desk ([#1734](https://github.com/jegr78/gt-racing-broadcast/issues/1734)) ([3bafb6c](https://github.com/jegr78/gt-racing-broadcast/commit/3bafb6ce7da313ba957114e89d48dd59089c4c2c))
+* **event-video:** a seek whose picture never arrives no longer hangs the film stage page ([#1729](https://github.com/jegr78/gt-racing-broadcast/issues/1729)) ([10ea5ce](https://github.com/jegr78/gt-racing-broadcast/commit/10ea5ce4d40c486d6e975aec9c4246409368222d))
+* **event:** turning driver telemetry on beside a relay without an event starts no event ([#1716](https://github.com/jegr78/gt-racing-broadcast/issues/1716)) ([2dda29e](https://github.com/jegr78/gt-racing-broadcast/commit/2dda29e04d4df5269f6289203f31438ef54f3ab3))
+* **radio:** an answer being spoken survives a game pause and is no longer cut at 30 s ([#1728](https://github.com/jegr78/gt-racing-broadcast/issues/1728)) ([7389b91](https://github.com/jegr78/gt-racing-broadcast/commit/7389b919b2a77f48bc9cabf359eea58821e8343c))
+* **radio:** Jeff no longer wakes on "he just", and a loading flash cuts no message ([#1731](https://github.com/jegr78/gt-racing-broadcast/issues/1731)) ([3f7e93b](https://github.com/jegr78/gt-racing-broadcast/commit/3f7e93bad6e07738f5339fd0120f91e7bcbc34f2))
+* **radio:** start Jeff's listener and radio signal at once beside a busy relay ([#1718](https://github.com/jegr78/gt-racing-broadcast/issues/1718)) ([5d9dede](https://github.com/jegr78/gt-racing-broadcast/commit/5d9dede08d7729224df2eedad5969975175f361d))
+* **telemetry:** the live analysis no longer falls behind the game ([#1733](https://github.com/jegr78/gt-racing-broadcast/issues/1733)) ([efddddb](https://github.com/jegr78/gt-racing-broadcast/commit/efddddb1e819086e8762a1588d302c5eacd7e182))
+
 ## [2.0.0](https://github.com/jegr78/gt-racing-broadcast/compare/v1.15.0...v2.0.0) (2026-12-31)
 
 
