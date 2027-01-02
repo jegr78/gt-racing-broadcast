@@ -513,7 +513,9 @@ class Supervisor:
                             if self._unclear(event):return
                         if event.get('code')=='utterance_timeout':
                             self._hold()
-                            if not self._armed:return  # Nothing followed the wake phrase.
+                            if not self._armed:
+                                LOG.info('radio voice woke, but no question followed')
+                                return
                             # Silence after an interview question: repeat it once, then end.
                             try:self.service.interview_timeout(self._binding)
                             except access.RadioError:self._cancel_interview('Radio unavailable.');self._set('error','question_rejected')

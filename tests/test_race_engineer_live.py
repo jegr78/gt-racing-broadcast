@@ -278,6 +278,18 @@ def t_the_race_clock_stands_still_in_a_game_pause():
         assert store.snapshot()['race_clock_s'] == 25
 
 
+def t_a_single_loading_packet_while_driving_is_no_loading_screen():
+    from test_gt7_laps import _pkt
+    with live.Store(lambda: True) as store:
+        p = tm.parse_packet(_pkt(1, 30, 0))
+        states = []
+        for wall, loading in ((100, False), (101, True), (101.02, False), (102, True), (102.1, True), (102.4, True)):
+            store.put(p._replace(loading=loading), float(wall))
+            assert store.flush()
+            states.append(store._receipt[2])
+        assert states == ['live'] * 5 + ['loading'], f'only a lasting loading flag counts: {states}'
+
+
 def t_stale_pause_generation_and_collection_switch():
     from test_gt7_laps import _pkt
     clock = [10.0]
