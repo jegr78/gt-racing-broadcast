@@ -290,6 +290,66 @@ def t_a_single_loading_packet_while_driving_is_no_loading_screen():
         assert states == ['live'] * 5 + ['loading'], f'only a lasting loading flag counts: {states}'
 
 
+def t_a_shared_snapshot_equals_the_copy_and_the_radio_leaves_it_alone():
+    import copy
+    import driver_radio_assessment
+    from test_gt7_laps import _pkt
+    with live.Store(lambda: True) as store:
+        for i in range(5):
+            store.put(tm.parse_packet(_pkt(1, 30, i)), 100.0 + i / 60)
+        assert store.flush()
+        store._last_packet = None   # its age would differ between the two reads
+        shared, copied = store.snapshot(shared=True), store.snapshot()
+        for doc in (shared, copied):
+            doc['receipt'].pop('age_s')
+        assert shared == copied and shared['current'] is store._published['current']
+        assert copied['current'] is not store._published['current'], 'the default stays a copy'
+        before = copy.deepcopy(shared)
+        driver_radio_assessment.assess(shared, {'setup': {'session': 'race', 'laps': 9, 'opening_lap': 'box'}})
+        assert shared == before, 'assess() changed the shared publication'
+
+
+def t_definition_checks_touch_only_files_that_exist():
+    class Tracks:
+        def layouts(self):
+            return [dict(id=f'{i:06x}', reverse=False) for i in range(50)]
+    with tempfile.TemporaryDirectory() as root, live.Store(lambda: False, tracks=Tracks(), runtime_base=root) as store:
+        store._stop.set()
+        store._worker.join()
+        path = store._definitions.path('000007', False)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'w', encoding='utf-8') as fh:
+            fh.write('{}')
+        asked, real = [], os.stat
+        live.os.stat = lambda name, *a, **k: (asked.append(name), real(name, *a, **k))[1]
+        try:
+            store._refresh_definitions()
+        finally:
+            live.os.stat = real
+        rows = {row[0]: row for row in store._definition_stamp}
+        assert len(rows) == 100 and rows[path][3] == 2, 'every layout keeps its row'
+        assert [a for a in asked if str(a).endswith('.json')] == [path], asked
+
+
+def t_slow_file_checks_leave_the_time_to_the_packets():
+    assert live._next_check(10.0, 10.001) == 10.001 + live.CHECK_S
+    assert live._next_check(10.0, 10.5) == 15.5, 'half a second of checks waits five seconds'
+
+
+def t_a_backlog_is_logged_once_and_when_it_is_over():
+    records = []
+    store = live.Store(lambda: False)
+    saved = live.LOG.warning, live.LOG.info
+    live.LOG.warning = live.LOG.info = lambda text, *args: records.append(text % args)
+    try:
+        for behind in (0.1, 6, 40, 3, 0.5, 0.2):
+            store._log_backlog(behind)
+    finally:
+        live.LOG.warning, live.LOG.info = saved
+        store.close()
+    assert len(records) == 2 and '6 s behind' in records[0] and 'up to 40 s' in records[1], records
+
+
 def t_stale_pause_generation_and_collection_switch():
     from test_gt7_laps import _pkt
     clock = [10.0]

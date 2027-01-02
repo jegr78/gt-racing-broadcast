@@ -19169,6 +19169,7 @@ def main():
                          "yt-dlp (e.g. firefox, chrome, safari, edge, brave) and use them. "
                          "Writes yt-cookies.txt next to this script.")
     args = ap.parse_args()
+    resources.raise_priority()
     # line_buffering: show logs immediately. encoding="utf-8": the relay runs as a
     # daemon with stdout piped to a log file, so Python would otherwise use the
     # locale/ANSI codepage (cp1252 on Windows) and crash/mojibake on the non-ASCII
@@ -19795,7 +19796,8 @@ def main():
         return segment_labels(relay.source)
     radio_link = getattr(engineer_live, "radio_link", None)
     def radio_snapshot():
-        snapshot = engineer_live.snapshot() if engineer_live is not None else {}
+        # The radio reads this several times a second and never changes it.
+        snapshot = engineer_live.snapshot(shared=True) if engineer_live is not None else {}
         return radio_link.mask(snapshot) if radio_link is not None else snapshot
     radio_service = driver_radio_service.Service(
         driver_radio_access.Store(runtime, engineer_access.available),

@@ -115,7 +115,7 @@ def public_lap(row, detailed=True):
         )
     if detailed:
         result.update(
-            trace=[project(p, TRACE) for p in row.get("trace", [])],
+            trace=[{k: v for k, v in p.items() if k in TRACE} for p in row.get("trace", [])],
             sectors=copy.deepcopy(row.get("sectors", [])),
             notes=notes(row.get("notes", [])),
         )
@@ -263,10 +263,10 @@ class Service:
             ]
         return result
 
-    def _detail(self, value, reference):
+    def _detail(self, value, reference, shared=False):
         chosen = selector(value)
         if chosen is None:
-            return self.live.detail(value)
+            return self.live.detail(value, shared=True) if shared else self.live.detail(value)
         source, session, lap = chosen
         path = reference(source)
         result = self.live.recording_detail(source, str(path), session, lap)
@@ -282,7 +282,7 @@ class Service:
         return result
 
     def lap(self, value, reference):
-        result = self._detail(value, reference)
+        result = self._detail(value, reference, shared=True)  # public_lap builds its own row
         if result.get("lap"):
             result["lap"] = public_lap(result["lap"])
         return dict(version=1, generation=self.live.generation, **result)

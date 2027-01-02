@@ -298,5 +298,25 @@ def t_a_6_mbit_upload_reads_6_mbps_on_every_surface():
     assert q["net_up_avg"] == 6.0 and q["net_down_peak"] == 6.0, q
 
 
+
+def t_raise_priority_is_windows_only_and_never_raises():
+    calls = []
+
+    class Call:
+        def __init__(self, result):
+            self.result = result
+
+        def __call__(self, *args):
+            calls.append(args)
+            return self.result
+
+    class Kernel:
+        GetCurrentProcess, SetPriorityClass = Call(1), Call(1)
+    assert r.raise_priority(windows=False, kernel=Kernel()) is False and not calls
+    assert r.raise_priority(windows=True, kernel=Kernel()) is True
+    assert calls[-1][1] == r.ABOVE_NORMAL_PRIORITY_CLASS
+    assert r.raise_priority(windows=True, kernel=object()) is False
+
+
 if __name__ == "__main__":
     run()
